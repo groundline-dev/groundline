@@ -544,8 +544,9 @@ folder_lasting_deployments() {
 # holds. infra/terraform.tfvars is the same for every AWS project the folder
 # deploys to, and a lasting deployment needs different settings from a
 # disposable one, so a folder that holds a lasting deployment deploys nothing
-# else. A disposable deployment can't become lasting either: a lasting one
-# starts with its own data and API keys.
+# else. A disposable deployment can't become lasting either, under any name: a
+# lasting one starts with its own data and API keys, and the folder's state
+# would reuse the disposable one's data volume, only renaming it.
 guard_lasting_folder() {
   local name="$1" lifetime="$2" held_account held_name held_lifetime
   while read -r held_account held_name held_lifetime; do
@@ -554,8 +555,8 @@ guard_lasting_folder() {
       if [ "$held_account" != "$account" ] || [ "$held_name" != "$name" ] || [ "$lifetime" != lasting ]; then
         fail "this folder manages the lasting deployment $held_name in account $held_account, so it deploys nothing else. Use another clone or worktree for other deployments, such as: git worktree add ../groundline-test"
       fi
-    elif [ "$lifetime" = lasting ] && [ "$held_account" = "$account" ] && [ "$held_name" = "$name" ]; then
-      fail "$name is a disposable deployment, and one can't become lasting: a lasting deployment starts with its own data and API keys. Run make aws-destroy first, or choose another name."
+    elif [ "$lifetime" = lasting ] && [ "$held_account" = "$account" ]; then
+      fail "this folder holds the disposable deployment $held_name in account $held_account, and it can't become lasting: a lasting deployment starts with its own data and API keys. Run make aws-destroy first, or use another clone or worktree, such as: git worktree add ../groundline-staging"
     fi
   done < <(folder_lasting_deployments)
 }

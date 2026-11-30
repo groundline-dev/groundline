@@ -126,15 +126,31 @@ def test_a_folder_holding_a_lasting_deployment_refuses_another_project(checkout:
     assert not any("plan" in call for call in world["calls"])
 
 
-def test_a_disposable_deployment_cant_become_lasting(checkout: Path):
-    lasting(checkout, name="alice")
+@pytest.mark.parametrize("name", ["alice", "production"])
+def test_a_disposable_deployment_cant_become_lasting(checkout: Path, name: str):
+    # Under a new name too: the folder's state would keep alice's data volume
+    # and only rename it.
+    lasting(checkout, name=name)
     held(checkout, "alice", "disposable")
 
     result, world = invoke(checkout, "aws-deploy", aws_fakes.new_world())
 
     assert result.returncode != 0
+    assert "holds the disposable deployment alice" in result.stderr
     assert "can't become lasting" in result.stderr
     assert not any("plan" in call for call in world["calls"])
+
+
+def test_a_disposable_deployment_in_another_project_doesnt_block_a_lasting_one(
+    checkout: Path,
+):
+    # Each project has its own state, so the lasting one gets a new volume.
+    lasting(checkout)
+    held(checkout, "alice", "disposable", account="999999999999")
+
+    result, _ = invoke(checkout, "aws-deploy", aws_fakes.new_world(outputs=RUNNING))
+
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_the_folder_still_deploys_its_own_lasting_deployment(checkout: Path):
