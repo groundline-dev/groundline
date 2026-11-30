@@ -23,9 +23,21 @@ The rules below apply only when discussing or changing the design. In other work
 - Files: `docs/adr/NNNN-slug.md`, next number after the highest existing. Create the folder when the first ADR is needed. `tests/test_adrs.py` fails if two ADRs share a number or a file breaks this format, so after merging `main`, renumber yours if it clashes.
 - Format: a title plus 1-3 sentences (context, decision, why). Add Status, Considered Options or Consequences only when they add value.
 
+## Code and tests
+
+Don't put requirement labels (`R1`) or ticket IDs (`ALL-123`) in code, comments or tests: they mean nothing without the ticket. Say what the code or test covers instead.
+
+## The SDK
+
+`packages/groundline-client/src/groundline_client/_generated/` and `packages/groundline-client/openapi.json` are generated. Never edit them by hand: after changing the API, run `make generate-sdk` and commit the result (see DEVELOPMENT.md).
+
 ## AWS test deployments
 
 A server started with `make aws-deploy` costs money until `make aws-destroy` deletes it or its time limit runs out. If you deployed one, don't finish your work until you've either run `make aws-destroy`, when the developer asked you to, or told the developer that the server is still running and when it terminates itself (`make aws-status` shows this).
+
+## Releases
+
+Starting the Release workflow (`.github/workflows/release.yml`) can publish to PyPI, and a published version can't be removed or replaced. Don't start it, and don't change the PyPI publishers or the `pypi` environment, unless the developer asks (see DEVELOPMENT.md, "Releasing groundline-core").
 
 ## Skills
 
