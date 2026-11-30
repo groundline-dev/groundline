@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 
 from groundline_core.extras import CLI_PACKAGES, SERVER_PACKAGES
+from scripts.release_version import PACKAGES
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -102,15 +103,12 @@ def test_the_package_is_imported_as_groundline_core():
 
 REPOSITORY = "https://github.com/groundline-dev/groundline"
 
-PACKAGE_PYPROJECTS = {
-    "groundline-core": "pyproject.toml",
-    "groundline-client": "packages/groundline-client/pyproject.toml",
-}
-every_package = pytest.mark.parametrize("package", PACKAGE_PYPROJECTS)
+# The release's own list, so these tests read exactly the files a release reads.
+every_package = pytest.mark.parametrize("package", PACKAGES)
 
 
 def project(package: str) -> dict[str, Any]:
-    path = ROOT / PACKAGE_PYPROJECTS[package]
+    path = ROOT / PACKAGES[package]
     return tomllib.loads(path.read_text())["project"]
 
 

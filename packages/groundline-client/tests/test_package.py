@@ -4,7 +4,6 @@ scripts/sdk-install-check installs the built package to check the same thing
 against a real install.
 """
 
-import json
 import re
 import tomllib
 from pathlib import Path
@@ -129,31 +128,7 @@ def test_the_compatibility_table_has_a_row_for_this_version_and_names_its_api_ve
     assert "/v1" in rows[f"{major}.{minor}.x"][0], rows
 
 
-def test_every_row_names_the_library_release_the_sdk_was_generated_from():
-    rows = compatibility_rows()
-
-    assert rows, "the Compatibility table has no rows"
-    for sdk_version, cells in rows.items():
-        assert re.search(r"groundline-core \d+\.\d+\.\d+", cells[1]), (
-            sdk_version,
-            cells,
-        )
-
-
 def test_the_sdk_says_it_versions_apart_from_the_library():
     text = section("Versions")
 
     assert "groundline-core" in text and "own version" in text, text
-
-
-def test_the_current_row_names_the_library_release_in_the_api_description():
-    # openapi.json is regenerated from the library, so its version is the one the
-    # SDK was generated from.
-    generated_from = json.loads((PACKAGE_DIR / "openapi.json").read_text())["info"][
-        "version"
-    ]
-    major, minor = version_parts()
-
-    assert compatibility_rows()[f"{major}.{minor}.x"][1] == (
-        f"groundline-core {generated_from}"
-    )

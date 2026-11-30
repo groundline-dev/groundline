@@ -51,18 +51,6 @@ case "${1:-}" in
   *) fail "unknown option: $1" ;;
 esac
 
-# The built-in presets and profiles in this checkout, which the installed package
-# must also have. The same functions, run against the source tree, so there is
-# one definition of "built in".
-# Not a process substitution: bash ignores its exit status.
-builtins="$(uv run --quiet python -I -c '
-from groundline_core import builtin_presets
-from groundline_core.profiles import builtin_profiles
-print(" ".join(builtin_presets()))
-print(" ".join(builtin_profiles()))
-')" || fail "couldn't list the built-in presets and profiles"
-{ read -r presets; read -r profiles; } <<< "$builtins"
-
 if [ "$mode" = build ]; then
   dist="$work/dist"
   uv build --out-dir "$dist" --quiet
@@ -142,6 +130,19 @@ for name in sorted(wheel ^ rebuilt):
 sys.exit(1 if wheel != rebuilt else 0)
 EOF
 fi
+
+# The built-in presets and profiles in this checkout, which the installed package
+# must also have. The same functions, run against the source tree, so there is
+# one definition of "built in". Listed after the contents checks, so a bad
+# archive is refused before anything imports groundline-core.
+# Not a process substitution: bash ignores its exit status.
+builtins="$(uv run --quiet python -I -c '
+from groundline_core import builtin_presets
+from groundline_core.profiles import builtin_profiles
+print(" ".join(builtin_presets()))
+print(" ".join(builtin_profiles()))
+')" || fail "couldn't list the built-in presets and profiles"
+{ read -r presets; read -r profiles; } <<< "$builtins"
 
 # The typing check file is checked from its own folder, away from this repository's
 # pyright settings and source, so only the installed package can satisfy it.

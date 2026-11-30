@@ -296,16 +296,13 @@ def run_script(*arguments: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_an_unknown_package_is_refused_and_the_known_ones_are_listed():
-    result = run_script("groundline")
-
-    assert result.returncode != 0
-    assert "groundline-core" in result.stderr and "groundline-client" in result.stderr
-    assert result.stdout == ""
-
-
-def test_a_missing_package_is_refused_and_the_known_ones_are_listed():
-    result = run_script()
+@pytest.mark.parametrize(
+    "arguments", [("groundline",), ()], ids=["unknown-package", "no-package"]
+)
+def test_an_unknown_or_missing_package_is_refused_and_the_known_ones_are_listed(
+    arguments: tuple[str, ...],
+):
+    result = run_script(*arguments)
 
     assert result.returncode != 0
     assert "groundline-core" in result.stderr and "groundline-client" in result.stderr

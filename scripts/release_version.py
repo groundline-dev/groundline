@@ -1,8 +1,7 @@
 """Choose the version a release workflow publishes.
 
-Each release workflow's build job runs it with the name of its package (the
-library, groundline-core, when none is given) and appends what it prints to
-$GITHUB_OUTPUT.
+Each release workflow's build job runs it with the name of its package, which
+it requires, and appends what it prints to $GITHUB_OUTPUT.
 """
 
 import os

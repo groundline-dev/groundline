@@ -44,12 +44,11 @@ does, so pin a minor version, such as `groundline-client>=0.1,<0.2`.
 ## Compatibility
 
 An SDK version calls one version of the API, the `/v1` in its paths. The
-deployment you call must serve it. The last column is the `groundline-core`
-release whose API description the SDK was generated from.
+deployment you call must serve it.
 
-| SDK version | API version | Generated from |
-| ----------- | ----------- | -------------- |
-| `0.1.x`     | `/v1`       | groundline-core 0.1.0 |
+| SDK version | API version |
+| ----------- | ----------- |
+| `0.1.x`     | `/v1`       |
 
 ## SDK or library
 

@@ -105,9 +105,12 @@ def test_an_sdist_with_a_local_or_secret_file_is_refused(tmp_path: Path, extra: 
 
 def test_the_expected_files_alone_are_not_reported_as_unexpected(tmp_path: Path):
     # The control for the two tests above: the made-up archives aren't
-    # installable, so the script still fails, but not on the allow-list.
+    # installable, so the script still fails, but not on the allow-list. It fails
+    # at the rebuild, which runs after the contents and py.typed checks, so those
+    # ran and passed.
     dist = make_dist(tmp_path / "dist", wheel=WHEEL_MEMBERS, sdist=SDIST_MEMBERS)
 
     result = check(dist)
 
     assert "unexpected:" not in result.stderr, result.stderr
+    assert "a wheel can't be built from the sdist" in result.stderr, result.stderr
