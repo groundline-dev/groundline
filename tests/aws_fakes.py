@@ -39,10 +39,8 @@ They answer only the calls the scripts make, the way the real tools answer:
   `delete-snapshot` removes one. `snapshot_commits` maps an id to the short
   commit in its `groundline-pre-upgrade` tag (1234567 if not given).
   `aws ec2 wait snapshot-completed` succeeds, or fails when `snapshot_fails`
-  is set. With `snapshot_lookup_error` set,
-  `describe-snapshots` fails with that error code.
-- An SSM command asking the server which commit it runs (`rev-parse HEAD`)
-  gets `server_commit`, by default a commit the checkout doesn't know.
+  is set. With `snapshot_lookup_error` or `snapshot_create_error` set,
+  `describe-snapshots` or `create-snapshot` fails with that error code.
 - With `error` set, every aws call fails with that error code, as with an
   expired sign-in.
 
@@ -399,6 +397,8 @@ def _reply(
                 for server in world["running"]
             ]
             return {"Reservations": [{"Instances": servers}]}
+        case ("ec2", "create-snapshot") if world.get("snapshot_create_error"):
+            raise AWSError(world["snapshot_create_error"], "CreateSnapshot")
         case ("ec2", "create-snapshot"):
             snapshot_id = f"snap-{len(world['snapshots']) + 1:017d}"
             world["snapshots"].append(snapshot_id)
@@ -498,8 +498,6 @@ def _invocation(world: dict[str, Any], command_id: str | None) -> tuple[str, str
     for reply in replies:
         if reply["when"] in command["script"]:
             return reply.get("status", "Success"), reply.get("stdout", "")
-    if "rev-parse HEAD" in command["script"]:
-        return "Success", world.get("server_commit", "c" * 40) + "\n"
     # An upgrade reports the commit it checked out, as infra/server/apply does.
     upgrade = re.search(
         r"git checkout --quiet --detach '([0-9a-f]+)'", command["script"]

@@ -152,7 +152,7 @@ git worktree add ../groundline-staging   # then make aws-up there, choosing last
 
 **Who can manage it.** Terraform's state is in the folder that made the deployment (`infra/terraform.tfstate.d/` and `infra/data/terraform.tfstate.d/`), next to `infra/terraform.tfvars`. Only that folder can upgrade or delete the deployment. To hand it to someone else, copy those three to their checkout of the repository, and stop using yours. If the folder is lost, the deployment keeps running and its data stays safe in AWS, but the scripts can't manage it any more. Keep a copy of those files somewhere safe.
 
-**Its data.** The data volume holds the database, with every API key, the HTTPS certificate and the database passwords. Each upgrade to a newer commit first takes a snapshot of it, and only the newest is kept, as a way back from one upgrade ([Upgrading](#upgrading)). There's no backup beyond that: if the data volume is lost, every API key has to be issued again.
+**Its data.** The data volume holds the database, with every API key, the HTTPS certificate and the database passwords. Each upgrade to a commit newer than any that has run on it first takes a snapshot of it, and only the newest is kept, as a way back from one upgrade ([Upgrading](#upgrading)). There's no backup beyond that: if the data volume is lost, every API key has to be issued again.
 
 ### Budgets
 
@@ -223,7 +223,7 @@ A new server takes about 5 to 10 minutes to build the image and start.
 
 Deploying another commit to a running server upgrades it in place, over SSM. The server checks out the commit, rewrites its `.env` (reading the Anthropic API key again), rebuilds the image, restarts what changed, runs any database migrations and reloads Caddy. It keeps its data, API keys, address and HTTPS certificate. An upgrade takes a few minutes, during which the API may not answer; if the image doesn't build, the old version keeps running. `make aws-deploy` checks that the server reports running the new commit.
 
-On a lasting deployment, each upgrade to a newer commit first takes a snapshot of the data volume, tagged `groundline-pre-upgrade`, waits for it to complete, then deletes the older one. A run that doesn't move to a newer commit keeps the snapshot it has: one that changes only settings, a retry of an upgrade that failed after checking out the commit, and a rollback, since its snapshot of the data from before the newer commit is the one to restore. `make aws-deploy` asks the server which commit it runs to tell these apart, and says which snapshot it kept, or that there's none yet. A second rollback goes back further than the snapshot does, so it warns that restoring the snapshot brings back the data from before the commit the snapshot was taken for. The plan says which commit the server moves to.
+On a lasting deployment, before a commit newer than any that has run on its data runs on it, `make aws-deploy` takes a snapshot of the data volume, waits for it to complete, then deletes the older one. That's whether the server is upgraded in place, replaced (a change to `infra/bootstrap.sh.tftpl` replaces it, and the new server migrates the data as it starts), or started on data `make aws-destroy` kept. The snapshot is taken once you've approved the plan and before Terraform makes any change, so cancelling takes none. Each snapshot is tagged `groundline-pre-upgrade` with the commit it was taken before, so the newest one's tag is the newest commit that has run on the data. A run of that commit or an older one keeps the snapshot: one that changes only settings, a retry, a rollback, and going forward again after a rollback, since the snapshot from before that newer commit is still the one to restore. `make aws-deploy` says which snapshot it kept, and for an older commit, that restoring it brings back the data from before the snapshot's commit. Data with no snapshot yet gets one on the next run. If AWS can't say which snapshots there are, `make aws-deploy` stops before changing the server. The plan says which commit the server moves to.
 
 **Rolling back.** To go back to an earlier commit, deploy it: `REF=<commit> make aws-deploy`. The plan warns that it's older than the running commit, and the rollback keeps the pre-upgrade snapshot. If the newer commit ran a database migration the older one doesn't understand, restore that snapshot first:
 
@@ -303,7 +303,7 @@ Both smoke tests check only that the server is set up correctly and, for `make a
 - it runs `REF`,
 - the API key made before the upgrade still gets past auth (422 on an empty request),
 - it uses the source length limit `app_settings` asks for,
-- for a lasting deployment, an upgrade to a newer commit replaced the pre-upgrade snapshot with one new one, and a rollback kept the one it had.
+- for a lasting deployment, an upgrade to a commit newer than any that has run on its data replaced the pre-upgrade snapshot with one new one, and any other upgrade, such as a rollback, kept the one it had.
 
 `REF` has to differ from the running commit, be on GitHub, and include data volume support. It revokes the API key even when a check fails, and leaves the server running `REF`. It doesn't call the model.
 

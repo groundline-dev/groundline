@@ -309,16 +309,39 @@ kept_snapshot() {
 }
 
 # commit_change FROM TO: same, rollback (TO is older than FROM) or forward,
-# which is also the answer when git doesn't know FROM. A lasting deployment
-# takes a snapshot only before moving forward.
+# which is also the answer when git doesn't know FROM. Either may be a short
+# commit, as a snapshot's tag holds.
 commit_change() {
-  if [ "$1" = "$2" ]; then
+  if [ "${1:0:7}" = "${2:0:7}" ]; then
     echo same
   elif git merge-base --is-ancestor "$2" "$1" 2>/dev/null; then
     echo rollback
   else
     echo forward
   fi
+}
+
+# snapshot_plan NAME COMMIT: what deploying COMMIT to lasting deployment NAME
+# does with its pre-upgrade snapshot. Each snapshot is tagged with the commit
+# it was taken before, so the newest one's tag is the newest commit that has
+# run on the data, whatever the server runs now. Prints "take" when there's no
+# snapshot yet, or COMMIT is newer than that tag (or git can't tell); "same ID
+# BEFORE" when COMMIT is that commit; "older ID BEFORE" when it's older. Those
+# keep the snapshot: a copy now could hold data BEFORE has already migrated.
+# Fails if AWS can't say.
+snapshot_plan() {
+  local kept snapshot before
+  kept="$(kept_snapshot "$1")" || return 1
+  if [ -z "$kept" ]; then
+    echo take
+    return
+  fi
+  read -r snapshot before <<<"$kept"
+  case "$(commit_change "$before" "$2")" in
+    same) echo "same $snapshot $before" ;;
+    rollback) echo "older $snapshot $before" ;;
+    *) echo take ;;
+  esac
 }
 
 # review_or_cancel WARNING EFFECT: say why keeping the running server would
@@ -902,6 +925,15 @@ show_plan() {
     | grep -E '^  # |forces replacement|^[[:space:]]+~ |^Plan: ' || true
 }
 
+# run_before_apply: run the function named in before_apply, if a caller set it
+# (as before_apply=NAME plan_and_apply ...), once a plan's changes are
+# approved and before they're made, so cancelling a plan skips it.
+run_before_apply() {
+  if [ -n "${before_apply:-}" ]; then
+    "$before_apply"
+  fi
+}
+
 # make_plan ROOT TERRAFORM_PLAN_ARGUMENTS...: plan the Terraform folder ROOT,
 # such as infra, and set $planned to the saved plan and $planned_summary to
 # what applying it does, in plain words. $planned is empty when there's nothing
@@ -942,6 +974,7 @@ make_plan() {
   fi
   planned_summary="$(describe_plan "$plan_json")"
   if [ -z "$planned_summary" ]; then
+    run_before_apply
     terraform -chdir="$root" apply -input=false "$plan" >/dev/null
     return
   fi
@@ -985,6 +1018,7 @@ apply_plans() {
   fi
   [ "$answer" = 1 ] || fail "${cancel_message:-canceled: nothing changed}"
   plan_changed=yes
+  run_before_apply
   doing "Making the changes"
   for ((index = 0; index + 1 < ${#pairs[@]}; index += 2)); do
     [ -z "${pairs[index + 1]}" ] || terraform -chdir="${pairs[index]}" apply -input=false "${pairs[index + 1]}"

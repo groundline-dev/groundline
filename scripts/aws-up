@@ -339,13 +339,27 @@ if [ -z "$keep" ]; then
 fi
 export REF REF_NAME
 answer_ok "step 1 done: deployment $name in $project, running ${REF:0:7}${REF_NAME:+ ($REF_NAME)}"
-if [ -z "$keep" ] && [ "$lifetime" = lasting ] && [ -n "${running_ref:-}" ]; then
-  # scripts/aws-deploy decides from what the server runs; this says what to expect.
-  case "$(commit_change "$running_ref" "$REF")" in
-    same) bullet "It applies your settings to the lasting deployment $name. It already runs ${REF:0:7}, so no snapshot is taken." ;;
-    rollback) bullet "It rolls the lasting deployment $name back from ${running_ref:0:7} to ${REF:0:7}, keeping the snapshot from before ${running_ref:0:7}, for restoring." ;;
-    forward) bullet "It upgrades the lasting deployment $name from ${running_ref:0:7} to ${REF:0:7}, after a snapshot of its data." ;;
-  esac
+# What deploying REF does to a lasting deployment that has data, and to its
+# pre-upgrade snapshot, as scripts/aws-deploy decides it (snapshot_plan).
+if [ -z "$keep" ] && [ "$lifetime" = lasting ] && [ -n "$(optional_output volume_id infra/data)" ]; then
+  if [ -z "${running_ref:-}" ]; then
+    bullet "It starts a server for the lasting deployment $name on its kept data, running ${REF:0:7}."
+  else
+    case "$(commit_change "$running_ref" "$REF")" in
+      same) bullet "It applies your settings to the lasting deployment $name, which already runs ${REF:0:7}." ;;
+      rollback) bullet "It rolls the lasting deployment $name back from ${running_ref:0:7} to ${REF:0:7}." ;;
+      forward) bullet "It upgrades the lasting deployment $name from ${running_ref:0:7} to ${REF:0:7}." ;;
+    esac
+  fi
+  # A lookup that fails is reported by scripts/aws-deploy, which stops.
+  if snapshot="$(snapshot_plan "$name" "$REF")"; then
+    read -r kind kept before <<<"$snapshot"
+    case "$kind" in
+      take) bullet "It takes a snapshot of its data first." ;;
+      same) bullet "${REF:0:7} has already run on its data, so it keeps the snapshot from before $before, $kept." ;;
+      older) bullet "${REF:0:7} is older than $before, which has already run on its data, so it keeps the snapshot from before $before, $kept, for restoring." ;;
+    esac
+  fi
 fi
 
 step "Step 2 of 3: deploy"
