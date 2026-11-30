@@ -124,7 +124,7 @@ class CheckCase:
     not_flagged_script: Callable[[], Callable[[str], str]]
     pipeline: str
     flagged_finding_count: int
-    clear_finding_count: int
+    not_flagged_finding_count: int
 
 
 CHECK_CASES = [
@@ -136,7 +136,7 @@ CHECK_CASES = [
             not_flagged_script=not_flagged_script,
             pipeline="omission_all_opus",
             flagged_finding_count=3,
-            clear_finding_count=2,
+            not_flagged_finding_count=2,
         ),
         id="omissions",
     ),
@@ -154,7 +154,7 @@ CHECK_CASES = [
             ),
             pipeline="commission_quick",
             flagged_finding_count=2,
-            clear_finding_count=0,
+            not_flagged_finding_count=0,
         ),
         id="commissions",
     ),
@@ -203,7 +203,7 @@ def test_a_summary_that_is_not_flagged_comes_back_as_a_result(
 
     assert result.flagged is False
     assert result.score == 1.0
-    assert len(result.findings) == check.clear_finding_count
+    assert len(result.findings) == check.not_flagged_finding_count
     assert result.metadata.alarm.score == 0.0
 
 
@@ -215,11 +215,14 @@ def test_the_probes_report_ok(method: str, is_async: bool, api_url: str):
     assert result.additional_properties == {"status": "ok"}
 
 
-def test_ready_raises_a_server_error_when_the_database_is_down(api_url: str):
+@BOTH_WAYS
+def test_ready_raises_a_server_error_when_the_database_is_down(
+    is_async: bool, api_url: str
+):
     app.state.database.answers = False
 
     with pytest.raises(ServerUnavailableError) as raised:
-        call_through_client(api_url, "ready", is_async=False, max_attempts=1)
+        call_through_client(api_url, "ready", is_async=is_async, max_attempts=1)
 
     assert raised.value.status_code == 503
 

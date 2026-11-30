@@ -10,8 +10,9 @@ comment saying otherwise:
                             a shell command, a fragment that needs a real server)
     <!-- fake: 429 -->      the fake server answers every check with a 429
 
-Both comments are invisible when the README is rendered. Shell blocks must say
-why they aren't run, so a new example can't be left out of the tests unnoticed.
+Both comments are invisible when the README is rendered. Every block that isn't
+Python must say why it isn't run, so a new example can't be left out of the tests
+unnoticed.
 """
 
 import os
@@ -30,10 +31,6 @@ CHECK_PATHS = ["/v1/omissions", "/v1/commissions"]
 RETRY_AFTER_SECONDS = 200
 """Longer than a call's whole time limit, so the client stops at once and raises
 the error instead of waiting before a retry."""
-assert RETRY_AFTER_SECONDS > DEFAULT_MAX_RETRY_SECONDS, (
-    "the 429 example only fails fast while Retry-After is longer than the client's "
-    "default retry window; raise RETRY_AFTER_SECONDS"
-)
 
 MARKER = re.compile(r"^<!-- (?P<note>not run: .+|fake: 429) -->$")
 
@@ -110,6 +107,13 @@ RUN_BLOCKS = [
     for block in PYTHON_BLOCKS
     if block.note is None or not block.note.startswith("not run")
 ]
+
+
+def test_the_429_example_outlasts_the_default_retry_window():
+    assert RETRY_AFTER_SECONDS > DEFAULT_MAX_RETRY_SECONDS, (
+        "the 429 example only fails fast while Retry-After is longer than the "
+        "client's default retry window; raise RETRY_AFTER_SECONDS"
+    )
 
 
 def test_every_comment_in_the_readme_is_a_known_marker_above_a_code_block():
