@@ -127,15 +127,31 @@ def test_a_folder_holding_a_lasting_deployment_refuses_another_project(checkout:
     assert not any("plan" in call for call in world["calls"])
 
 
-def test_a_disposable_deployment_cant_become_lasting(checkout: Path):
-    lasting(checkout, name="alice")
+@pytest.mark.parametrize("name", ["alice", "production"])
+def test_a_disposable_deployment_cant_become_lasting(checkout: Path, name: str):
+    # Under a new name too: the folder's state would keep alice's data volume
+    # and only rename it.
+    lasting(checkout, name=name)
     held(checkout, "alice", "disposable")
 
     result, world = invoke(checkout, "aws-deploy", aws_fakes.new_world())
 
     assert result.returncode != 0
+    assert "holds the disposable deployment alice" in result.stderr
     assert "can't become lasting" in result.stderr
     assert not any("plan" in call for call in world["calls"])
+
+
+def test_a_disposable_deployment_in_another_project_doesnt_block_a_lasting_one(
+    checkout: Path,
+):
+    # Each project has its own state, so the lasting one gets a new volume.
+    lasting(checkout)
+    held(checkout, "alice", "disposable", account="999999999999")
+
+    result, _ = invoke(checkout, "aws-deploy", aws_fakes.new_world(outputs=RUNNING))
+
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_the_folder_still_deploys_its_own_lasting_deployment(checkout: Path):
@@ -226,12 +242,17 @@ def test_a_disposable_upgrade_takes_no_snapshot(checkout: Path):
 def test_a_failed_snapshot_stops_the_upgrade(checkout: Path):
     lasting(checkout)
     world = aws_fakes.new_world(
-        outputs=RUNNING, data_outputs={"volume_id": ""}, newer_commit=True
+        outputs=RUNNING,
+        snapshots=["snap-old"],
+        newer_commit=True,
+        snapshot_create_error="SnapshotLimitExceeded",
     )
 
     result, world = invoke(checkout, "aws-deploy", world)
 
     assert result.returncode != 0
+    assert "couldn't take a snapshot" in result.stderr
+    assert world["snapshots"] == ["snap-old"]
     assert not any("server/apply" in c["script"] for c in world["commands"])
 
 
@@ -246,7 +267,7 @@ def test_a_snapshot_that_doesnt_complete_keeps_the_older_one_and_stops(
     result, world = invoke(checkout, "aws-deploy", world)
 
     assert result.returncode != 0
-    assert "didn't complete, so the server wasn't upgraded" in aws_fakes.flat(
+    assert "didn't complete, so the server wasn't changed" in aws_fakes.flat(
         result.stderr
     )
     assert "snap-old" in world["snapshots"]
@@ -254,144 +275,294 @@ def test_a_snapshot_that_doesnt_complete_keeps_the_older_one_and_stops(
     assert not any("server/apply" in c["script"] for c in world["commands"])
 
 
-@pytest.mark.parametrize(
-    ("server_commit", "snapshot_commits", "said", "warned"),
-    [
-        # A settings change or a retry: the server already runs this commit.
-        (
-            "a" * 40,
-            {"snap-old": "aaaaaaa"},
-            "no new snapshot: the server already runs aaaaaaa. Kept snap-old, "
-            "taken before upgrading to aaaaaaa.",
-            None,
-        ),
-        # The first settings change after the first deploy has none yet.
-        (
-            "a" * 40,
-            None,
-            "no snapshot: the server already runs aaaaaaa, and it has no "
-            "pre-upgrade snapshot yet.",
-            None,
-        ),
-        # The fake git says the deployed commit is older than bbbbbbb.
-        (
-            "b" * 40,
-            {"snap-old": "bbbbbbb"},
-            "Kept snap-old, taken before upgrading to bbbbbbb, for restoring.",
-            None,
-        ),
-        # A second rollback: the snapshot came before a later upgrade.
-        (
-            "b" * 40,
-            {"snap-old": "ccccccc"},
-            "this rolls back from bbbbbbb. Kept snap-old, taken before upgrading "
-            "to ccccccc.",
-            "brings back the data from before ccccccc, not from before bbbbbbb",
-        ),
-    ],
-)
-def test_a_run_that_doesnt_move_forward_says_which_snapshot_it_keeps(
-    checkout: Path,
-    server_commit: str,
-    snapshot_commits: dict[str, str] | None,
-    said: str,
-    warned: str | None,
-):
-    lasting(checkout)
-    snapshots = list(snapshot_commits or {})
-    world = aws_fakes.new_world(
-        outputs=RUNNING,
-        snapshots=snapshots,
-        snapshot_commits=snapshot_commits or {},
-        server_commit=server_commit,
+def replacing_the_server() -> dict[str, Any]:
+    """A plan that replaces the server, as an edit to its startup script does."""
+    return {
+        "variables": {},
+        "resource_changes": [
+            {
+                "mode": "managed",
+                "type": "aws_instance",
+                "change": {
+                    "actions": ["delete", "create"],
+                    "before": {"id": "i-test"},
+                    "after": {},
+                },
+            }
+        ],
+    }
+
+
+def server_applied_at(world: dict[str, Any]) -> int:
+    """Where in the calls Terraform made the server's changes."""
+    return next(
+        i
+        for i, call in enumerate(world["calls"])
+        if call[0] == "terraform"
+        and "apply" in call
+        and not any(arg.endswith("infra/data") for arg in call)
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+
+@pytest.mark.parametrize(
+    ("outputs", "plan"),
+    [
+        # A new server, which migrates the data as it starts.
+        (RUNNING, replacing_the_server()),
+        # make aws-destroy kept the data; a new server starts on it.
+        ({}, replacing_the_server()),
+    ],
+    ids=["replaced", "after-destroy"],
+)
+def test_a_new_server_on_kept_data_gets_a_snapshot_before_terraform_makes_it(
+    checkout: Path, outputs: dict[str, str], plan: dict[str, Any]
+):
+    lasting(checkout)
+    world = aws_fakes.new_world(
+        outputs=dict(outputs),
+        plan=plan,
+        pending_outputs={"instance_id": "i-new", "auto_terminate_hours": "0"},
+        snapshots=["snap-old"],
+        newer_commit=True,
+    )
+
+    result, world = invoke(checkout, "aws-deploy", world, "1\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    [created] = calls(world, "ec2", "create-snapshot")
+    assert world["calls"].index(created) < server_applied_at(world)
+    assert world["snapshots"] == ["snap-00000000000000002"]
+    assert not any("server/apply" in c["script"] for c in world["commands"])
+
+
+def test_cancelling_the_server_plan_takes_no_snapshot(checkout: Path):
+    lasting(checkout)
+    world = aws_fakes.new_world(
+        outputs=RUNNING,
+        plan=replacing_the_server(),
+        snapshots=["snap-old"],
+        newer_commit=True,
+    )
+
+    result, world = invoke(checkout, "aws-deploy", world, "3\n")
+
+    assert result.returncode != 0
+    assert not calls(world, "ec2", "create-snapshot")
+    assert world["snapshots"] == ["snap-old"]
+
+
+def test_a_new_lasting_deployment_takes_no_snapshot(checkout: Path):
+    # Its data volume is made by this run, so it holds nothing yet.
+    lasting(checkout)
+    world = aws_fakes.new_world(
+        data_outputs={},
+        data_pending_outputs=dict(aws_fakes.DATA_OUTPUTS),
+        data_plan={
+            "variables": {},
+            "resource_changes": [
+                {
+                    "mode": "managed",
+                    "type": "aws_ebs_volume",
+                    "change": {"actions": ["create"], "before": None},
+                }
+            ],
+        },
+        plan=replacing_the_server(),
+        pending_outputs={"instance_id": "i-new", "auto_terminate_hours": "0"},
+    )
+
+    result, world = invoke(checkout, "aws-deploy", world, "1\n1\n")
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert not calls(world, "ec2", "create-snapshot")
-    assert world["snapshots"] == snapshots
-    assert said in aws_fakes.flat(result.stdout)
-    output = result.stdout + result.stderr
-    if warned:
-        assert warned in aws_fakes.flat(output)
-    else:
-        assert "brings back the data" not in output
-    assert any("server/apply" in c["script"] for c in world["commands"])
 
 
-def test_a_snapshot_it_cant_check_is_a_warning_not_a_failed_upgrade(checkout: Path):
+def test_kept_data_with_no_snapshot_yet_gets_one(checkout: Path):
+    # Data from an earlier run, even if this commit has already run on it,
+    # with no snapshot to restore.
     lasting(checkout)
-    world = aws_fakes.new_world(
-        outputs=RUNNING, server_commit="a" * 40, snapshot_lookup_error="AccessDenied"
-    )
+    world = aws_fakes.new_world(outputs=RUNNING)
 
     result, world = invoke(checkout, "aws-deploy", world)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "Couldn't check which pre-upgrade snapshot it has" in aws_fakes.flat(
-        result.stderr
-    )
-    assert any("server/apply" in c["script"] for c in world["commands"])
+    assert world["snapshots"] == ["snap-00000000000000001"]
 
 
-def test_an_upgrade_stops_if_the_server_cant_say_what_it_runs(checkout: Path):
+@pytest.mark.parametrize(
+    ("snapshot_commit", "said"),
+    [
+        # A settings change or a retry; or, after rolling back from aaaaaaa,
+        # going forward to it again: the snapshot from before aaaaaaa is the
+        # one to restore, whatever commit the server runs now.
+        (
+            "aaaaaaa",
+            "no new snapshot: aaaaaaa has already run on this data. Kept snap-old, "
+            "taken before upgrading to aaaaaaa.",
+        ),
+        # A rollback: the fake git says aaaaaaa is older than bbbbbbb.
+        (
+            "bbbbbbb",
+            "no new snapshot: aaaaaaa is older than bbbbbbb, which has already run "
+            "on this data. Kept snap-old, taken before upgrading to bbbbbbb; "
+            "restoring it brings back the data from before bbbbbbb.",
+        ),
+    ],
+    ids=["same", "older"],
+)
+def test_a_run_that_doesnt_move_past_the_snapshot_keeps_it(
+    checkout: Path, snapshot_commit: str, said: str
+):
     lasting(checkout)
     world = aws_fakes.new_world(
         outputs=RUNNING,
         snapshots=["snap-old"],
-        newer_commit=True,
-        ssm_replies=[{"when": "rev-parse HEAD", "status": "Failed", "stdout": ""}],
+        snapshot_commits={"snap-old": snapshot_commit},
     )
 
     result, world = invoke(checkout, "aws-deploy", world)
 
-    assert result.returncode != 0
-    assert "couldn't ask the server which commit it runs" in result.stderr
+    assert result.returncode == 0, result.stdout + result.stderr
     assert not calls(world, "ec2", "create-snapshot")
+    assert world["snapshots"] == ["snap-old"]
+    assert said in aws_fakes.flat(result.stdout)
+    assert any("server/apply" in c["script"] for c in world["commands"])
+
+
+@pytest.mark.parametrize(
+    ("snapshot_commit", "newer", "recorded"),
+    [
+        ("bbbbbbb", True, "snap-00000000000000002"),
+        ("aaaaaaa", False, "snap-old"),
+        ("bbbbbbb", False, "snap-old"),
+    ],
+    ids=["taken", "same", "older"],
+)
+def test_the_run_record_keeps_the_snapshot_to_restore(
+    checkout: Path, snapshot_commit: str, newer: bool, recorded: str
+):
+    lasting(checkout)
+    world = aws_fakes.new_world(
+        outputs=RUNNING,
+        snapshots=["snap-old"],
+        snapshot_commits={"snap-old": snapshot_commit},
+        newer_commit=newer,
+    )
+
+    result, world = invoke(checkout, "aws-deploy", world)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    [path] = (checkout / "infra" / "runs").glob("*.json")
+    assert json.loads(path.read_text())["result"]["snapshot"] == recorded
+
+
+def test_a_snapshot_lookup_that_fails_changes_nothing(checkout: Path):
+    # Without it, there's no telling whether the data needs a snapshot first.
+    lasting(checkout)
+    world = aws_fakes.new_world(outputs=RUNNING, snapshot_lookup_error="AccessDenied")
+
+    result, world = invoke(checkout, "aws-deploy", world)
+
+    assert result.returncode != 0
+    assert "couldn't check staging's pre-upgrade snapshots" in aws_fakes.flat(
+        result.stderr
+    )
+    assert ["terraform", "-chdir=infra", "plan"] not in [c[:3] for c in world["calls"]]
     assert not any("server/apply" in c["script"] for c in world["commands"])
 
 
 @pytest.mark.parametrize(
-    ("running", "newer", "says"),
+    ("running", "snapshot_commit", "newer", "answer", "says"),
     [
-        ("a" * 40, False, "Already up to date: staging runs the latest main, aaaaaaa"),
         (
-            "b" * 40,
+            "a" * 40,
+            None,
             False,
-            "aaaaaaa is an older commit. So no snapshot is taken: the snapshot from "
-            "before bbbbbbb is kept, for restoring.",
+            "",
+            ["Already up to date: staging runs the latest main, aaaaaaa"],
         ),
         (
             "b" * 40,
+            "bbbbbbb",
+            False,
+            "",
+            [
+                "aaaaaaa is an older commit.",
+                "aaaaaaa is older than bbbbbbb, which has already run on its data, so "
+                "it keeps the snapshot from before bbbbbbb, snap-old, for restoring. "
+                "It won't go back automatically if the check fails.",
+            ],
+        ),
+        (
+            "b" * 40,
+            "bbbbbbb",
             True,
-            "It snapshots the data volume before moving the server to aaaaaaa; if the "
-            "snapshot fails, the server isn't upgraded. If the check fails afterwards, "
-            "it goes back to bbbbbbb automatically.",
+            "",
+            [
+                "It takes a snapshot of its data first; if that fails, the server "
+                "isn't changed. If the check fails afterwards, it goes back to bbbbbbb "
+                "automatically.",
+            ],
+        ),
+        # Going forward again after rolling back from aaaaaaa: the snapshot from
+        # before aaaaaaa is still the way back.
+        (
+            "b" * 40,
+            "aaaaaaa",
+            True,
+            "",
+            [
+                "aaaaaaa has already run on its data, so it keeps the snapshot from "
+                "before aaaaaaa, snap-old, rather than take a new one. If the check "
+                "fails afterwards, it goes back to bbbbbbb automatically.",
+            ],
+        ),
+        # make aws-destroy kept the data; Enter keeps the settings.
+        (
+            None,
+            "aaaaaaa",
+            False,
+            "\n",
+            [
+                "This creates a new server for staging and reattaches its kept data "
+                "and address.",
+                "aaaaaaa has already run on its data, so it keeps the snapshot from "
+                "before aaaaaaa, snap-old, rather than take a new one.",
+            ],
         ),
     ],
+    ids=["up to date", "rollback", "upgrade", "retry", "after-destroy"],
 )
 def test_aws_up_says_whether_an_upgrade_takes_a_snapshot(
-    checkout: Path, running: str, newer: bool, says: str
+    checkout: Path,
+    running: str | None,
+    snapshot_commit: str | None,
+    newer: bool,
+    answer: str,
+    says: list[str],
 ):
     lasting(checkout)
     stub_children(checkout)
-    world = aws_fakes.new_world(
-        outputs=dict(
+    fields: dict[str, Any] = {"newer_commit": newer}
+    if running:
+        fields["outputs"] = dict(
             RUNNING,
             git_ref=running,
             repository_url="https://example.com/repo.git",
             access_mode="unrestricted",
-        ),
-        existing={"i-test": "running"},
-        newer_commit=newer,
-    )
+        )
+        fields["existing"] = {"i-test": "running"}
+    if snapshot_commit:
+        fields["snapshots"] = ["snap-old"]
+        fields["snapshot_commits"] = {"snap-old": snapshot_commit}
+    world = aws_fakes.new_world(**fields)
 
-    # Nothing to answer: running again upgrades to the latest main.
-    result, _ = invoke(checkout, "aws-up", world)
+    result, _ = invoke(checkout, "aws-up", world, answer)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert says in aws_fakes.flat(result.stdout)
+    shown = aws_fakes.flat(result.stdout)
+    for said in says:
+        assert said in shown
 
 
 def upgrade_to(checkout: Path, commit: str) -> str:

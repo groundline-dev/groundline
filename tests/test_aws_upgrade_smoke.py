@@ -149,7 +149,7 @@ def test_a_lasting_rollback_checks_the_snapshot_was_kept(tmp_path: Path):
     result, _ = run(tmp_path, lifetime="lasting", rollback=True)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "the rollback kept the pre-upgrade snapshot (snap-1)" in result.stdout
+    assert "it kept the pre-upgrade snapshot (snap-1)" in result.stdout
 
 
 @pytest.mark.parametrize(
@@ -170,7 +170,7 @@ def test_a_lasting_rollback_checks_the_snapshot_was_kept(tmp_path: Path):
         ),
         (
             {"snapshots_after": [], "rollback": True, "lasting": True},
-            "the rollback changed the pre-upgrade snapshots",
+            "but the pre-upgrade snapshots changed",
         ),
     ],
 )

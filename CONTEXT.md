@@ -13,7 +13,7 @@ The AI-written text being checked against its source, such as a clinical note.
 _Avoid_: note, output, generation (note is clinical wording, kept in the clinical profile)
 
 **Domain profile**:
-What matters in one domain: its prompts, its severity rubric, and the words its prompts use for the source and the summary.
+What matters in one domain: its prompts, its severity rubric, the words its prompts use for the source and the summary, and its disclaimer sentence, if any.
 _Avoid_: config, domain config
 
 **Severity rubric**:
@@ -100,6 +100,14 @@ _Avoid_: cut-off, threshold (when used as a bare number)
 The outcome for a summary whose alarm score reaches the chosen threshold level.
 _Avoid_: failed, rejected, unsafe
 
+**Disclaimer**:
+What every result says about relying on it: a domain-neutral core, plus the disclaimer sentence a domain profile can add.
+_Avoid_: notice, warning (a warning is something to know about one run)
+
+**Disclaimer sentence**:
+The one sentence a domain profile adds to the disclaimer, after its first sentence.
+_Avoid_: profile sentence
+
 **Omission score**:
 A summary's alarm score from the omission check, turned around and rescaled to run from 0 to 1, so that higher is better and a score below 0.5 means the summary is flagged.
 _Avoid_: alarm score, completeness, note score
@@ -139,8 +147,22 @@ A pipeline spec that ships with groundline.
 _Avoid_: template, default pipeline
 
 **Validated preset**:
-A preset whose results have been measured. A run counts as using it only if nothing about the pipeline or profile was changed, apart from choosing a threshold level.
+A preset whose results have been measured. A run counts as using it only if nothing that affects the check was changed, apart from choosing a threshold level.
 _Avoid_: approved pipeline, certified pipeline
+
+## When a check can't finish
+
+**Setup error**:
+Something about how groundline or a client of it is set up stops it from working, such as a pipeline spec that isn't a full check, a missing or rejected Anthropic API key, settings that can't be read, or a bad URL, key or option when creating an SDK client. Trying again won't help until the setup is fixed.
+_Avoid_: configuration error, config error
+
+**Invalid input**:
+A source or summary that can't be checked, such as an empty one.
+_Avoid_: bad request, validation error (the API's names for its own rejections)
+
+**Model failure**:
+A check stopped because the model couldn't give a usable answer in time: Anthropic's API kept failing, the model declined, its reply stayed unusable, or the time limit ran out. Trying again later may work.
+_Avoid_: upstream error, API error (the API is groundline's own)
 
 ## Running groundline
 
@@ -183,3 +205,13 @@ _Avoid_: session, invocation, deploy (a run can also change settings or destroy)
 **Run record**:
 The file a run leaves behind, saying what was decided, where each answer came from, what was planned and how it ended.
 _Avoid_: log (the log is the tools' full output), deploy record, answer file
+
+## Calling groundline
+
+**SDK**:
+The separate package a developer installs to call a deployment's API from their own code. It is built from the API's description, so it can't disagree with the API.
+_Avoid_: library (that is `groundline-core`, which runs checks in-process), API client, wrapper
+
+**Client**:
+The one object a developer creates to use the SDK, given a deployment's address and an API key. `groundline-client` is only the SDK's package name; it is not a **Client**.
+_Avoid_: connection, session, wrapper

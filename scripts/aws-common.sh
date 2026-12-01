@@ -723,16 +723,36 @@ kept_snapshot() {
 }
 
 # commit_change FROM TO: same, rollback (TO is older than FROM) or forward,
-# which is also the answer when git doesn't know FROM. A lasting deployment
-# takes a snapshot only before moving forward.
+# which is also the answer when git doesn't know FROM. Either may be a short
+# commit, as a snapshot's tag holds.
 commit_change() {
-  if [ "$1" = "$2" ]; then
+  if [ "${1:0:7}" = "${2:0:7}" ]; then
     echo same
   elif git merge-base --is-ancestor "$2" "$1" 2>/dev/null; then
     echo rollback
   else
     echo forward
   fi
+}
+
+# snapshot_plan NAME COMMIT: "take", "same ID BEFORE" or "older ID BEFORE", for
+# deploying COMMIT to lasting deployment NAME. BEFORE is the newest snapshot's
+# tag: the newest commit that has run on the data. Only no snapshot, or a COMMIT
+# newer than BEFORE (or unknown to git), takes one; otherwise a copy could hold
+# data BEFORE already migrated. Fails if AWS can't say.
+snapshot_plan() {
+  local kept snapshot before
+  kept="$(kept_snapshot "$1")" || return 1
+  if [ -z "$kept" ]; then
+    echo take
+    return
+  fi
+  read -r snapshot before <<<"$kept"
+  case "$(commit_change "$before" "$2")" in
+    same) echo "same $snapshot $before" ;;
+    rollback) echo "older $snapshot $before" ;;
+    *) echo take ;;
+  esac
 }
 
 # init_roots: terraform init in both folders, printing Terraform's output only
@@ -1343,8 +1363,9 @@ folder_lasting_deployments() {
 # holds. infra/terraform.tfvars is the same for every AWS project the folder
 # deploys to, and a lasting deployment needs different settings from a
 # disposable one, so a folder that holds a lasting deployment deploys nothing
-# else. A disposable deployment can't become lasting either: a lasting one
-# starts with its own data and API keys.
+# else. A disposable deployment can't become lasting either, under any name: a
+# lasting one starts with its own data and API keys, and the folder's state
+# would reuse the disposable one's data volume, only renaming it.
 guard_lasting_folder() {
   local name="$1" lifetime="$2" held_account held_name held_lifetime
   while read -r held_account held_name held_lifetime; do
@@ -1353,8 +1374,8 @@ guard_lasting_folder() {
       if [ "$held_account" != "$account" ] || [ "$held_name" != "$name" ] || [ "$lifetime" != lasting ]; then
         fail "this folder manages the lasting deployment $held_name in account $held_account, so it deploys nothing else. Use another clone or worktree for other deployments, such as: git worktree add ../groundline-test"
       fi
-    elif [ "$lifetime" = lasting ] && [ "$held_account" = "$account" ] && [ "$held_name" = "$name" ]; then
-      fail "$name is a disposable deployment, and one can't become lasting: a lasting deployment starts with its own data and API keys. Run make aws-destroy first, or choose another name."
+    elif [ "$lifetime" = lasting ] && [ "$held_account" = "$account" ]; then
+      fail "this folder holds the disposable deployment $held_name in account $held_account, and it can't become lasting: a lasting deployment starts with its own data and API keys. Run make aws-destroy first, or use another clone or worktree, such as: git worktree add ../groundline-staging"
     fi
   done < <(folder_lasting_deployments)
 }
@@ -1704,6 +1725,15 @@ show_plan() {
     | grep -E '^  # |forces replacement|^[[:space:]]+~ |^Plan: ' || true
 }
 
+# run_before_apply: run the function named in before_apply, if a caller set it
+# (as before_apply=NAME plan_and_apply ...), once a plan's changes are
+# approved and before they're made, so cancelling a plan skips it.
+run_before_apply() {
+  if [ -n "${before_apply:-}" ]; then
+    "$before_apply"
+  fi
+}
+
 # make_plan ROOT TERRAFORM_PLAN_ARGUMENTS...: plan the Terraform folder ROOT,
 # such as infra, and set $planned to the saved plan and $planned_summary to
 # what applying it does, in plain words. $planned is empty when there's nothing
@@ -1749,6 +1779,7 @@ make_plan() {
   fi
   planned_summary="$(describe_plan "$plan_json")"
   if [ -z "$planned_summary" ]; then
+    run_before_apply
     terraform -chdir="$root" apply -input=false "$plan" >/dev/null
     return
   fi
@@ -1839,9 +1870,9 @@ apply_plans() {
   fi
   [ "$answer" = 1 ] || fail "${cancel_message:-canceled: nothing changed}"
   plan_changed=yes
-  # What has to wait for approval but come before the apply, such as storing
-  # the Anthropic API key (store_pending_key).
-  [ -z "${before_apply:-}" ] || "$before_apply"
+  # What has to wait for approval but come before the apply, such as the
+  # pre-upgrade snapshot and storing the Anthropic API key.
+  run_before_apply
   # Each folder's apply is a step of its own, named for what it does, with
   # Terraform's output in the run's log.
   local label=() line

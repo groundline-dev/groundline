@@ -172,7 +172,8 @@ def test_upgrading_without_to_says_how_to_upgrade_to_the_latest(checkout: Path):
     ("newer", "says"),
     [
         (True, "it goes back to bbbbbbb automatically"),
-        (False, "aaaaaaa is an older commit. So no snapshot is taken"),
+        # With no snapshot yet, even an older commit takes one.
+        (False, "aaaaaaa is an older commit. It takes a snapshot of its data first"),
     ],
 )
 def test_upgrading_to_a_commit_is_recorded_as_chosen(
@@ -299,8 +300,8 @@ def test_an_older_commit_that_fails_says_how_to_go_forward_again(checkout: Path)
     assert result.returncode == 1
     assert len(deploys(checkout)) == 1
     assert (
-        "It wasn't rolled back, because this moved to an older commit and took no "
-        "snapshot. To go back to bbbbbbb, run make aws-upgrade TO=bbbbbbb."
+        "It wasn't rolled back, because this moved to an older commit. To go back "
+        "to bbbbbbb, run make aws-upgrade TO=bbbbbbb."
     ) in aws_fakes.flat(result.stderr)
 
 

@@ -377,6 +377,21 @@ case "$want" in
   *) target_words="${REF:0:7}" target_close="" ;;
 esac
 
+# What deploying REF does to a lasting deployment's pre-upgrade snapshot, as
+# scripts/aws-deploy decides it (snapshot_plan): take one, or keep the one it
+# has. Empty for a deployment with no data yet, or when AWS can't say:
+# aws-deploy reports that, and stops before the server changes.
+snap_kind="" snap_kept="" snap_before="" snap_words=""
+if [ "$kind" != same ] && [ "$lifetime" = lasting ] && [ -n "$(optional_output volume_id infra/data)" ] \
+  && snap_plan="$(snapshot_plan "$name" "$REF")"; then
+  read -r snap_kind snap_kept snap_before <<<"$snap_plan"
+fi
+case "$snap_kind" in
+  take) snap_words="It takes a snapshot of its data first; if that fails, the server isn't changed." ;;
+  same) snap_words="${REF:0:7} has already run on its data, so it keeps the snapshot from before ${REF:0:7}, $snap_kept, rather than take a new one." ;;
+  older) snap_words="${REF:0:7} is older than $snap_before, which has already run on its data, so it keeps the snapshot from before $snap_before, $snap_kept, for restoring." ;;
+esac
+
 if [ "$kind" = same ]; then
   echo
   if [ "$want" = commit ]; then
@@ -391,17 +406,18 @@ elif [ "$kind" = upgraded ]; then
   echo
   if [ -z "$running_ref" ]; then
     explain "$name doesn't say which commit it runs. Upgrading it to $target_words:"
+    [ -z "$snap_words" ] || explain "$snap_words"
   else
     case "$(commit_change "$running_ref" "$REF")" in
       same)
         explain "$lead Applying your settings to it keeps its code, data and address."
+        # Data that has no snapshot yet gets one, whatever the run.
+        [ "$snap_kind" != take ] || explain "$snap_words"
         ;;
       rollback)
         count="$(commit_count "$REF" "$running_ref")"
         explain "$lead ${REF:0:7} is an older commit${count:+, $count commit$([ "$count" = 1 ] || echo s) behind it}."
-        if [ "$lifetime" = lasting ]; then
-          explain "So no snapshot is taken: the snapshot from before ${running_ref:0:7} is kept, for restoring. Without a new snapshot, it won't go back automatically if the check fails."
-        fi
+        [ -z "$snap_words" ] || explain "$snap_words It won't go back automatically if the check fails."
         ;;
       forward)
         count="$(commit_count "$running_ref" "$REF")"
@@ -411,10 +427,11 @@ elif [ "$kind" = upgraded ]; then
         else
           explain "$lead Upgrading it to $target_words:"
         fi
-        if [ "$lifetime" = lasting ]; then
+        # A snapshot, new or kept, is the way back if the check fails.
+        if [ -n "$snap_kind" ]; then
           rolls_back=yes
           echo
-          explain "It snapshots the data volume before moving the server to ${REF:0:7}; if the snapshot fails, the server isn't upgraded. If the check fails afterwards, it goes back to ${running_ref:0:7} automatically. The app is down for a minute or two while it restarts."
+          explain "$snap_words If the check fails afterwards, it goes back to ${running_ref:0:7} automatically. The app is down for a minute or two while it restarts."
         fi
         ;;
     esac
@@ -424,6 +441,7 @@ elif [ "$state" = kept-data ]; then
   answer_ok "step 1 done: a new server for $name in $project, running ${REF:0:7} (main)"
   echo
   explain "This creates a new server for $name and reattaches its kept data and address${since:+ (kept since $since)}."
+  [ -z "$snap_words" ] || explain "$snap_words"
 else
   answer_ok "step 1 done: deployment $name in $project, running ${REF:0:7}${REF_NAME:+ ($REF_NAME)}"
 fi
@@ -500,7 +518,7 @@ if [ "$status" != 0 ]; then
   elif [ "$status" != 130 ] && [ "$kind" = upgraded ] && [ "$lifetime" = lasting ] && [ -n "$running_ref" ] \
     && [ "$(commit_change "$running_ref" "$REF")" = rollback ]; then
     echo >&2
-    error "${REF:0:7} failed its check, and $name runs it. It wasn't rolled back, because this moved to an older commit and took no snapshot. To go back to ${running_ref:0:7}, run make aws-upgrade TO=${running_ref:0:7}."
+    error "${REF:0:7} failed its check, and $name runs it. It wasn't rolled back, because this moved to an older commit. To go back to ${running_ref:0:7}, run make aws-upgrade TO=${running_ref:0:7}."
     echo >&2
   fi
   exit "$status"
