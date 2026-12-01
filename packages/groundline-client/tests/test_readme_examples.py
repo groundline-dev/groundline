@@ -9,8 +9,11 @@ comment saying otherwise:
     <!-- not run: why -->   the block is shown, not run (an install command,
                             a shell command, a fragment that needs a real server)
     <!-- fake: 429 -->      the fake server answers every check with a 429
+    <!-- run: makes no call -->
+                            the block runs, and must not call the API (an
+                            example that only creates a client)
 
-Both comments are invisible when the README is rendered. Every block that isn't
+The comments are invisible when the README is rendered. Every block that isn't
 Python must say why it isn't run, so a new example can't be left out of the tests
 unnoticed.
 """
@@ -32,7 +35,8 @@ RETRY_AFTER_SECONDS = 200
 """Longer than a call's whole time limit, so the client stops at once and raises
 the error instead of waiting before a retry."""
 
-MARKER = re.compile(r"^<!-- (?P<note>not run: .+|fake: 429) -->$")
+NO_CALL = "run: makes no call"
+MARKER = re.compile(rf"^<!-- (?P<note>not run: .+|fake: 429|{NO_CALL}) -->$")
 
 
 @dataclass(frozen=True)
@@ -100,13 +104,18 @@ def unmarked_non_python_blocks(blocks: list[Block]) -> list[str]:
     ]
 
 
+def run_blocks(blocks: list[Block]) -> list[Block]:
+    return [
+        block
+        for block in blocks
+        if block.language == "python"
+        and (block.note is None or not block.note.startswith("not run"))
+    ]
+
+
 BLOCKS, STRAY_COMMENTS = read_blocks(README.read_text())
-PYTHON_BLOCKS = [block for block in BLOCKS if block.language == "python"]
-RUN_BLOCKS = [
-    block
-    for block in PYTHON_BLOCKS
-    if block.note is None or not block.note.startswith("not run")
-]
+
+RUN_BLOCKS = run_blocks(BLOCKS)
 
 
 def test_the_429_example_outlasts_the_default_retry_window():
@@ -118,8 +127,9 @@ def test_the_429_example_outlasts_the_default_retry_window():
 
 def test_every_comment_in_the_readme_is_a_known_marker_above_a_code_block():
     assert STRAY_COMMENTS == [], (
-        f"README lines {STRAY_COMMENTS}: a comment that isn't `not run: why` or "
-        "`fake: 429`, or that isn't on the line right above a code block"
+        f"README lines {STRAY_COMMENTS}: a comment that isn't `not run: why`, "
+        f"`fake: 429` or `{NO_CALL}`, or that isn't on the line right above a "
+        "code block"
     )
 
 
@@ -212,6 +222,11 @@ def test_each_python_example_runs_as_written(
         pytest.fail(f"{block.label} did not finish in 60 seconds")
 
     assert finished.returncode == 0, f"{block.label} failed:\n{finished.stderr}"
+    if block.note == NO_CALL:
+        assert fake_server.requests == [], (
+            f"{block.label} is marked as making no call, but it called the API"
+        )
+        return
     assert fake_server.requests, f"{block.label} never called the API"
     assert {request.headers["authorization"] for request in fake_server.requests} == {
         f"Bearer {api_key}"
@@ -222,6 +237,18 @@ def test_each_python_example_runs_as_written(
         )
 
 
+def test_a_block_marked_as_making_no_call_is_run():
+    text = "# Title\n\n<!-- run: makes no call -->\n```python\nx = 1\n```\n"
+
+    blocks, stray = read_blocks(text)
+
+    assert stray == []
+    assert blocks[0].note == "run: makes no call"
+    assert blocks[0] in run_blocks(blocks)
+
+
 def test_the_guide_names_the_url_argument_api_url():
     assert "base_url" not in README.read_text()
-    assert any("api_url=" in block.code for block in BLOCKS)
+    assert any("api_url=" in block.code for block in RUN_BLOCKS), (
+        "no example that is run passes the URL as api_url="
+    )

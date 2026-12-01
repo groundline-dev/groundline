@@ -84,7 +84,7 @@ The client reads them when you create it, so `GroundlineClient()` needs no
 arguments (see [Run a check](#run-a-check)). Or pass them as arguments, which win
 over the environment variables:
 
-<!-- not run: only creates a client, so it makes no call -->
+<!-- run: makes no call -->
 ```python
 import os
 
