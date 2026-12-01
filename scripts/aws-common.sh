@@ -321,14 +321,11 @@ commit_change() {
   fi
 }
 
-# snapshot_plan NAME COMMIT: what deploying COMMIT to lasting deployment NAME
-# does with its pre-upgrade snapshot. Each snapshot is tagged with the commit
-# it was taken before, so the newest one's tag is the newest commit that has
-# run on the data, whatever the server runs now. Prints "take" when there's no
-# snapshot yet, or COMMIT is newer than that tag (or git can't tell); "same ID
-# BEFORE" when COMMIT is that commit; "older ID BEFORE" when it's older. Those
-# keep the snapshot: a copy now could hold data BEFORE has already migrated.
-# Fails if AWS can't say.
+# snapshot_plan NAME COMMIT: "take", "same ID BEFORE" or "older ID BEFORE", for
+# deploying COMMIT to lasting deployment NAME. BEFORE is the newest snapshot's
+# tag: the newest commit that has run on the data. Only no snapshot, or a COMMIT
+# newer than BEFORE (or unknown to git), takes one; otherwise a copy could hold
+# data BEFORE already migrated. Fails if AWS can't say.
 snapshot_plan() {
   local kept snapshot before
   kept="$(kept_snapshot "$1")" || return 1

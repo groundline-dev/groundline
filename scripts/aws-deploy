@@ -114,13 +114,9 @@ saved_settings="$(saved_app_settings)"
 data_args+=(-var "app_settings=$saved_settings")
 plan_and_apply infra/data "the data volume and address are unchanged." "${data_args[@]}"
 
-# A lasting deployment's data gets a snapshot before any server runs a newer
-# commit on it, so a bad database migration can be undone: restore the
-# snapshot, then deploy the older commit. That's whether the server is upgraded
-# in place, replaced (a new one migrates the data as it starts), or started on
-# data make aws-destroy kept. Only the newest snapshot is kept; it's a way back
-# from one upgrade, not a backup. Decided before anything changes, so a lookup
-# that fails changes nothing.
+# A lasting deployment's data gets a snapshot before a newer commit runs on it,
+# however the server gets there (snapshot_plan). Decided before anything
+# changes, so a failed lookup changes nothing.
 snapshot_action=""
 if [ "$lifetime" = lasting ] && [ -n "$previous_volume" ]; then
   snapshot_action="$(snapshot_plan "$name" "$commit")" \
