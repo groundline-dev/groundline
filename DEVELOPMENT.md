@@ -376,7 +376,7 @@ Write the version in the normalized form PyPI uses, such as `0.2.0` or `0.2.0rc1
 1. In GitHub, open **Actions**, choose the package's workflow from the table, then **Run workflow** and choose `main`.
 2. The workflow builds the wheel and sdist once, checks their files (`--dist` of the package's check script), uploads them to TestPyPI, installs the wheel back from there and checks it again (`--from-index`). This takes about five minutes.
 3. The `pypi` job then waits for approval. Any of the `pypi` environment's reviewers except the person who started the run can approve it on the run's page.
-4. After approval, the workflow uploads the same files to PyPI, tags the commit with the package's tag and creates a GitHub release, with notes listing the merged pull requests since the package's previous release.
+4. After approval, the workflow uploads the same files to PyPI, tags the commit with the package's tag and creates a GitHub release. Its notes list every pull request merged into the repository since the package's previous release, including ones that only touched the other package. With no previous release, `groundline-client`'s notes just say it's the first one.
 
 A run from `main` stops before uploading anything if the version is already on PyPI or TestPyPI, or already tagged (`scripts/release_version.py`). If a run stops partway:
 

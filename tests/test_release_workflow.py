@@ -3,6 +3,7 @@ that PyPI gets exactly the files TestPyPI was checked with. Every check runs
 against the library's workflow and the SDK's."""
 
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -239,6 +240,51 @@ def test_release_notes_start_from_the_previous_release_of_the_same_package(
 
     assert f'startswith("{package}-v")' in release
     assert f'--title "{package} $VERSION"' in release
+
+
+@pytest.mark.parametrize(
+    ("previous", "expected", "absent"),
+    [
+        ("", "--notes First release of groundline-client.", "--generate-notes"),
+        (
+            "groundline-client-v0.1.0",
+            "--generate-notes --notes-start-tag groundline-client-v0.1.0",
+            "First release",
+        ),
+    ],
+    ids=["first-release", "later-release"],
+)
+def test_the_sdk_generates_notes_only_when_it_has_a_previous_release(
+    tmp_path: Path, previous: str, expected: str, absent: str
+):
+    # Runs the release step itself, with a stand-in for gh that answers the
+    # lookup and prints what `release create` was given.
+    gh = tmp_path / "gh"
+    gh.write_text(
+        '#!/bin/sh\nif [ "$2" = list ]; then echo "$PREVIOUS"; else echo "$@"; fi\n'
+    )
+    gh.chmod(0o755)
+    workflow = yaml.safe_load(workflow_text("release-sdk.yml"))
+
+    result = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", runs(jobs(workflow)["release"])],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=tmp_path,
+        env={
+            "PATH": f"{tmp_path}:/usr/bin:/bin",
+            "PREVIOUS": previous,
+            "PRERELEASE": "false",
+            "VERSION": "0.2.0",
+            "TAG": "groundline-client-v0.2.0",
+            "GITHUB_REPOSITORY": "owner/repo",
+            "GITHUB_SHA": "abc123",
+        },
+    )
+
+    assert expected in result.stdout, result.stdout
+    assert absent not in result.stdout, result.stdout
 
 
 def test_the_two_workflows_never_wait_on_each_other():
