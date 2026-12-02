@@ -33,7 +33,7 @@ You need:
 
   AWS manages team members' permissions in AWS Settings, so if a command fails with Access Denied on one of these, ask the project's owner.
 - **Terraform 1.17 or later, the AWS CLI v2, `jq`, `uv`, Git and `make`, on macOS or Linux.** You don't need Docker on your computer: the server installs Docker and Compose and builds the image itself. On macOS with Homebrew, `make aws-up` offers to install Terraform, the AWS CLI, `jq` and `uv`; otherwise, install them yourself ([step 1](#1-install-the-tools)).
-- **An Anthropic API key**, so the server can call Claude. Everyone who has access to the project can read it while the deployment exists, so use a separate key from an Anthropic Console workspace with a monthly spend limit ([step 4](#4-store-your-anthropic-api-key)).
+- **An Anthropic API key**, so the server can send requests to the Anthropic API. Everyone who has access to the project can read it while the deployment exists, so use a separate key from an Anthropic Console workspace with a monthly spend limit ([step 4](#4-store-your-anthropic-api-key)).
 - **To deploy your own branch, a public GitHub repository that has it**, such as your fork. The server clones the code without signing in. To deploy `main`, you don't need to push anything.
 
 ## Quick start
