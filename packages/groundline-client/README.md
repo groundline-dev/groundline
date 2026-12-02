@@ -34,6 +34,22 @@ uv add groundline-client
 
 It installs only `attrs` and `httpx2`: no pipelines, no Anthropic SDK and no server.
 
+## Versions
+
+`groundline-client` has its own version and releases separately from
+`groundline-core`. It follows semantic versioning. Until 1.0, a minor release
+(0.1 to 0.2) may break your code and a patch release (0.1.0 to 0.1.1) never
+does, so pin a minor version, such as `groundline-client>=0.1,<0.2`.
+
+## Compatibility
+
+An SDK version calls one version of the API, the `/v1` in its paths. The
+deployment you call must serve it.
+
+| SDK version | API version |
+| ----------- | ----------- |
+| `0.1.x`     | `/v1`       |
+
 ## SDK or library
 
 groundline has two Python packages. This one, the SDK, calls a groundline
@@ -68,14 +84,14 @@ The client reads them when you create it, so `GroundlineClient()` needs no
 arguments (see [Run a check](#run-a-check)). Or pass them as arguments, which win
 over the environment variables:
 
-<!-- not run: only creates a client, so it makes no call -->
+<!-- run: makes no call -->
 ```python
 import os
 
 from groundline_client import GroundlineClient
 
 client = GroundlineClient(
-    base_url="https://groundline.example.com",
+    api_url="https://groundline.example.com",
     api_key=os.environ["GROUNDLINE_API_KEY"],
 )
 ```
