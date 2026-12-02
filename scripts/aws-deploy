@@ -123,38 +123,53 @@ if [ "$lifetime" = lasting ] && [ -n "$previous_volume" ]; then
     || fail "couldn't check $name's pre-upgrade snapshots, so the server wasn't changed; run make aws-deploy again"
 fi
 snapshot_done=""
-# snapshot_before_upgrade: take the snapshot snapshot_action asks for, or say
-# which one is kept. Run once the server's plan is approved, before its changes
-# are made, and before an in-place upgrade; only the first call does anything.
+# snapshot_before_upgrade: carry out what snapshot_action says (snapshot_plan):
+# take or finish the snapshot, or say which one is kept. Run once the server's
+# plan is approved, before its changes are made, and before an in-place
+# upgrade; only the first call does anything. The server is changed only once
+# a completed snapshot holds the data from before this commit.
 snapshot_before_upgrade() {
-  local kind kept before volume snapshot old
+  local kind snapshot before volume old
   if [ -n "$snapshot_done" ] || [ -z "$snapshot_action" ]; then
     return
   fi
   snapshot_done=yes
-  read -r kind kept before <<<"$snapshot_action"
+  read -r kind snapshot before <<<"$snapshot_action"
   case "$kind" in
-    same)
-      check_ok "no new snapshot: ${commit:0:7} has already run on this data. Kept $kept, taken before upgrading to $before."
+    same | older)
+      if [ "$kind" = same ]; then
+        check_ok "no new snapshot: ${commit:0:7} has already run on this data. Kept $snapshot, taken before upgrading to $before."
+      else
+        check_ok "no new snapshot: ${commit:0:7} is older than $before, which has already run on this data. Kept $snapshot, taken before upgrading to $before; restoring it brings back the data from before $before."
+      fi
+      delete_unfinished_snapshots
       return
       ;;
-    older)
-      check_ok "no new snapshot: ${commit:0:7} is older than $before, which has already run on this data. Kept $kept, taken before upgrading to $before; restoring it brings back the data from before $before."
-      return
+    resume)
+      doing "Finishing the snapshot $snapshot of the data volume"
+      echo "An earlier run started it before upgrading to ${commit:0:7}, and stopped before it was complete."
+      echo "It waits until it is, which takes a minute or more."
+      ;;
+    *)
+      doing "Taking a snapshot of the data volume"
+      echo "It waits until the snapshot is complete, which takes a minute or more."
+      volume="$(output volume_id infra/data)"
+      snapshot="$(aws ec2 create-snapshot --region "$region" --volume-id "$volume" \
+        --description "groundline $name, before upgrading to ${commit:0:7}" \
+        --tag-specifications "ResourceType=snapshot,Tags=[{Key=app,Value=groundline},{Key=deployment,Value=$name},{Key=groundline-pre-upgrade,Value=${commit:0:7}}]" \
+        --query SnapshotId --output text)" \
+        || fail "couldn't take a snapshot of the data volume $volume, so the server wasn't changed"
       ;;
   esac
-  doing "Taking a snapshot of the data volume"
-  echo "It waits until the snapshot is complete, which takes a minute or more."
-  volume="$(output volume_id infra/data)"
-  snapshot="$(aws ec2 create-snapshot --region "$region" --volume-id "$volume" \
-    --description "groundline $name, before upgrading to ${commit:0:7}" \
-    --tag-specifications "ResourceType=snapshot,Tags=[{Key=app,Value=groundline},{Key=deployment,Value=$name},{Key=groundline-pre-upgrade,Value=${commit:0:7}}]" \
-    --query SnapshotId --output text)" \
-    || fail "couldn't take a snapshot of the data volume $volume, so the server wasn't changed"
-  # The older snapshots go only once this one is usable.
+  # The older snapshots go only once this one is usable. One that is still
+  # pending is finished by the next run; one that failed is taken again.
   aws ec2 wait snapshot-completed --region "$region" --snapshot-ids "$snapshot" \
-    || fail "the snapshot $snapshot of $volume didn't complete, so the server wasn't changed. The older snapshots are kept; run make aws-deploy again"
-  check_ok "took $snapshot of $volume"
+    || fail "the snapshot $snapshot didn't complete, so the server wasn't changed. The older snapshots are kept; run make aws-deploy again"
+  if [ "$kind" = resume ]; then
+    check_ok "finished $snapshot"
+  else
+    check_ok "took $snapshot of $volume"
+  fi
   for old in $(pre_upgrade_snapshots "$name"); do
     if [ "$old" = "$snapshot" ]; then
       continue
@@ -164,6 +179,21 @@ snapshot_before_upgrade() {
     else
       check_warn "couldn't delete the older snapshot $old; delete it in the AWS console"
     fi
+  done
+}
+
+# delete_unfinished_snapshots: delete the pending or failed snapshots a stopped
+# run left. One still pending would complete later and look like the newest
+# snapshot, so a later deploy of its commit would take none. Stops before the
+# server changes if they can't be found or deleted.
+delete_unfinished_snapshots() {
+  local unfinished old
+  unfinished="$(pre_upgrade_snapshots "$name" pending error)" \
+    || fail "couldn't check $name's unfinished snapshots, so the server wasn't changed; run make aws-deploy again"
+  for old in $unfinished; do
+    aws ec2 delete-snapshot --region "$region" --snapshot-id "$old" \
+      || fail "couldn't delete $old, an unfinished snapshot an earlier run left, so the server wasn't changed. Delete it in the AWS console, or run make aws-deploy again"
+    check_ok "deleted $old, an unfinished snapshot an earlier run left"
   done
 }
 

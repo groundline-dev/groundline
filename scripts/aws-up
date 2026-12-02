@@ -356,6 +356,7 @@ if [ -z "$keep" ] && [ "$lifetime" = lasting ] && [ -n "$(optional_output volume
     read -r kind kept before <<<"$snapshot"
     case "$kind" in
       take) bullet "It takes a snapshot of its data first." ;;
+      resume) bullet "It first finishes the snapshot of its data an earlier deploy started, $kept." ;;
       same) bullet "${REF:0:7} has already run on its data, so it keeps the snapshot from before $before, $kept." ;;
       older) bullet "${REF:0:7} is older than $before, which has already run on its data, so it keeps the snapshot from before $before, $kept, for restoring." ;;
     esac

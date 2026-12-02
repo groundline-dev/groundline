@@ -42,6 +42,8 @@ def run(tmp_path: Path, ref: str = "HEAD", lifetime: str = "disposable", **broke
             {"when": "keys create", "stdout": f"ID: {KEY_ID}\nAPI key: gl_test\n"}
         ],
         snapshots=broken.get("snapshots", ["snap-1"]),
+        snapshot_commits=broken.get("snapshot_commits", {}),
+        snapshot_states=broken.get("snapshot_states", {}),
     )
     world_path = tmp_path / "world.json"
     world_path.write_text(json.dumps(world))
@@ -150,6 +152,39 @@ def test_a_lasting_rollback_checks_the_snapshot_was_kept(tmp_path: Path):
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "it kept the pre-upgrade snapshot (snap-1)" in result.stdout
+
+
+def test_a_lasting_rollback_lets_an_unfinished_snapshot_go(tmp_path: Path):
+    result, _ = run(
+        tmp_path,
+        lifetime="lasting",
+        rollback=True,
+        snapshots=["snap-1", "snap-left"],
+        snapshot_states={"snap-left": "pending"},
+        snapshots_after=["snap-1"],
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "it kept the pre-upgrade snapshot (snap-1)" in result.stdout
+
+
+def test_a_lasting_upgrade_checks_an_earlier_runs_snapshot_was_finished(
+    tmp_path: Path,
+):
+    result, _ = run(
+        tmp_path,
+        lifetime="lasting",
+        snapshots=["snap-1", "snap-half"],
+        snapshot_commits={"snap-half": COMMIT[:7]},
+        snapshot_states={"snap-half": "pending"},
+        snapshots_after=["snap-half"],
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        "it finished the pre-upgrade snapshot an earlier run started (snap-half)"
+        in result.stdout
+    )
 
 
 @pytest.mark.parametrize(

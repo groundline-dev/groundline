@@ -272,6 +272,115 @@ def test_a_snapshot_that_doesnt_complete_keeps_the_older_one_and_stops(
     assert not any("server/apply" in c["script"] for c in world["commands"])
 
 
+def test_a_retry_upgrades_only_once_the_earlier_runs_snapshot_completes(
+    checkout: Path,
+):
+    # The first run's snapshot is tagged aaaaaaa as soon as it's started, so a
+    # retry of aaaaaaa mustn't take that tag as a sign that aaaaaaa has run.
+    lasting(checkout)
+    world = aws_fakes.new_world(
+        outputs=RUNNING, snapshots=["snap-old"], newer_commit=True, snapshot_fails=True
+    )
+    result, world = invoke(checkout, "aws-deploy", world)
+    assert result.returncode != 0
+    started = "snap-00000000000000002"
+    assert world["snapshot_states"][started] == "pending"
+
+    # The snapshot is still pending: the retry waits for it again, and stops.
+    result, world = invoke(checkout, "aws-deploy", world)
+
+    assert result.returncode != 0
+    assert f"Finishing the snapshot {started}" in result.stdout
+    assert f"the snapshot {started} didn't complete" in result.stderr
+    assert not any("server/apply" in c["script"] for c in world["commands"])
+
+    # Once it completes, the retry upgrades.
+    world["snapshot_fails"] = False
+    result, world = invoke(checkout, "aws-deploy", world)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert len(calls(world, "ec2", "create-snapshot")) == 1
+    assert f"finished {started}" in result.stdout
+    assert world["snapshots"] == [started]
+    order = [" ".join(call) for call in world["calls"]]
+    completed_at = max(i for i, c in enumerate(order) if "wait snapshot-completed" in c)
+    upgrade_at = next(
+        i for i, c in enumerate(order) if "send-command" in c and "server/apply" in c
+    )
+    assert completed_at < upgrade_at
+
+
+@pytest.mark.parametrize(
+    "snapshots", [["snap-old", "snap-bad"], ["snap-bad"]], ids=["older", "only"]
+)
+def test_a_snapshot_that_failed_is_taken_again(checkout: Path, snapshots: list[str]):
+    # snap-bad was started before upgrading to aaaaaaa, the commit deployed
+    # here, and failed, so that run stopped before aaaaaaa ran.
+    lasting(checkout)
+    world = aws_fakes.new_world(
+        outputs=RUNNING,
+        snapshots=list(snapshots),
+        snapshot_commits={"snap-bad": "aaaaaaa"},
+        snapshot_states={"snap-bad": "error"},
+        newer_commit=True,
+    )
+
+    result, world = invoke(checkout, "aws-deploy", world)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert len(calls(world, "ec2", "create-snapshot")) == 1
+    new = f"snap-{len(snapshots) + 1:017d}"
+    assert world["snapshots"] == [new]
+    assert "deleted the older snapshot snap-bad" in result.stdout
+    assert any("server/apply" in c["script"] for c in world["commands"])
+
+
+@pytest.mark.parametrize("state", ["pending", "error"])
+def test_a_run_that_keeps_the_snapshot_deletes_an_unfinished_one(
+    checkout: Path, state: str
+):
+    # snap-left, from a stopped upgrade to ccccccc, would otherwise complete
+    # later and pass for the newest snapshot: a deploy of ccccccc would take none.
+    lasting(checkout)
+    world = aws_fakes.new_world(
+        outputs=RUNNING,
+        snapshots=["snap-old", "snap-left"],
+        snapshot_commits={"snap-old": "aaaaaaa", "snap-left": "ccccccc"},
+        snapshot_states={"snap-left": state},
+    )
+
+    result, world = invoke(checkout, "aws-deploy", world)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not calls(world, "ec2", "create-snapshot")
+    assert "Kept snap-old" in result.stdout
+    assert "deleted snap-left, an unfinished snapshot an earlier run left" in (
+        result.stdout
+    )
+    assert world["snapshots"] == ["snap-old"]
+    assert any("server/apply" in c["script"] for c in world["commands"])
+
+
+def test_an_unfinished_snapshot_that_cant_be_deleted_stops_the_upgrade(
+    checkout: Path,
+):
+    lasting(checkout)
+    world = aws_fakes.new_world(
+        outputs=RUNNING,
+        snapshots=["snap-old", "snap-left"],
+        snapshot_commits={"snap-old": "aaaaaaa", "snap-left": "ccccccc"},
+        snapshot_states={"snap-left": "pending"},
+        snapshot_delete_errors=["snap-left"],
+    )
+
+    result, world = invoke(checkout, "aws-deploy", world)
+
+    assert result.returncode != 0
+    assert "couldn't delete snap-left" in result.stderr
+    assert "so the server wasn't changed" in result.stderr
+    assert not any("server/apply" in c["script"] for c in world["commands"])
+
+
 def replacing_the_server() -> dict[str, Any]:
     """A plan that replaces the server, as an edit to its startup script does."""
     return {
@@ -516,6 +625,32 @@ def test_aws_up_says_whether_an_upgrade_takes_a_snapshot(
     assert result.returncode == 0, result.stdout + result.stderr
     for said in says:
         assert said in result.stdout
+
+
+def test_aws_up_says_when_it_finishes_an_earlier_runs_snapshot(checkout: Path):
+    lasting(checkout)
+    stub_children(checkout)
+    world = aws_fakes.new_world(
+        outputs=dict(
+            RUNNING,
+            git_ref="b" * 40,
+            repository_url="https://example.com/repo.git",
+            access_mode="unrestricted",
+        ),
+        existing={"i-test": "running"},
+        newer_commit=True,
+        snapshots=["snap-old", "snap-half"],
+        snapshot_commits={"snap-old": "bbbbbbb", "snap-half": "aaaaaaa"},
+        snapshot_states={"snap-half": "pending"},
+    )
+
+    result, _ = invoke(checkout, "aws-up", world, "\nn\n\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        "It first finishes the snapshot of its data an earlier deploy started, "
+        "snap-half." in result.stdout
+    )
 
 
 @pytest.mark.parametrize(

@@ -288,24 +288,24 @@ deployed_lifetime() {
   echo "${lifetime:-$(configured_lifetime)}"
 }
 
-# pre_upgrade_snapshots NAME: the ids of deployment NAME's pre-upgrade
-# snapshots, one a line, sorted; nothing if there are none.
-pre_upgrade_snapshots() {
+# pre_upgrade_snapshot_list NAME: deployment NAME's pre-upgrade snapshots, as
+# AWS describes them (JSON with a Snapshots list). Fails if AWS can't say.
+pre_upgrade_snapshot_list() {
   aws ec2 describe-snapshots --region "$region" --owner-ids self \
     --filters "Name=tag:deployment,Values=$1" Name=tag-key,Values=groundline-pre-upgrade \
-    --query 'Snapshots[].SnapshotId' --output text \
-    | tr '\t ' '\n\n' | { grep -v -e '^None$' -e '^$' || true; } | sort
+    --output json
 }
 
-# kept_snapshot NAME: "ID COMMIT" for deployment NAME's newest pre-upgrade
-# snapshot, COMMIT being the short commit it was taken before upgrading to;
-# nothing if there's none. Fails if AWS can't say.
-kept_snapshot() {
-  aws ec2 describe-snapshots --region "$region" --owner-ids self \
-    --filters "Name=tag:deployment,Values=$1" Name=tag-key,Values=groundline-pre-upgrade \
-    --output json \
-    | jq -r '.Snapshots | sort_by(.StartTime) | last // empty
-      | "\(.SnapshotId) \((.Tags // []) | map(select(.Key == "groundline-pre-upgrade"))[0].Value // "unknown")"'
+# pre_upgrade_snapshots NAME [STATE...]: the ids of deployment NAME's
+# pre-upgrade snapshots, one a line, sorted; with STATEs (pending, completed or
+# error), only those in one of them. Nothing if there are none.
+pre_upgrade_snapshots() {
+  local name="$1"
+  shift
+  pre_upgrade_snapshot_list "$name" \
+    | jq -r --args '.Snapshots[] | select(($ARGS.positional | length) == 0
+      or (.State as $state | $ARGS.positional | index($state))) | .SnapshotId' "$@" \
+    | sort
 }
 
 # commit_change FROM TO: same, rollback (TO is older than FROM) or forward,
@@ -321,24 +321,46 @@ commit_change() {
   fi
 }
 
-# snapshot_plan NAME COMMIT: "take", "same ID BEFORE" or "older ID BEFORE", for
-# deploying COMMIT to lasting deployment NAME. BEFORE is the newest snapshot's
-# tag: the newest commit that has run on the data. Only no snapshot, or a COMMIT
-# newer than BEFORE (or unknown to git), takes one; otherwise a copy could hold
-# data BEFORE already migrated. Fails if AWS can't say.
+# snapshot_plan NAME COMMIT: what deploying COMMIT to lasting deployment NAME
+# does about its pre-upgrade snapshot:
+#   take               take one, then delete the others
+#   resume ID          wait for ID, which an earlier run started before upgrading
+#                      to COMMIT, then delete the others
+#   same ID BEFORE     keep ID: COMMIT is BEFORE, which has already run on the data
+#   older ID BEFORE    keep ID: COMMIT is older than BEFORE
+# Only a completed snapshot counts. A pending or failed one is left by a run
+# that stopped before changing the server, so its tag doesn't say what has run
+# on the data. BEFORE is the newest completed snapshot's tag: the newest commit
+# that has run on the data. Only no completed snapshot, or a COMMIT newer than
+# BEFORE (or unknown to git), takes one; otherwise a copy could hold data BEFORE
+# already migrated. Fails if AWS can't say.
 snapshot_plan() {
-  local kept snapshot before
-  kept="$(kept_snapshot "$1")" || return 1
-  if [ -z "$kept" ]; then
-    echo take
-    return
+  local snapshots kept snapshot before pending
+  snapshots="$(pre_upgrade_snapshot_list "$1")" || return 1
+  kept="$(jq -r '[.Snapshots[] | select(.State == "completed")] | sort_by(.StartTime) | last // empty
+    | "\(.SnapshotId) \((.Tags // []) | map(select(.Key == "groundline-pre-upgrade"))[0].Value // "unknown")"' \
+    <<<"$snapshots")"
+  if [ -n "$kept" ]; then
+    read -r snapshot before <<<"$kept"
+    case "$(commit_change "$before" "$2")" in
+      same)
+        echo "same $snapshot $before"
+        return
+        ;;
+      rollback)
+        echo "older $snapshot $before"
+        return
+        ;;
+    esac
   fi
-  read -r snapshot before <<<"$kept"
-  case "$(commit_change "$before" "$2")" in
-    same) echo "same $snapshot $before" ;;
-    rollback) echo "older $snapshot $before" ;;
-    *) echo take ;;
-  esac
+  pending="$(jq -r --arg commit "${2:0:7}" '[.Snapshots[] | select(.State == "pending")
+    | select((.Tags // []) | any(.Key == "groundline-pre-upgrade" and .Value == $commit))]
+    | sort_by(.StartTime) | last // empty | .SnapshotId' <<<"$snapshots")"
+  if [ -n "$pending" ]; then
+    echo "resume $pending"
+  else
+    echo take
+  fi
 }
 
 # review_or_cancel WARNING EFFECT: say why keeping the running server would
