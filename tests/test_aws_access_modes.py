@@ -116,7 +116,7 @@ def test_deploy_defaults_saves_and_discovers_only_the_restricted_tester(
     assert result.returncode == 0, result.stderr
     assert "Saved the IP-restricted" not in result.stderr
     command = world["commands"][0]["script"]
-    assert "caddy reload" in command
+    assert "infra/https/reload-caddy" in command
     assert f"refresh-address '{effective}'" in command
 
 
@@ -268,7 +268,7 @@ def test_failed_access_reload_is_not_success(checkout: Path):
     settings(checkout, "restricted")
     world = aws_fakes.new_world(
         outputs={"instance_id": "i-test", "auto_terminate_hours": "0"},
-        ssm_replies=[{"when": "caddy reload", "status": "Failed"}],
+        ssm_replies=[{"when": "infra/https/reload-caddy", "status": "Failed"}],
     )
     result, _ = invoke(checkout, "aws-deploy", world)
     assert result.returncode != 0
@@ -576,7 +576,7 @@ def test_a_running_server_is_upgraded_in_place(checkout: Path, hours: str):
         )
         < steps.index(f"git checkout --quiet --detach '{commit}'")
         < steps.index("infra/server/apply")
-        < steps.index("caddy reload")
+        < steps.index("infra/https/reload-caddy")
     )
     # A disposable server's time limit starts again, as a new server's would.
     assert ("3600)) >/var/lib/groundline/terminate-at.new" in steps) == (hours != "0")
