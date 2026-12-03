@@ -31,7 +31,7 @@ DEFAULT_TIMEOUT_SECONDS = 150.0
 
 URL_VARIABLE = "GROUNDLINE_API_URL"
 API_KEY_VARIABLE = "GROUNDLINE_API_KEY"
-_CLOSED = "This client is closed. Create a new one."
+_CLOSED_MESSAGE = "This client is closed. Create a new one."
 
 
 def _is_usable_url(url: str) -> bool:
@@ -258,7 +258,7 @@ class _ApiKeyHidingClient(AuthenticatedClient):
 
     def get_httpx_client(self) -> httpx2.Client:
         if self.is_sync_closed:
-            raise RuntimeError(_CLOSED)
+            raise RuntimeError(_CLOSED_MESSAGE)
         if self._client is None:
             self._client = ErrorRaisingClient(
                 limits=self._limits, **self._httpx_arguments()
@@ -267,7 +267,7 @@ class _ApiKeyHidingClient(AuthenticatedClient):
 
     def get_async_httpx_client(self) -> httpx2.AsyncClient:
         if self.is_async_closed:
-            raise RuntimeError(_CLOSED)
+            raise RuntimeError(_CLOSED_MESSAGE)
         if self._async_client is None:
             self._async_client = AsyncErrorRaisingClient(
                 limits=self._limits, **self._httpx_arguments()
@@ -319,8 +319,9 @@ class GroundlineClient:
         )
         outcome = _resolve_url_and_api_key(api_url, api_key, problems)
         # Tools that print a traceback's local variables would show the API key
-        # in this frame, so drop the argument before raising.
-        del api_key
+        # in this frame, so drop both arguments before raising: with the two
+        # swapped, the key is in `api_url`.
+        del api_url, api_key
         if isinstance(outcome, GroundlineSetupError):
             raise outcome
         self._api_url, resolved_api_key = outcome
@@ -393,8 +394,8 @@ class GroundlineClient:
             if not self._client.is_async_closed:
                 await self._client.__aexit__(exc_type, exc, traceback)
         finally:
-            made_sync_call = self._client._client is not None  # pyright: ignore[reportPrivateUsage]
-            if made_sync_call and not self._client.is_sync_closed:
+            has_sync_client = self._client._client is not None  # pyright: ignore[reportPrivateUsage]
+            if has_sync_client and not self._client.is_sync_closed:
                 self._client.__exit__(exc_type, exc, traceback)
 
     def evaluate_omissions(self, body: OmissionsRequest) -> OmissionsResponse:

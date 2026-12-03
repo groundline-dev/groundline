@@ -1,7 +1,8 @@
 """The errors the SDK raises.
 
 `GroundlineError` is the base: catch it to handle everything the SDK raises on
-purpose. The subclasses say what the caller can do: fix the key
+purpose, except the `RuntimeError` for using a closed client, which is a mistake
+in the calling code. The subclasses say what the caller can do: fix the key
 (`AuthenticationError`), wait (`RateLimitError`), fix the request
 (`InvalidRequestError`, `RequestTooLargeError`), or try again later
 (`ServerUnavailableError`, `GroundlineTimeoutError`). A plain `GroundlineError`
@@ -47,7 +48,8 @@ def _safe_detail(detail: str) -> str:
 
 
 class GroundlineError(Exception):
-    """The base of every error the SDK raises on purpose.
+    """The base of every error the SDK raises on purpose, except the
+    `RuntimeError` for using a closed client.
 
     Raised by itself for an answer the SDK doesn't recognize: a redirect, a
     status the API doesn't document, or a reply it can't read.

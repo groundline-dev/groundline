@@ -314,8 +314,10 @@ A method returns the parsed response model, or raises an error (see
 
 ## Errors
 
-Every error the SDK raises on purpose is a `GroundlineError`. Catch that to
-handle all of them, or catch a subclass to decide what to do:
+Every error the SDK raises on purpose is a `GroundlineError`, except the
+`RuntimeError` for using a closed client (see
+[Methods and connections](#methods-and-connections)). Catch `GroundlineError` to
+handle all of the others, or catch a subclass to decide what to do:
 
 | Error | Raised for | What you can do |
 | --- | --- | --- |

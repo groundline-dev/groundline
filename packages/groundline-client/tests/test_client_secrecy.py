@@ -153,3 +153,15 @@ def test_a_non_string_url_keeps_the_api_key_out_of_the_traceback_local_variables
     with pytest.raises(sdk.GroundlineSetupError) as raised:
         sdk.GroundlineClient(bad_url, SECRET_KEY)
     assert SECRET_KEY not in with_locals(raised.value)
+
+
+@pytest.mark.parametrize("kind", ["str", "bytes"])
+def test_an_api_key_passed_as_the_url_is_not_in_the_traceback_local_variables(
+    kind: str,
+):
+    # Swapped arguments, `GroundlineClient(api_key, api_url)`.
+    keys: dict[str, Any] = {"str": SECRET_KEY, "bytes": SECRET_KEY.encode()}
+    with pytest.raises(sdk.GroundlineSetupError) as raised:
+        sdk.GroundlineClient(keys.pop(kind), "http://example.test")
+    keys.clear()  # the test's own frame must not hold the value
+    assert SECRET_KEY not in with_locals(raised.value)
