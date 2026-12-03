@@ -131,7 +131,6 @@ is", and its authors accept no liability for outcomes from its use (see sections
 
 | Option | What it does |
 |---|---|
-| `--pipeline SPEC.yaml` | Run a custom pipeline spec instead of the preset. |
 | `--profile DIR` | Use a domain profile folder instead of the pipeline's built-in profile. |
 | `--cache` | Cache each step's output so identical re-runs are free. Off by default; see below. |
 | `--json PATH` | Also write the full result as JSON: every step's output, call records, usage, the flag decision and the [disclaimer](#disclaimer). |
@@ -166,7 +165,7 @@ is", and its authors accept no liability for outcomes from its use (see sections
 7 and 8 of the Apache License 2.0).
 ```
 
-The [exit codes](#exit-codes) and [options](#options) are the same as for omissions, plus `--preset NAME`, which picks the validated preset to run: `commission_quick` (the default) or `commission_reverse_lean` (not confirmed to its pre-registered standard, as above). Use `--preset` or `--pipeline`, not both, since a pipeline spec file replaces the preset. An unknown name, or both options together, stops the command with exit code 2. If the model's quote of the source passage isn't found word for word in the source, the report still shows it, marked `(not found word for word in the source)`. If a pipeline switches refute on, the report adds a `Cleared by refute` line.
+The [exit codes](#exit-codes) and [options](#options) are the same as for omissions, plus `--preset NAME`, which picks the validated preset to run: `commission_quick` (the default) or `commission_reverse_lean` (not confirmed to its pre-registered standard, as above). An unknown name stops the command with exit code 2. If the model's quote of the source passage isn't found word for word in the source, the report still shows it, marked `(not found word for word in the source)`.
 
 ## Using it from Python
 
@@ -350,13 +349,7 @@ make aws-destroy   # when you're done
 ## Pipelines, presets and profiles
 
 - **A pipeline spec** says how to check: which steps run, which implementation does each (for example `check.llm_batch`), whether each step is on, and each step's settings, such as model, effort and thresholds. Specs are YAML or JSON. Every spec is validated before any model call, and the validation reports every problem at once.
-- **A preset** is a validated spec that ships with groundline. [`omission_all_opus`](https://github.com/groundline-dev/groundline/blob/main/src/groundline_core/presets/omission_all_opus.yaml) is the default; the commission presets are [`commission_quick`](https://github.com/groundline-dev/groundline/blob/main/src/groundline_core/presets/commission_quick.yaml) and [`commission_reverse_lean`](https://github.com/groundline-dev/groundline/blob/main/src/groundline_core/presets/commission_reverse_lean.yaml). To try a variation, copy it, change it, and pass it with `--pipeline`. The report then says it isn't the validated preset, and warns if it still uses the preset's alarm thresholds, since those were calibrated only for the preset.
-
-  Editors with YAML schema support, such as VS Code with Red Hat's YAML extension, can check a spec as you write it and suggest each implementation's settings. The preset's first line does this; in your own copy, point it at the published schema:
-
-  ```yaml
-  # yaml-language-server: $schema=https://raw.githubusercontent.com/groundline-dev/groundline/main/src/groundline_core/presets/pipeline.schema.json
-  ```
+- **A preset** is a validated spec that ships with groundline. [`omission_all_opus`](https://github.com/groundline-dev/groundline/blob/main/src/groundline_core/presets/omission_all_opus.yaml) is the default; the commission presets are [`commission_quick`](https://github.com/groundline-dev/groundline/blob/main/src/groundline_core/presets/commission_quick.yaml) and [`commission_reverse_lean`](https://github.com/groundline-dev/groundline/blob/main/src/groundline_core/presets/commission_reverse_lean.yaml).
 - **A domain profile** says what matters in a domain: the prompts for each step and the severity rubric, in a folder with a `profile.yaml`. It can also add a disclaimer sentence to the [Disclaimer](#disclaimer). [`clinical`](https://github.com/groundline-dev/groundline/tree/main/src/groundline_core/profiles/clinical/) is built in. A new domain, such as finance, needs a new profile folder, not code changes.
 
 ## Caching and sensitive data
