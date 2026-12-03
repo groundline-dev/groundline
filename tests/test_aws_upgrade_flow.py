@@ -368,6 +368,27 @@ def test_cancelling_the_plan_says_what_exists(
     assert not any("apply" in call for call in world["calls"])
 
 
+def test_cancelling_after_a_disposable_server_expired_says_none_was_started(
+    checkout: Path,
+):
+    # Its server terminated itself at its time limit, and its data volume went
+    # with it, so the first plan makes a new one.
+    lasting(checkout, lifetime="disposable")
+    world = aws_fakes.new_world(
+        data_plan=CREATE_DATA,
+        plan=CREATE_SERVER,
+        outputs={**RUNNING, "access_mode": "restricted"},
+        existing={"i-test": "terminated"},
+    )
+
+    result, world = invoke(checkout, "aws-deploy", world, "3\n")
+
+    assert result.returncode != 0
+    assert "canceled: no server was started." in aws_fakes.flat(result.stderr), (
+        result.stdout + result.stderr
+    )
+
+
 # --- Replacing the Anthropic API key ---
 
 

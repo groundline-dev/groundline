@@ -388,6 +388,7 @@ if [ "$kind" != same ] && [ "$lifetime" = lasting ] && [ -n "$(optional_output v
 fi
 case "$snap_kind" in
   take) snap_words="It takes a snapshot of its data first; if that fails, the server isn't changed." ;;
+  resume) snap_words="It first finishes the snapshot of its data an earlier deploy started, $snap_kept; if that fails, the server isn't changed." ;;
   same) snap_words="${REF:0:7} has already run on its data, so it keeps the snapshot from before ${REF:0:7}, $snap_kept, rather than take a new one." ;;
   older) snap_words="${REF:0:7} is older than $snap_before, which has already run on its data, so it keeps the snapshot from before $snap_before, $snap_kept, for restoring." ;;
 esac
@@ -411,8 +412,8 @@ elif [ "$kind" = upgraded ]; then
     case "$(commit_change "$running_ref" "$REF")" in
       same)
         explain "$lead Applying your settings to it keeps its code, data and address."
-        # Data that has no snapshot yet gets one, whatever the run.
-        [ "$snap_kind" != take ] || explain "$snap_words"
+        # Data that has no completed snapshot yet gets one, whatever the run.
+        case "$snap_kind" in take | resume) explain "$snap_words" ;; esac
         ;;
       rollback)
         count="$(commit_count "$REF" "$running_ref")"

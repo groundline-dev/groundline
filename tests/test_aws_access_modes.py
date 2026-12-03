@@ -17,8 +17,10 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.fixture
 def checkout(tmp_path: Path) -> Path:
     shutil.copytree(ROOT / "scripts", tmp_path / "scripts")
-    (tmp_path / "infra").mkdir()
+    (tmp_path / "infra" / "server").mkdir(parents=True)
     shutil.copy2(ROOT / "infra/terraform.tfvars.example", tmp_path / "infra")
+    # Sent over SSM at the start of an in-place upgrade.
+    shutil.copy2(ROOT / "infra/server/deploy-lock.sh", tmp_path / "infra/server")
     return tmp_path
 
 
@@ -134,7 +136,7 @@ def test_deploy_defaults_saves_and_discovers_only_the_restricted_tester(
     assert result.returncode == 0, result.stderr
     assert "Saved the IP-restricted" not in result.stderr
     command = world["commands"][0]["script"]
-    assert "caddy reload" in command
+    assert "infra/https/reload-caddy" in command
     assert f"refresh-address '{effective}'" in command
 
 
@@ -280,13 +282,15 @@ def test_failed_access_reload_is_not_success(checkout: Path):
     settings(checkout, "restricted")
     world = aws_fakes.new_world(
         outputs={"instance_id": "i-test", "auto_terminate_hours": "0"},
-        ssm_replies=[{"when": "caddy reload", "status": "Failed"}],
+        ssm_replies=[{"when": "infra/https/reload-caddy", "status": "Failed"}],
     )
     result, _ = invoke(checkout, "aws-deploy", world)
     assert result.returncode != 0
-    assert "couldn't upgrade the server to aaaaaaa. Retry make aws-deploy" in (
-        aws_fakes.flat(result.stderr)
-    )
+    assert (
+        "couldn't upgrade the server to aaaaaaa. If this stopped watching an upgrade "
+        "that is still running, the server finishes it, and a retry waits for it. "
+        "Retry make aws-deploy"
+    ) in aws_fakes.flat(result.stderr)
     assert (
         "Terraform configuration is unchanged" in result.stdout
     )  # Terraform alone was not sufficient
@@ -582,14 +586,20 @@ def test_a_running_server_is_upgraded_in_place(checkout: Path, hours: str):
     steps = json.loads(upgrade)["commands"][0]
     commit = "a" * 40
     assert "refresh-address 'unrestricted' '0.0.0.0/0'" in steps
+    # No other deploy changes the server while this one does.
+    assert steps.startswith(
+        "set -eu\n" + (ROOT / "infra/server/deploy-lock.sh").read_text()
+    )
     assert (
-        steps.index("refresh-address")
+        steps.index("flock --wait")
+        < steps.index("cd /opt/groundline")
+        < steps.index("refresh-address '")
         < steps.index(
             f"git fetch --quiet 'https://github.com/example/groundline.git' '{commit}'"
         )
         < steps.index(f"git checkout --quiet --detach '{commit}'")
         < steps.index("infra/server/apply")
-        < steps.index("caddy reload")
+        < steps.index("infra/https/reload-caddy")
     )
     # A disposable server's time limit starts again, as a new server's would.
     assert ("3600)) >/var/lib/groundline/terminate-at.new" in steps) == (hours != "0")

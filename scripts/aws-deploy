@@ -97,7 +97,7 @@ init_roots
 # Tells a new server from an updated one below, since only a new one gets a new deadline.
 previous_instance="$(optional_output instance_id)"
 # What exists, so cancelling says what it leaves (U8).
-state="$(deployment_state)"
+existing="$(deployment_state)"
 # A data volume from an earlier run may hold data, even with no server, after
 # make aws-destroy kept it; one made by this run holds none yet.
 previous_volume="$(optional_output volume_id infra/data)"
@@ -105,6 +105,37 @@ previous_volume="$(optional_output volume_id infra/data)"
 # own disk. Its data is disposable, so it's replaced rather than moved.
 if [ -n "$previous_instance" ] && [ -z "$previous_volume" ]; then
   fail "your server ($previous_instance) was made before deployments kept their data on a data volume. Run make aws-destroy, then make aws-up for a new one."
+fi
+
+# Before anything changes, a server that's running is checked with
+# infra/server/deploy-lock.sh: it waits until the server's first start has
+# ended and no earlier upgrade holds its deploy lock, then lets the lock go.
+# Otherwise a retry after make aws-deploy stopped watching an upgrade would
+# apply Terraform and snapshot the data volume while that upgrade's migrations
+# still ran, then delete the snapshot from before them. The upgrade below takes
+# the lock again and holds it. A server that isn't running has no upgrade to
+# wait for.
+deploy_lock="$(cat infra/server/deploy-lock.sh)" \
+  || fail "couldn't read infra/server/deploy-lock.sh, so nothing was changed"
+if [ -n "$previous_instance" ]; then
+  instance="$previous_instance"
+  if ! state="$(aws ec2 describe-instances --region "$region" --instance-ids "$instance" \
+    --query 'Reservations[0].Instances[0].State.Name' --output text 2>&1)"; then
+    case "$state" in
+      *NotFound*) state=terminated ;;
+      *) fail "couldn't check your server ($instance), so nothing was changed: $state" ;;
+    esac
+  fi
+  if [ "$state" = running ] || [ "$state" = pending ]; then
+    doing "Checking that no other deploy is changing your server ($instance)"
+    echo "If it's still starting, or an earlier deploy's upgrade is still running on it, this waits for that to finish."
+    # Up to 55 minutes: the waits in infra/server/deploy-lock.sh.
+    free="$(on_server "set -eu
+$deploy_lock" 3300)" \
+      || fail "couldn't make sure no other deploy is changing your server ($instance), so nothing was changed (the reason is above). If it started in the last few minutes, run make aws-deploy again shortly."
+    [ -z "$free" ] || echo "$free"
+    check_ok "no other deploy is changing it"
+  fi
 fi
 
 # The data volume and the address first: the server is attached to them.
@@ -124,8 +155,8 @@ data_args+=(-var "app_settings=$saved_settings")
 # they exist. So the first question also says the server comes next, and the
 # server's plan then goes ahead without asking again if it only creates.
 server_next=""
-[ "$state" = running ] || server_next="then $(new_server_text)"
-summary_next="$server_next" cancel_message="$(canceled_message "$name" "$state")" \
+[ "$existing" = running ] || server_next="then $(new_server_text)"
+summary_next="$server_next" cancel_message="$(canceled_message "$name" "$existing")" \
   plan_and_apply infra/data "the data volume and address are unchanged." "${data_args[@]}"
 # Yes only when that question was asked, said the server comes next, and was
 # approved.
@@ -140,42 +171,56 @@ if [ "$lifetime" = lasting ] && [ -n "$previous_volume" ]; then
     || fail "couldn't check $name's pre-upgrade snapshots, so the server wasn't changed; run make aws-deploy again"
 fi
 snapshot_done=""
-# snapshot_before_upgrade: take the snapshot snapshot_action asks for, or say
-# which one is kept. Run once the server's plan is approved, before its changes
-# are made, and before an in-place upgrade; only the first call does anything.
+# snapshot_before_upgrade: carry out what snapshot_action says (snapshot_plan):
+# take or finish the snapshot, or say which one is kept. Run once the server's
+# plan is approved, before its changes are made, and before an in-place
+# upgrade; only the first call does anything. The server is changed only once
+# a completed snapshot holds the data from before this commit.
 snapshot_before_upgrade() {
-  local kind kept before volume snapshot old
+  local kind snapshot before volume old
   if [ -n "$snapshot_done" ] || [ -z "$snapshot_action" ]; then
     return
   fi
   snapshot_done=yes
   # The run record keeps the snapshot this run can be restored from, new or
   # kept: make aws-up rolls a failed upgrade back only when there is one.
-  read -r kind kept before <<<"$snapshot_action"
+  read -r kind snapshot before <<<"$snapshot_action"
   case "$kind" in
-    same)
-      check_ok "no new snapshot: ${commit:0:7} has already run on this data. Kept $kept, taken before upgrading to $before."
-      record_result snapshot "$kept"
+    same | older)
+      if [ "$kind" = same ]; then
+        check_ok "no new snapshot: ${commit:0:7} has already run on this data. Kept $snapshot, taken before upgrading to $before."
+      else
+        check_ok "no new snapshot: ${commit:0:7} is older than $before, which has already run on this data. Kept $snapshot, taken before upgrading to $before; restoring it brings back the data from before $before."
+      fi
+      delete_unfinished_snapshots
+      record_result snapshot "$snapshot"
       return
       ;;
-    older)
-      check_ok "no new snapshot: ${commit:0:7} is older than $before, which has already run on this data. Kept $kept, taken before upgrading to $before; restoring it brings back the data from before $before."
-      record_result snapshot "$kept"
-      return
+    resume)
+      doing "Finishing the snapshot $snapshot of the data volume"
+      echo "An earlier run started it before upgrading to ${commit:0:7}, and stopped before it was complete."
+      echo "It waits until it is, which takes a minute or more."
+      ;;
+    *)
+      doing "Taking a snapshot of the data volume"
+      echo "It waits until the snapshot is complete, which takes a minute or more."
+      volume="$(output volume_id infra/data)"
+      snapshot="$(aws ec2 create-snapshot --region "$region" --volume-id "$volume" \
+        --description "groundline $name, before upgrading to ${commit:0:7}" \
+        --tag-specifications "ResourceType=snapshot,Tags=[{Key=app,Value=groundline},{Key=deployment,Value=$name},{Key=groundline-pre-upgrade,Value=${commit:0:7}}]" \
+        --query SnapshotId --output text)" \
+        || fail "couldn't take a snapshot of the data volume $volume, so the server wasn't changed"
       ;;
   esac
-  doing "Taking a snapshot of the data volume"
-  echo "It waits until the snapshot is complete, which takes a minute or more."
-  volume="$(output volume_id infra/data)"
-  snapshot="$(aws ec2 create-snapshot --region "$region" --volume-id "$volume" \
-    --description "groundline $name, before upgrading to ${commit:0:7}" \
-    --tag-specifications "ResourceType=snapshot,Tags=[{Key=app,Value=groundline},{Key=deployment,Value=$name},{Key=groundline-pre-upgrade,Value=${commit:0:7}}]" \
-    --query SnapshotId --output text)" \
-    || fail "couldn't take a snapshot of the data volume $volume, so the server wasn't changed"
-  # The older snapshots go only once this one is usable.
+  # The older snapshots go only once this one is usable. One that is still
+  # pending is finished by the next run; one that failed is taken again.
   aws ec2 wait snapshot-completed --region "$region" --snapshot-ids "$snapshot" \
-    || fail "the snapshot $snapshot of $volume didn't complete, so the server wasn't changed. The older snapshots are kept; run make aws-deploy again"
-  check_ok "took $snapshot of $volume"
+    || fail "the snapshot $snapshot didn't complete, so the server wasn't changed. The older snapshots are kept; run make aws-deploy again"
+  if [ "$kind" = resume ]; then
+    check_ok "finished $snapshot"
+  else
+    check_ok "took $snapshot of $volume"
+  fi
   record_result snapshot "$snapshot"
   for old in $(pre_upgrade_snapshots "$name"); do
     if [ "$old" = "$snapshot" ]; then
@@ -189,11 +234,26 @@ snapshot_before_upgrade() {
   done
 }
 
+# delete_unfinished_snapshots: delete the pending or failed snapshots a stopped
+# run left. One still pending would complete later and look like the newest
+# snapshot, so a later deploy of its commit would take none. Stops before the
+# server changes if they can't be found or deleted.
+delete_unfinished_snapshots() {
+  local unfinished old
+  unfinished="$(pre_upgrade_snapshots "$name" pending error)" \
+    || fail "couldn't check $name's unfinished snapshots, so the server wasn't changed; run make aws-deploy again"
+  for old in $unfinished; do
+    aws ec2 delete-snapshot --region "$region" --snapshot-id "$old" \
+      || fail "couldn't delete $old, an unfinished snapshot an earlier run left, so the server wasn't changed. Delete it in the AWS console, or run make aws-deploy again"
+    check_ok "deleted $old, an unfinished snapshot an earlier run left"
+  done
+}
+
 # Cancelling the server's plan leaves the volume and address made above, and
 # they cost money, so it says so. (The server's plan can't come first: the
 # server finds them by their tags.)
-canceled="$(canceled_message "$name" "$state")"
-case "$state" in
+canceled="$(canceled_message "$name" "$existing")"
+case "$existing" in
   running | kept-data) ;;
   *)
     [ -z "$(optional_output volume_id infra/data)" ] \
@@ -240,8 +300,9 @@ aws ec2 modify-instance-attribute --region "$region" --instance-id "$instance" \
 # A server that was already running is upgraded in place: it waits for its
 # tags to show this run's access settings, checks out the commit, and runs the
 # new commit's infra/server/apply, which rewrites .env (reading the Anthropic
-# API key again), rebuilds the image and restarts what changed. Caddy reloads
-# its address and access settings. A disposable server's time limit starts
+# API key again), rebuilds the image and restarts what changed. Then
+# infra/https/reload-caddy makes Caddy load its address and access settings,
+# waiting for a Caddy that just started. A disposable server's time limit starts
 # again, as a new server's would. Run every time, so a run that was
 # interrupted, or one that changes nothing in Terraform, still leaves the server
 # on this commit.
@@ -254,12 +315,18 @@ if [ "$instance" = "$previous_instance" ]; then
   # A commit from before it waited ignores them.
   expected_settings="$(jq -r 'to_entries | sort_by(.key)[] | "\(.key)=\(.value)"' <<<"$app_settings" \
     | tr '\n' ' ' | sed 's/ $//')"
+  # deploy-lock.sh again, read above: it holds the server's deploy lock until
+  # the upgrade ends. The check above found the server free, so it waits only
+  # for a deploy from somewhere else that started since.
   doing "Upgrading your server ($instance) in place to ${commit:0:7}"
   explain "It keeps its data, address and HTTPS certificate. This takes a few minutes."
   # Ctrl-C stops the waiting, not the upgrade: the server carries on with it.
   saved_trap="$(trap -p INT)"
-  trap 'echo >&2; warn "stopped waiting. The server keeps upgrading to ${commit:0:7} on its own; make aws-status shows what it runs."; echo >&2; exit 130' INT
-  upgraded="$(on_server "set -eu; cd /opt/groundline; attempts=0
+  trap 'echo >&2; warn "stopped waiting. The server keeps upgrading to ${commit:0:7} on its own, and a retry waits for it; make aws-status shows what it runs."; echo >&2; exit 130' INT
+  # Up to 90 minutes: the waits in infra/server/deploy-lock.sh, then the upgrade.
+  upgraded="$(on_server "set -eu
+$deploy_lock
+cd /opt/groundline; attempts=0
 until infra/https/refresh-address '$access_mode' '$allowed_cidr'; do
   attempts=\$((attempts + 1)); [ \"\$attempts\" -lt 12 ] || exit 1; sleep 5
 done
@@ -267,8 +334,8 @@ git fetch --quiet '$repository_url' '$commit'
 git checkout --quiet --detach '$commit'
 ${reset_deadline}
 GROUNDLINE_EXPECTED_SETTINGS='$expected_settings' infra/server/apply
-docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile" 1800)" \
-    || fail "couldn't upgrade the server to ${commit:0:7}$([ "${GROUNDLINE_ROLLS_BACK:-}" = yes ] || echo ". Retry make aws-deploy, or run REF=<the previous commit> make aws-deploy to go back")."
+infra/https/reload-caddy" 5400)" \
+    || fail "couldn't upgrade the server to ${commit:0:7}$([ "${GROUNDLINE_ROLLS_BACK:-}" = yes ] || echo ". If this stopped watching an upgrade that is still running, the server finishes it, and a retry waits for it. Retry make aws-deploy, or run REF=<the previous commit> make aws-deploy to go back")."
   if [ -n "$saved_trap" ]; then eval "$saved_trap"; else trap - INT; fi
   grep --quiet "groundline: running $commit" <<<"$upgraded" \
     || fail "the server didn't report running ${commit:0:7} after the upgrade; retry make aws-deploy"

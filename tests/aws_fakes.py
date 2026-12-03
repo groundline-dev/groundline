@@ -19,8 +19,9 @@ They answer only the calls the scripts make, the way the real tools answer:
   outputs name, which `terraform show -json FILE` prints and `terraform apply
   FILE` carries out. `terraform show -no-color FILE` prints SHORT_PLAN_SAMPLE.
 - `aws ssm send-command` records the command. `aws ssm wait command-executed`
-  and `aws ssm get-command-invocation` report it with the status and output of
-  the first entry in `ssm_replies` whose `when` text it contains. With none, an
+  and `aws ssm get-command-invocation` report it with the status, output and
+  error output (`status`, `stdout`, `stderr`) of the first entry in
+  `ssm_replies` whose `when` text it contains. With none, an
   upgrade reports running the commit it checks out, as the server does.
 - `aws ssm get-parameter` finds the Anthropic parameter or fails with
   ParameterNotFound. With --with-decryption it fails the test run: no script
@@ -37,10 +38,13 @@ They answer only the calls the scripts make, the way the real tools answer:
 - `aws ec2 create-snapshot` adds to `snapshots` (the ids of the deployment's
   pre-upgrade snapshots), `describe-snapshots` lists them and
   `delete-snapshot` removes one. `snapshot_commits` maps an id to the short
-  commit in its `groundline-pre-upgrade` tag (1234567 if not given).
-  `aws ec2 wait snapshot-completed` succeeds, or fails when `snapshot_fails`
-  is set. With `snapshot_lookup_error` or `snapshot_create_error` set,
-  `describe-snapshots` or `create-snapshot` fails with that error code.
+  commit in its `groundline-pre-upgrade` tag (1234567 if not given), and
+  `snapshot_states` maps one to its state (completed if not given; a new one
+  starts pending). `aws ec2 wait snapshot-completed` completes the snapshot,
+  or fails, leaving it as it is, when `snapshot_fails` is set or the snapshot
+  failed (state error). With `snapshot_lookup_error` or `snapshot_create_error` set,
+  `describe-snapshots` or `create-snapshot` fails with that error code;
+  `delete-snapshot` fails for an id in `snapshot_delete_errors`.
 - With `error` set, every aws call fails with that error code, as with an
   expired sign-in.
 
@@ -123,6 +127,7 @@ def new_world(**fields: Any) -> dict[str, Any]:
         "running": [],
         "snapshots": [],
         "snapshot_commits": {},
+        "snapshot_states": {},
         "error": None,
         "delete_parameter_error": None,
     }
@@ -414,7 +419,9 @@ def _reply(
                 "StatusDetails": status,
                 "ResponseCode": 0 if status == "Success" else 1,
                 "StandardOutputContent": output,
-                "StandardErrorContent": "",
+                "StandardErrorContent": _error_output(
+                    world, options.get("--command-id")
+                ),
             }
         case ("ssm", "get-parameter"):
             if "--with-decryption" in options:
@@ -466,6 +473,7 @@ def _reply(
             found = re.search(r"Key=groundline-pre-upgrade,Value=(\w+)", tags)
             if found:
                 world["snapshot_commits"][snapshot_id] = found.group(1)
+            world["snapshot_states"][snapshot_id] = "pending"
             return {"SnapshotId": snapshot_id, "VolumeId": options.get("--volume-id")}
         case ("ec2", "describe-snapshots"):
             if world.get("snapshot_lookup_error"):
@@ -475,6 +483,7 @@ def _reply(
                 "Snapshots": [
                     {
                         "SnapshotId": snapshot_id,
+                        "State": world["snapshot_states"].get(snapshot_id, "completed"),
                         "StartTime": f"2026-11-17T10:{minute:02d}:00+00:00",
                         "Tags": [
                             {
@@ -489,11 +498,17 @@ def _reply(
                 ]
             }
         case ("ec2", "wait"):
-            if world.get("snapshot_fails"):
+            snapshot_id = str(options.get("--snapshot-ids"))
+            states: dict[str, str] = world["snapshot_states"]
+            if world.get("snapshot_fails") or states.get(snapshot_id) == "error":
                 raise AWSError("Waiter SnapshotCompleted failed", "DescribeSnapshots")
+            states[snapshot_id] = "completed"
             return ""
         case ("ec2", "delete-snapshot"):
-            world["snapshots"].remove(options.get("--snapshot-id"))
+            snapshot_id = str(options.get("--snapshot-id"))
+            if snapshot_id in world.get("snapshot_delete_errors", []):
+                raise AWSError("InvalidSnapshot.InUse", "DeleteSnapshot")
+            world["snapshots"].remove(snapshot_id)
             return {}
         case ("ec2", "describe-instances"):
             instance_id = options.get("--instance-ids")
@@ -580,6 +595,15 @@ def _invocation(world: dict[str, Any], command_id: str | None) -> tuple[str, str
     if upgrade:
         return "Success", f"groundline: running {upgrade.group(1)}\n"
     return "Success", ""
+
+
+def _error_output(world: dict[str, Any], command_id: str | None) -> str:
+    command = next((c for c in world["commands"] if c["id"] == command_id), None)
+    replies: list[dict[str, str]] = world["ssm_replies"]
+    for reply in replies:
+        if command and reply["when"] in command["script"]:
+            return reply.get("stderr", "")
+    return ""
 
 
 def _lifecycle_command(world: dict[str, Any], command_id: str, script: str) -> None:

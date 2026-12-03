@@ -11,6 +11,7 @@ import re
 import shutil
 import stat
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -57,6 +58,15 @@ esac
     "mountpoint": '#!/bin/sh\n[ -n "${MOUNTED:-}" ]\n',
     "xfs_growfs": '#!/bin/sh\necho "xfs_growfs $*" >>"$CALLS"\n',
     "git": "#!/bin/sh\necho aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+    # With HOLD_UNTIL set, it leaves $HOLD_UNTIL.waiting and pauses until
+    # $HOLD_UNTIL exists: apply has written its new .env but not moved it yet.
+    "chmod": """#!/bin/sh
+if [ -n "${HOLD_UNTIL:-}" ]; then
+  touch "$HOLD_UNTIL.waiting"
+  while [ ! -e "$HOLD_UNTIL" ]; do sleep 0.05; done
+fi
+exec /bin/chmod "$@"
+""",
 }
 
 
@@ -85,6 +95,19 @@ def apply(
     **extra: str,
 ) -> subprocess.CompletedProcess[str]:
     """Run apply; EXTRA sets more environment, such as the expected settings."""
+    return subprocess.run(
+        [str(server / "infra" / "server" / "apply")],
+        env=apply_env(server, parameter, setting_tags, **extra),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+def apply_env(
+    server: Path, parameter: str = "sk-ant-test", setting_tags: str = "", **extra: str
+) -> dict[str, str]:
+    """The environment apply runs in, with the stand-in tools first on PATH."""
     tmp_path = server.parents[1]
     reads = tmp_path / "tag-reads"
     reads.write_text("")
@@ -102,13 +125,7 @@ def apply(
     # Without it, apply reads the tags once, as on a first boot.
     if "GROUNDLINE_EXPECTED_SETTINGS" not in extra:
         env.pop("GROUNDLINE_EXPECTED_SETTINGS", None)
-    return subprocess.run(
-        [str(server / "infra" / "server" / "apply")],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
+    return env
 
 
 def secrets(server: Path) -> Path:
@@ -184,7 +201,39 @@ def test_any_other_parameter_error_stops_before_changing_env(server: Path):
     assert result.returncode != 0
     assert "AccessDeniedException" in result.stderr
     assert (server / ".env").read_text() == before
-    assert not (server / ".env.new").exists()
+    assert not list(server.glob(".env.*"))
+
+
+def test_two_runs_at_once_keep_their_own_new_env(server: Path):
+    # One writes its new .env, the other writes and moves its own, then the
+    # first moves its own: neither moves or removes the other's.
+    assert apply(server).returncode == 0
+    hold = server.parents[1] / "second-run-done"
+    first = subprocess.Popen(
+        [str(server / "infra" / "server" / "apply")],
+        env=apply_env(server, "sk-ant-first", HOLD_UNTIL=str(hold)),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        waiting = Path(f"{hold}.waiting")
+        for _ in range(200):
+            if waiting.exists():
+                break
+            time.sleep(0.05)
+        assert waiting.exists(), "the first run didn't write its new .env"
+
+        second = apply(server, "sk-ant-second")
+        hold.touch()
+        _, errors = first.communicate(timeout=30)
+    finally:
+        first.kill()
+
+    assert second.returncode == 0, second.stderr
+    assert first.returncode == 0, errors
+    assert "ANTHROPIC_API_KEY=sk-ant-first" in env_lines(server)
+    assert not list(server.glob(".env.*"))
 
 
 def test_setting_tags_become_env_lines_and_untagged_settings_use_defaults(
