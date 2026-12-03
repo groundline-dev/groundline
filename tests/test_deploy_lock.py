@@ -45,13 +45,25 @@ while True:
 
 @pytest.fixture
 def server(tmp_path: Path) -> Path:
-    """A server whose first start is done, with the stand-in flock."""
+    """A server whose first start is done, with the stand-in flock and a
+    stand-in cloud-init whose status is the cloud-init-status file."""
     (tmp_path / "markers").mkdir()
     (tmp_path / "markers" / "bootstrap-done").touch()
     (tmp_path / "bin").mkdir()
     (tmp_path / "bin" / "flock").write_text(FAKE_FLOCK)
     (tmp_path / "bin" / "flock").chmod(0o755)
+    (tmp_path / "bin" / "cloud-init").write_text(
+        f"#!/bin/sh\ncat '{tmp_path / 'cloud-init-status'}'\n"
+    )
+    (tmp_path / "bin" / "cloud-init").chmod(0o755)
+    (tmp_path / "cloud-init-status").write_text("status: done\n")
     return tmp_path
+
+
+def starting(server: Path):
+    """The server's first start is still running."""
+    (server / "markers" / "bootstrap-done").unlink()
+    (server / "cloud-init-status").write_text("status: running\n")
 
 
 def upgrade(server: Path, then: str = "", **extra: str) -> subprocess.Popen[str]:
@@ -162,7 +174,7 @@ def test_an_upgrade_that_cant_get_the_lock_changes_nothing(server: Path, held: i
 
 
 def test_an_upgrade_waits_for_the_servers_first_start(server: Path):
-    (server / "markers" / "bootstrap-done").unlink()
+    starting(server)
     threading.Timer(0.3, (server / "markers" / "bootstrap-done").touch).start()
 
     status, out, err = finish(upgrade(server, GROUNDLINE_BOOTSTRAP_WAIT_SECONDS="10"))
@@ -172,7 +184,7 @@ def test_an_upgrade_waits_for_the_servers_first_start(server: Path):
 
 
 def test_a_server_still_starting_after_the_limit_isnt_upgraded(server: Path):
-    (server / "markers" / "bootstrap-done").unlink()
+    starting(server)
 
     status, out, err = finish(upgrade(server, GROUNDLINE_BOOTSTRAP_WAIT_SECONDS="0"))
 
@@ -192,3 +204,30 @@ def test_a_server_whose_first_start_failed_is_upgraded_anyway(server: Path):
     assert status == 0, err
     assert "first start failed" in out
     assert "upgrading" in out
+
+
+def test_a_first_start_cut_off_without_a_marker_is_upgraded_anyway(server: Path):
+    # Such as by a reboot: cloud-init has finished, and no marker says how
+    # bootstrap went, so waiting longer wouldn't bring one.
+    (server / "markers" / "bootstrap-done").unlink()
+
+    status, out, err = finish(upgrade(server))
+
+    assert status == 0, err
+    assert "first start ended without finishing" in out
+    assert "upgrading" in out
+
+
+def test_an_upgrade_stops_waiting_once_the_first_start_ends(server: Path):
+    starting(server)
+    threading.Timer(
+        0.3, (server / "cloud-init-status").write_text, ["status: done\n"]
+    ).start()
+
+    started = time.monotonic()
+    status, out, err = finish(upgrade(server, GROUNDLINE_BOOTSTRAP_WAIT_SECONDS="20"))
+
+    assert status == 0, err
+    assert time.monotonic() - started < 10
+    assert "first start ended without finishing" in out
+    assert out.splitlines()[-1] == "upgrading"

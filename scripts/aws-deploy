@@ -245,7 +245,7 @@ if [ "$instance" = "$previous_instance" ]; then
     || fail "couldn't read infra/server/deploy-lock.sh, so the server wasn't changed"
   doing "Upgrading your server ($instance) in place to ${commit:0:7}"
   echo "It keeps its data, address and HTTPS certificate. This takes a few minutes."
-  # Up to an hour: the waits in infra/server/deploy-lock.sh, then the upgrade.
+  # Up to 90 minutes: the waits in infra/server/deploy-lock.sh, then the upgrade.
   upgraded="$(on_server "set -eu
 $deploy_lock
 cd /opt/groundline; attempts=0
@@ -256,7 +256,7 @@ git fetch --quiet '$repository_url' '$commit'
 git checkout --quiet --detach '$commit'
 ${reset_deadline}
 GROUNDLINE_EXPECTED_SETTINGS='$expected_settings' infra/server/apply
-infra/https/reload-caddy" 3600)" \
+infra/https/reload-caddy" 5400)" \
     || fail "couldn't upgrade the server; do not report deployment success. If this stopped watching an upgrade that is still running, the server finishes it, and a retry waits for it. Retry make aws-deploy, or run REF=<the previous commit> make aws-deploy to go back."
   grep --quiet "groundline: running $commit" <<<"$upgraded" \
     || fail "the server didn't report running ${commit:0:7} after the upgrade; retry make aws-deploy"
