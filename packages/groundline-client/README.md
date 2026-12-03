@@ -265,6 +265,47 @@ if you call them: it closes both the sync and the async connections. A plain
 open. A client can't be used in a `with` block after it has made a call, or after
 its block has ended, so make the calls inside the block.
 
+For a client that lives as long as your app, close it yourself when the app shuts
+down. If you only make sync calls, use `close()`:
+
+```python
+from groundline_client import GroundlineClient
+
+client = GroundlineClient()
+try:
+    print(client.health()["status"])
+finally:
+    client.close()
+```
+
+If you make any async calls, await `aclose()` instead. It closes both the sync and
+the async connections:
+
+```python
+import asyncio
+
+from groundline_client import GroundlineClient
+
+
+async def main() -> None:
+    client = GroundlineClient()
+    try:
+        print((await client.health_async())["status"])
+    finally:
+        await client.aclose()
+
+
+asyncio.run(main())
+```
+
+Await `aclose()` in the same event loop as your async calls. After that loop has
+ended it can raise `RuntimeError: Event loop is closed`. `close()` leaves async
+connections open, without a warning, and async calls keep working after it.
+
+A closed client stays closed: a later call on a closed side raises
+`RuntimeError`, so create a new client. Calling either method twice is fine.
+Don't close a client while one of its calls is still running.
+
 `health()` and `ready()` send the API key too, though those two routes are public
 and don't need it.
 
@@ -273,8 +314,10 @@ A method returns the parsed response model, or raises an error (see
 
 ## Errors
 
-Every error the SDK raises on purpose is a `GroundlineError`. Catch that to
-handle all of them, or catch a subclass to decide what to do:
+Every error the SDK raises on purpose is a `GroundlineError`, except the
+`RuntimeError` for using a closed client (see
+[Methods and connections](#methods-and-connections)). Catch `GroundlineError` to
+handle all of the others, or catch a subclass to decide what to do:
 
 | Error | Raised for | What you can do |
 | --- | --- | --- |

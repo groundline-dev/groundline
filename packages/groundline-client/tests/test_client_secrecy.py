@@ -128,3 +128,40 @@ def test_a_failed_async_request_traceback_does_not_hold_the_api_key_in_local_var
     with pytest.raises(Exception) as raised:  # noqa: PT011 - the type is checked elsewhere
         asyncio.run(client.health_async())
     assert SECRET_KEY not in with_locals(raised.value)
+
+
+# Looked up by name, so the value is never a local variable of the test.
+NON_STRING_KEYS: dict[str, Any] = {
+    "bytes": SECRET_KEY.encode(),
+    "bytearray": bytearray(SECRET_KEY.encode()),
+    "int": 8675309867530,
+    "list": [SECRET_KEY],
+}
+
+
+@pytest.mark.parametrize("kind", list(NON_STRING_KEYS))
+def test_a_non_string_api_key_is_not_in_the_traceback_local_variables(kind: str):
+    with pytest.raises(sdk.GroundlineSetupError) as raised:
+        sdk.GroundlineClient("http://example.test", NON_STRING_KEYS[kind])
+    text = with_locals(raised.value)
+    assert SECRET_KEY not in text
+    assert "8675309867530" not in text
+
+
+def test_a_non_string_url_keeps_the_api_key_out_of_the_traceback_local_variables():
+    bad_url: Any = b"http://example.test"
+    with pytest.raises(sdk.GroundlineSetupError) as raised:
+        sdk.GroundlineClient(bad_url, SECRET_KEY)
+    assert SECRET_KEY not in with_locals(raised.value)
+
+
+@pytest.mark.parametrize("kind", ["str", "bytes"])
+def test_an_api_key_passed_as_the_url_is_not_in_the_traceback_local_variables(
+    kind: str,
+):
+    # Swapped arguments, `GroundlineClient(api_key, api_url)`.
+    keys: dict[str, Any] = {"str": SECRET_KEY, "bytes": SECRET_KEY.encode()}
+    with pytest.raises(sdk.GroundlineSetupError) as raised:
+        sdk.GroundlineClient(keys.pop(kind), "http://example.test")
+    keys.clear()  # the test's own frame must not hold the value
+    assert SECRET_KEY not in with_locals(raised.value)
