@@ -17,8 +17,10 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.fixture
 def checkout(tmp_path: Path) -> Path:
     shutil.copytree(ROOT / "scripts", tmp_path / "scripts")
-    (tmp_path / "infra").mkdir()
+    (tmp_path / "infra" / "server").mkdir(parents=True)
     shutil.copy2(ROOT / "infra/terraform.tfvars.example", tmp_path / "infra")
+    # Sent over SSM at the start of an in-place upgrade.
+    shutil.copy2(ROOT / "infra/server/deploy-lock.sh", tmp_path / "infra/server")
     return tmp_path
 
 
@@ -569,8 +571,14 @@ def test_a_running_server_is_upgraded_in_place(checkout: Path, hours: str):
     steps = json.loads(upgrade)["commands"][0]
     commit = "a" * 40
     assert "refresh-address 'unrestricted' '0.0.0.0/0'" in steps
+    # No other deploy changes the server while this one does.
+    assert steps.startswith(
+        "set -eu\n" + (ROOT / "infra/server/deploy-lock.sh").read_text()
+    )
     assert (
-        steps.index("refresh-address")
+        steps.index("flock --wait")
+        < steps.index("cd /opt/groundline")
+        < steps.index("refresh-address '")
         < steps.index(
             f"git fetch --quiet 'https://github.com/example/groundline.git' '{commit}'"
         )

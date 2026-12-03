@@ -239,9 +239,16 @@ if [ "$instance" = "$previous_instance" ]; then
   # A commit from before it waited ignores them.
   expected_settings="$(jq -r 'to_entries | sort_by(.key)[] | "\(.key)=\(.value)"' <<<"$app_settings" \
     | tr '\n' ' ' | sed 's/ $//')"
+  # Waits for the server's first start and for any earlier upgrade, then
+  # holds the server's deploy lock until the upgrade ends.
+  deploy_lock="$(cat infra/server/deploy-lock.sh)" \
+    || fail "couldn't read infra/server/deploy-lock.sh, so the server wasn't changed"
   doing "Upgrading your server ($instance) in place to ${commit:0:7}"
   echo "It keeps its data, address and HTTPS certificate. This takes a few minutes."
-  upgraded="$(on_server "set -eu; cd /opt/groundline; attempts=0
+  # Up to an hour: the waits in infra/server/deploy-lock.sh, then the upgrade.
+  upgraded="$(on_server "set -eu
+$deploy_lock
+cd /opt/groundline; attempts=0
 until infra/https/refresh-address '$access_mode' '$allowed_cidr'; do
   attempts=\$((attempts + 1)); [ \"\$attempts\" -lt 12 ] || exit 1; sleep 5
 done
@@ -249,8 +256,8 @@ git fetch --quiet '$repository_url' '$commit'
 git checkout --quiet --detach '$commit'
 ${reset_deadline}
 GROUNDLINE_EXPECTED_SETTINGS='$expected_settings' infra/server/apply
-infra/https/reload-caddy" 1800)" \
-    || fail "couldn't upgrade the server; do not report deployment success. Retry make aws-deploy, or run REF=<the previous commit> make aws-deploy to go back."
+infra/https/reload-caddy" 3600)" \
+    || fail "couldn't upgrade the server; do not report deployment success. If this stopped watching an upgrade that is still running, the server finishes it, and a retry waits for it. Retry make aws-deploy, or run REF=<the previous commit> make aws-deploy to go back."
   grep --quiet "groundline: running $commit" <<<"$upgraded" \
     || fail "the server didn't report running ${commit:0:7} after the upgrade; retry make aws-deploy"
   echo

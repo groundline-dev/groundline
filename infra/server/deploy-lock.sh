@@ -1,0 +1,39 @@
+# The start of an in-place upgrade's command. scripts/aws-deploy reads this
+# file and sends it over SSM ahead of the upgrade, so it runs on the server
+# whatever commit the server's checkout is on. It makes sure that only one
+# deploy changes the server's checkout, .env and Docker Compose services at a
+# time:
+#
+# - It waits for the server's first start (infra/bootstrap.sh.tftpl) to end,
+#   for up to 15 minutes: until then, bootstrap is cloning the checkout and
+#   starting the services itself.
+# - It takes the deploy lock, waiting up to 10 minutes for an earlier upgrade
+#   that still holds it, such as one a deploy stopped watching. The lock is
+#   held until the upgrade's command ends, and the system releases it if the
+#   command is killed, so none is left behind.
+#
+# Either wait running out stops the upgrade before it changes anything. The
+# GROUNDLINE_ variables are for tests.
+markers="${GROUNDLINE_MARKER_DIR:-/var/lib/groundline}"
+lock="${GROUNDLINE_DEPLOY_LOCK:-/run/lock/groundline-deploy}"
+poll="${GROUNDLINE_LOCK_POLL_SECONDS:-5}"
+until="$(($(date +%s) + ${GROUNDLINE_BOOTSTRAP_WAIT_SECONDS:-900}))"
+until [ -e "$markers/bootstrap-done" ] || [ -e "$markers/bootstrap-failed" ]; do
+  if [ "$(date +%s)" -ge "$until" ]; then
+    echo "groundline: the server is still starting for the first time, so it wasn't upgraded. Run make aws-deploy again once it has started (make aws-smoke says when)." >&2
+    exit 1
+  fi
+  sleep "$poll"
+done
+if [ ! -e "$markers/bootstrap-done" ]; then
+  echo "groundline: the server's first start failed (/var/log/groundline-bootstrap.log says where); upgrading it anyway"
+fi
+exec 9>>"$lock"
+if ! flock --nonblock 9; then
+  echo "groundline: another deploy is changing the server ($(cat "$lock" 2>/dev/null || echo "started at an unknown time")); waiting up to 10 minutes for it to finish"
+  flock --wait "${GROUNDLINE_LOCK_WAIT_SECONDS:-600}" 9 || {
+    echo "groundline: another deploy is still changing the server ($(cat "$lock" 2>/dev/null || echo "started at an unknown time")), so this one changed nothing. Run make aws-deploy again once it has finished." >&2
+    exit 1
+  }
+fi
+echo "started at $(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$lock"

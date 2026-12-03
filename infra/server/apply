@@ -75,19 +75,24 @@ if [ ! -s "$secrets" ]; then
   mkdir -p "$(dirname "$secrets")"
   postgres_password="$(openssl rand -hex 24)"
   groundline_db_password="$(openssl rand -hex 24)"
+  new_secrets="$(mktemp "$secrets.XXXXXX")"
   {
     echo "POSTGRES_PASSWORD=$postgres_password"
     echo "GROUNDLINE_DB_PASSWORD=$groundline_db_password"
-  } >"$secrets.new"
-  mv "$secrets.new" "$secrets"
+  } >"$new_secrets"
+  mv "$new_secrets" "$secrets"
   echo "groundline: made the database passwords, on the data volume"
 fi
 
 # The Anthropic API key, read on every run, so a new key reaches the app
 # without replacing the server. It's optional: without the parameter, the app
 # starts and answers everything except model calls. Any other error stops the run.
+# Temporary files have names of their own, so a second run of this script
+# can't move or remove one this run still needs. scripts/aws-deploy holds the
+# server's deploy lock while it runs this, so two upgrades don't overlap.
 errors_file="$(mktemp)"
-trap 'rm -f "$errors_file" .env.new' EXIT
+new_env="$(mktemp .env.XXXXXX)"
+trap 'rm -f "$errors_file" "$new_env"' EXIT
 anthropic_api_key=""
 if anthropic_api_key="$(aws ssm get-parameter --region "$region" --name "$parameter" \
   --with-decryption --query Parameter.Value --output text 2>"$errors_file")"; then
@@ -104,10 +109,10 @@ fi
   echo "COMPOSE_FILE=compose.yaml:compose.https.yaml"
   [ -z "$anthropic_api_key" ] || echo "ANTHROPIC_API_KEY=$anthropic_api_key"
   printf '%s' "$settings"
-} >.env.new
+} >"$new_env"
 unset anthropic_api_key
-chmod 600 .env.new
-mv .env.new .env
+chmod 600 "$new_env"
+mv "$new_env" .env
 
 # A larger data_volume_gib grows the volume; this grows its filesystem to
 # match. It changes nothing when they're already the same size.
