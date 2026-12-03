@@ -310,6 +310,83 @@ def test_a_retry_upgrades_only_once_the_earlier_runs_snapshot_completes(
     assert completed_at < upgrade_at
 
 
+def is_check(call: str) -> bool:
+    """The check before anything changes: infra/server/deploy-lock.sh on its
+    own. The upgrade's command starts with it too, then runs server/apply."""
+    return "send-command" in call and "flock --wait" in call and "apply" not in call
+
+
+def test_a_deploy_checks_the_server_is_free_before_changing_anything(
+    checkout: Path,
+):
+    # An upgrade a deploy stopped watching may still be running its migrations:
+    # neither Terraform nor the snapshot may start before it ends.
+    lasting(checkout)
+    world = aws_fakes.new_world(
+        outputs=RUNNING,
+        existing={"i-test": "running"},
+        snapshots=["snap-old"],
+        newer_commit=True,
+    )
+
+    result, world = invoke(checkout, "aws-deploy", world)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "no other deploy is changing it" in result.stdout
+    order = [" ".join(call) for call in world["calls"]]
+    checked_at = next(i for i, c in enumerate(order) if is_check(c))
+    # Terraform changes nothing that it hasn't planned first.
+    planned_at = next(
+        i for i, c in enumerate(order) if c.startswith("terraform") and " plan " in c
+    )
+    snapshot_at = next(i for i, c in enumerate(order) if "create-snapshot" in c)
+    upgrade_at = next(
+        i for i, c in enumerate(order) if "send-command" in c and "server/apply" in c
+    )
+    assert checked_at < planned_at < snapshot_at < upgrade_at
+
+
+def test_an_upgrade_still_running_stops_a_retry_before_anything_changes(
+    checkout: Path,
+):
+    lasting(checkout)
+    world = aws_fakes.new_world(
+        outputs=RUNNING,
+        existing={"i-test": "running"},
+        snapshots=["snap-old"],
+        newer_commit=True,
+        ssm_replies=[
+            {
+                "when": "flock --wait",
+                "status": "Failed",
+                "stderr": "groundline: another deploy is still changing the server"
+                " (started at 2026-12-02T10:00:00Z), so this one changed nothing.",
+            }
+        ],
+    )
+
+    result, world = invoke(checkout, "aws-deploy", world)
+
+    assert result.returncode != 0
+    assert "another deploy is still changing the server" in result.stderr
+    assert "so nothing was changed" in result.stderr
+    assert not any(call[0] == "terraform" and "plan" in call for call in world["calls"])
+    assert not calls(world, "ec2", "create-snapshot")
+    assert world["snapshots"] == ["snap-old"]
+    assert not any("server/apply" in c["script"] for c in world["commands"])
+
+
+@pytest.mark.parametrize("state", ["stopped", "terminated"])
+def test_a_server_that_isnt_running_isnt_checked(checkout: Path, state: str):
+    lasting(checkout)
+    world = aws_fakes.new_world(outputs=RUNNING, existing={"i-test": state})
+
+    result, world = invoke(checkout, "aws-deploy", world)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not any(is_check(" ".join(call)) for call in world["calls"])
+
+
 @pytest.mark.parametrize(
     "snapshots", [["snap-old", "snap-bad"], ["snap-bad"]], ids=["older", "only"]
 )

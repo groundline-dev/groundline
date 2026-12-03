@@ -1,6 +1,7 @@
 # The start of an in-place upgrade's command. scripts/aws-deploy reads this
-# file and sends it over SSM ahead of the upgrade, so it runs on the server
-# whatever commit the server's checkout is on. It makes sure that only one
+# file and sends it over SSM, so it runs on the server whatever commit the
+# server's checkout is on: once on its own, as a check before the deploy
+# changes anything, and again ahead of the upgrade. It makes sure that only one
 # deploy changes the server's checkout, .env and Docker Compose services at a
 # time:
 #
@@ -11,10 +12,10 @@
 #   marker, so once cloud-init has finished the upgrade goes ahead without one.
 # - It takes the deploy lock, waiting up to 10 minutes for an earlier upgrade
 #   that still holds it, such as one a deploy stopped watching. The lock is
-#   held until the upgrade's command ends, and the system releases it if the
-#   command is killed, so none is left behind.
+#   held until the command ends, and the system releases it if the command is
+#   killed, so none is left behind.
 #
-# Either wait running out stops the upgrade before it changes anything. The
+# Either wait running out stops the command before it changes anything. The
 # GROUNDLINE_ variables are for tests.
 markers="${GROUNDLINE_MARKER_DIR:-/var/lib/groundline}"
 lock="${GROUNDLINE_DEPLOY_LOCK:-/run/lock/groundline-deploy}"

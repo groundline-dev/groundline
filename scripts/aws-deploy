@@ -100,6 +100,37 @@ if [ -n "$previous_instance" ] && [ -z "$previous_volume" ]; then
   fail "your server ($previous_instance) was made before deployments kept their data on a data volume. Run make aws-destroy, then make aws-up for a new one."
 fi
 
+# Before anything changes, a server that's running is checked with
+# infra/server/deploy-lock.sh: it waits until the server's first start has
+# ended and no earlier upgrade holds its deploy lock, then lets the lock go.
+# Otherwise a retry after make aws-deploy stopped watching an upgrade would
+# apply Terraform and snapshot the data volume while that upgrade's migrations
+# still ran, then delete the snapshot from before them. The upgrade below takes
+# the lock again and holds it. A server that isn't running has no upgrade to
+# wait for.
+deploy_lock="$(cat infra/server/deploy-lock.sh)" \
+  || fail "couldn't read infra/server/deploy-lock.sh, so nothing was changed"
+if [ -n "$previous_instance" ]; then
+  instance="$previous_instance"
+  if ! state="$(aws ec2 describe-instances --region "$region" --instance-ids "$instance" \
+    --query 'Reservations[0].Instances[0].State.Name' --output text 2>&1)"; then
+    case "$state" in
+      *NotFound*) state=terminated ;;
+      *) fail "couldn't check your server ($instance), so nothing was changed: $state" ;;
+    esac
+  fi
+  if [ "$state" = running ] || [ "$state" = pending ]; then
+    doing "Checking that no other deploy is changing your server ($instance)"
+    echo "If it's still starting, or an earlier deploy's upgrade is still running on it, this waits for that to finish."
+    # Up to 55 minutes: the waits in infra/server/deploy-lock.sh.
+    free="$(on_server "set -eu
+$deploy_lock" 3300)" \
+      || fail "couldn't make sure no other deploy is changing your server ($instance), so nothing was changed (the reason is above). If it started in the last few minutes, run make aws-deploy again shortly."
+    [ -z "$free" ] || echo "$free"
+    check_ok "no other deploy is changing it"
+  fi
+fi
+
 # The data volume and the address first: the server is attached to them.
 data_args=(-var "region=$region" -var "deployment_name=$name" -var "lifetime=$lifetime")
 for setting in instance_type data_volume_gib; do
@@ -239,10 +270,9 @@ if [ "$instance" = "$previous_instance" ]; then
   # A commit from before it waited ignores them.
   expected_settings="$(jq -r 'to_entries | sort_by(.key)[] | "\(.key)=\(.value)"' <<<"$app_settings" \
     | tr '\n' ' ' | sed 's/ $//')"
-  # Waits for the server's first start and for any earlier upgrade, then
-  # holds the server's deploy lock until the upgrade ends.
-  deploy_lock="$(cat infra/server/deploy-lock.sh)" \
-    || fail "couldn't read infra/server/deploy-lock.sh, so the server wasn't changed"
+  # deploy-lock.sh again, read above: it holds the server's deploy lock until
+  # the upgrade ends. The check above found the server free, so it waits only
+  # for a deploy from somewhere else that started since.
   doing "Upgrading your server ($instance) in place to ${commit:0:7}"
   echo "It keeps its data, address and HTTPS certificate. This takes a few minutes."
   # Up to 90 minutes: the waits in infra/server/deploy-lock.sh, then the upgrade.

@@ -19,8 +19,9 @@ They answer only the calls the scripts make, the way the real tools answer:
   outputs name, which `terraform show -json FILE` prints and `terraform apply
   FILE` carries out. `terraform show -no-color FILE` prints SHORT_PLAN_SAMPLE.
 - `aws ssm send-command` records the command. `aws ssm wait command-executed`
-  and `aws ssm get-command-invocation` report it with the status and output of
-  the first entry in `ssm_replies` whose `when` text it contains. With none, an
+  and `aws ssm get-command-invocation` report it with the status, output and
+  error output (`status`, `stdout`, `stderr`) of the first entry in
+  `ssm_replies` whose `when` text it contains. With none, an
   upgrade reports running the commit it checks out, as the server does.
 - `aws ssm get-parameter` finds the Anthropic parameter or fails with
   ParameterNotFound. With --with-decryption it fails the test run: no script
@@ -368,7 +369,9 @@ def _reply(
                 "StatusDetails": status,
                 "ResponseCode": 0 if status == "Success" else 1,
                 "StandardOutputContent": output,
-                "StandardErrorContent": "",
+                "StandardErrorContent": _error_output(
+                    world, options.get("--command-id")
+                ),
             }
         case ("ssm", "get-parameter"):
             if "--with-decryption" in options:
@@ -517,6 +520,15 @@ def _invocation(world: dict[str, Any], command_id: str | None) -> tuple[str, str
     if upgrade:
         return "Success", f"groundline: running {upgrade.group(1)}\n"
     return "Success", ""
+
+
+def _error_output(world: dict[str, Any], command_id: str | None) -> str:
+    command = next((c for c in world["commands"] if c["id"] == command_id), None)
+    replies: list[dict[str, str]] = world["ssm_replies"]
+    for reply in replies:
+        if command and reply["when"] in command["script"]:
+            return reply.get("stderr", "")
+    return ""
 
 
 def _lifecycle_command(world: dict[str, Any], command_id: str, script: str) -> None:
