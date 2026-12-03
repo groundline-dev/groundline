@@ -1,6 +1,6 @@
 import re
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from uuid import UUID
 
@@ -286,9 +286,11 @@ def test_list_displays_safe_metadata_and_expired_status(fake: FakeKeys):
     expired = base.model_copy(
         update={"name": "PC", "expires_at": now - timedelta(days=1)}
     )
+    india = timezone(timedelta(hours=5, minutes=30))
     future = base.model_copy(
         update={
             "name": "production reporting service",
+            "created_at": (now - timedelta(hours=1)).astimezone(india),
             "expires_at": now + timedelta(days=1),
         }
     )
@@ -302,13 +304,24 @@ def test_list_displays_safe_metadata_and_expired_status(fake: FakeKeys):
         "Name",
         "Prefix",
         "Status",
+        "Created (UTC)",
         "Expires (UTC)",
     ]
     assert "\t" not in result.stdout
     rows = [re.split(r" {2,}", line) for line in lines[1:]]
     assert [row[3] for row in rows] == ["active", "expired", "active", "revoked"]
-    assert rows[0] == [str(IDENTIFIER), "laptop", SECRET[:11], "active", "never"]
-    assert rows[1][4] == (now - timedelta(days=1)).isoformat()
+    assert rows[0] == [
+        str(IDENTIFIER),
+        "laptop",
+        SECRET[:11],
+        "active",
+        (now - timedelta(days=2)).isoformat(),
+        "never",
+    ]
+    assert rows[1][5] == (now - timedelta(days=1)).isoformat()
+    # A creation time stored with another offset is shown in UTC.
+    assert rows[2][4] == (now - timedelta(hours=1)).isoformat()
+    assert rows[2][4].endswith("+00:00")
     assert expired.status == "active"  # Display does not mutate stored metadata.
     assert SECRET not in result.output
     assert "key_hash" not in result.output
