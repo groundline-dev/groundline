@@ -8,7 +8,9 @@ ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
 REPOSITORY = "https://github.com/groundline-dev/groundline"
 FENCE = re.compile(r"(`{3,}|~{3,})(.*)")
-"""An opening fence: three or more backticks or tildes, then the info string."""
+"""An opening fence: three or more backticks or tildes, then the info string.
+A backtick fence's info string can't hold a backtick, so ```js``` inside a line
+is inline code, not a fence."""
 
 LINK_TARGET = re.compile(
     r"\]\(([^)\s]+)"  # [text](target) or ![alt](target)
@@ -20,7 +22,10 @@ LINK_TARGET = re.compile(
 
 
 def link_targets(text: str) -> list[str]:
-    return [next(g for g in m.groups() if g) for m in LINK_TARGET.finditer(text)]
+    """The link targets outside the fenced code blocks, so a call such as
+    `handlers[0](event)` in an example isn't taken for a link."""
+    prose = "\n".join(line for _, line in prose_lines(text.splitlines()))
+    return [next(g for g in m.groups() if g) for m in LINK_TARGET.finditer(prose)]
 
 
 def fences(lines: list[str]) -> list[tuple[int, int, str]]:
@@ -35,6 +40,9 @@ def fences(lines: list[str]) -> list[tuple[int, int, str]]:
             index += 1
             continue
         fence, info = opening.groups()
+        if fence[0] == "`" and "`" in info:
+            index += 1
+            continue
         closing = re.compile(rf"{re.escape(fence[0])}{{{len(fence)},}}")
         opened = index
         index += 1
@@ -47,16 +55,29 @@ def fences(lines: list[str]) -> list[tuple[int, int, str]]:
     return found
 
 
+def prose_lines(lines: list[str]) -> list[tuple[int, str]]:
+    """Each line of `lines` outside the fenced code blocks, with its index."""
+    in_code = {i for start, end, _ in fences(lines) for i in range(start, end + 1)}
+    return [(i, line) for i, line in enumerate(lines) if i not in in_code]
+
+
+def section(markdown: str, heading: str) -> str:
+    """The text under `## heading`, up to the next `## ` heading. A line inside a
+    code block, such as a shell comment, doesn't end the section."""
+    lines = markdown.splitlines()
+    headings = [(i, line) for i, line in prose_lines(lines) if line.startswith("## ")]
+    start = next((i for i, line in headings if line == f"## {heading}"), None)
+    assert start is not None, f"no '## {heading}' section"
+    end = next((i for i, _ in headings if i > start), len(lines))
+    return "\n".join(lines[start + 1 : end]) + "\n"
+
+
 def heading_ids(markdown: str) -> set[str]:
     """The ids GitHub and PyPI give the headings: lowercase, punctuation dropped,
     spaces as hyphens, and -1, -2 for repeats. A line inside a code block, such
     as a shell comment, isn't a heading."""
-    lines = markdown.splitlines()
-    in_code = {i for start, end, _ in fences(lines) for i in range(start, end + 1)}
     ids: set[str] = set()
-    for index, line in enumerate(lines):
-        if index in in_code:
-            continue
+    for _, line in prose_lines(markdown.splitlines()):
         if match := re.match(r"#{1,6} (.+)", line):
             slug = re.sub(r"[^\w\- ]", "", match.group(1).lower()).replace(" ", "-")
             unique, n = slug, 0

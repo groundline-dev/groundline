@@ -400,7 +400,6 @@ A PyPI account holder and a repository admin do this once, before the first rele
                            groundline-core (see Releasing groundline-core)
 Dockerfile                 the app image
 docs/                      the library guide (library.md), the AWS guide, decision records (adr/)
-                           and plans
 compose.yaml               the stack: Postgres, the setup service and the app
 src/groundline_core/       a leading underscore marks the library's internals (ADR 0018)
   _core/                   the pipeline framework: steps, registry, specs, runner, cache, costs

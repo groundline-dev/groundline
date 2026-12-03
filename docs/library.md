@@ -150,11 +150,11 @@ from pathlib import Path
 
 from groundline_core import evaluate_sync
 
-my_key = os.environ["MY_APP_ANTHROPIC_API_KEY"]  # or from your own secret store
+anthropic_api_key = os.environ["MY_APP_ANTHROPIC_API_KEY"]  # or from your own secret store
 transcript_text = Path("transcript.txt").read_text()
 note_text = Path("note.txt").read_text()
 
-result = evaluate_sync(transcript_text, note_text, anthropic_api_key=my_key)
+result = evaluate_sync(transcript_text, note_text, anthropic_api_key=anthropic_api_key)
 ```
 
 The library reads a `.env` file only when you name one with `env_file`, so it doesn't matter which folder your app runs from:

@@ -13,9 +13,11 @@ Each way of giving the check an Anthropic API key gets its own made-up
 Anthropic API key, so a block passes only if the one it names is the one sent:
 ANTHROPIC_API_KEY in the environment, the anthropic_api_key argument (read from
 MY_APP_ANTHROPIC_API_KEY, as the guide's example does), or
-config/groundline.env, the env_file the guide names. The environment outranks
-env_file, so the env_file example runs without ANTHROPIC_API_KEY.
-(test_evaluate_anthropic_key.py checks that an unnamed ./.env is never read.)
+config/groundline.env, the env_file the guide names. Which one a block uses is
+read from the keyword arguments of its calls, so comments and spacing don't
+change it. The environment outranks env_file, so an env_file block runs
+without ANTHROPIC_API_KEY. (test_evaluate_anthropic_key.py checks that an
+unnamed ./.env is never read.)
 
 In the guide, a block that isn't Python must have a comment on the line right
 above its opening fence saying why it isn't run, so a new example can't be left
@@ -27,6 +29,7 @@ The comment is invisible when the guide is rendered. The README's other blocks
 (the command line, the API, YAML) aren't checked for one.
 """
 
+import ast
 import json
 import os
 import re
@@ -37,6 +40,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -51,6 +55,7 @@ from tests.markdown_helpers import (
     fences,
     heading_ids,
     link_targets,
+    section,
 )
 from tests.omission_helpers import SOURCE, SUMMARY, Script, not_flagged_script
 
@@ -63,6 +68,27 @@ PYTHON = {"python", "py", "python3"}
 """The languages that make a block a Python block, as the first word of its
 fence's info string, in any case."""
 NOT_RUN = re.compile(r"<!-- not run: \S.* -->")
+CHECK_FUNCTIONS = {"evaluate", "evaluate_sync"}
+"""The functions that run the check, whose keyword arguments say where an
+example takes its Anthropic API key from."""
+AnthropicApiKeyOrigin = Literal["argument", "env_file", "environment"]
+"""Where an example's check takes its Anthropic API key from."""
+
+
+@dataclass(frozen=True)
+class AnthropicApiKeySetup:
+    expected: str
+    """The Anthropic API key the example's requests must carry."""
+    in_environment: bool
+    """Whether ANTHROPIC_API_KEY is set. It isn't for env_file, since the
+    library reads the file only when the environment has no Anthropic API key."""
+
+
+ANTHROPIC_API_KEY_SETUP: dict[AnthropicApiKeyOrigin, AnthropicApiKeySetup] = {
+    "argument": AnthropicApiKeySetup(ARGUMENT_ANTHROPIC_API_KEY, True),
+    "env_file": AnthropicApiKeySetup(ENV_FILE_ANTHROPIC_API_KEY, False),
+    "environment": AnthropicApiKeySetup(ENVIRONMENT_ANTHROPIC_API_KEY, True),
+}
 QUICK_COMMISSIONS_REPLY = issues_reply(
     # The transcript says the finger "bent back", never which one.
     issue("hyperextended her right index finger", "unsupported", 70, "supporting")
@@ -116,17 +142,64 @@ def python_blocks() -> list[Block]:
     return [b for b in blocks if b.language in PYTHON and not b.marked_not_run]
 
 
-def guide_python_code() -> list[str]:
-    return [b.code for b in python_blocks() if b.path == GUIDE]
+def guide_python_blocks() -> list[Block]:
+    return [b for b in python_blocks() if b.path == GUIDE]
 
 
-def section(text: str, heading: str) -> str:
-    """The text under `## heading`, up to the next `## ` heading."""
-    match = re.search(
-        rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL
-    )
-    assert match, f"no '## {heading}' section"
-    return match.group(1)
+def called_name(call: ast.Call) -> str | None:
+    """The name a call uses: `f` for f(...) and for module.f(...)."""
+    if isinstance(call.func, ast.Name):
+        return call.func.id
+    if isinstance(call.func, ast.Attribute):
+        return call.func.attr
+    return None
+
+
+def check_arguments(code: str, filename: str = "<example>") -> set[str]:
+    """The keyword arguments `code` passes to evaluate or evaluate_sync, under
+    their own names or the names they're imported from groundline_core as. An
+    argument given as None is left out, since the library then looks elsewhere.
+    A call that spreads a dict with ** fails, since what it passes can't be read."""
+    tree = ast.parse(code, filename)
+    names = set(CHECK_FUNCTIONS)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "groundline_core":
+            names |= {
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name in CHECK_FUNCTIONS
+            }
+    passed: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = called_name(node)
+        if name not in names:
+            continue
+        for keyword in node.keywords:
+            if keyword.arg is None:
+                raise ValueError(
+                    f"{filename}: {name}(**...) on line {node.lineno} hides which "
+                    "arguments it passes; name them"
+                )
+            if not (
+                isinstance(keyword.value, ast.Constant) and keyword.value.value is None
+            ):
+                passed.add(keyword.arg)
+    return passed
+
+
+def anthropic_api_key_origin(
+    code: str, filename: str = "<example>"
+) -> AnthropicApiKeyOrigin:
+    """Where the check in `code` takes its Anthropic API key from, by the keyword
+    arguments it passes. The argument outranks env_file, as in the library."""
+    passed = check_arguments(code, filename)
+    if "anthropic_api_key" in passed:
+        return "argument"
+    if "env_file" in passed:
+        return "env_file"
+    return "environment"
 
 
 # --- a fake of Anthropic's Messages API -----------------------------------------
@@ -229,14 +302,9 @@ def test_each_python_example_runs_as_written(
         "ANTHROPIC_BASE_URL": fake_anthropic.url,
         "MY_APP_ANTHROPIC_API_KEY": ARGUMENT_ANTHROPIC_API_KEY,
     }
-    if "anthropic_api_key=" in block.code:  # the argument outranks the rest
+    setup = ANTHROPIC_API_KEY_SETUP[anthropic_api_key_origin(block.code, block.label)]
+    if setup.in_environment:
         environment["ANTHROPIC_API_KEY"] = ENVIRONMENT_ANTHROPIC_API_KEY
-        expected_anthropic_api_key = ARGUMENT_ANTHROPIC_API_KEY
-    elif "env_file=" in block.code:  # only without the environment, which wins
-        expected_anthropic_api_key = ENV_FILE_ANTHROPIC_API_KEY
-    else:
-        environment["ANTHROPIC_API_KEY"] = ENVIRONMENT_ANTHROPIC_API_KEY
-        expected_anthropic_api_key = ENVIRONMENT_ANTHROPIC_API_KEY
 
     result = subprocess.run(
         [sys.executable, "-I", "-c", block.code],
@@ -252,7 +320,7 @@ def test_each_python_example_runs_as_written(
     assert result.returncode == 0, f"{block.label} failed:\n{result.stderr}"
     sent = fake_anthropic.anthropic_api_keys
     assert sent, f"{block.label} never called the model"
-    assert set(sent) == {expected_anthropic_api_key}, sent
+    assert set(sent) == {setup.expected}, sent
 
 
 # --- what the guide must cover -------------------------------------------------
@@ -273,20 +341,20 @@ def test_the_guide_names_each_install_extra():
 @pytest.mark.parametrize("call", ["evaluate_sync(", "await evaluate("])
 def test_the_guide_runs_each_check_sync_and_async(check: str, call: str):
     found = [
-        code
-        for code in guide_python_code()
-        if call in code
-        and ("DEFAULT_COMMISSIONS_PRESET" in code) == (check == "commissions")
+        b.code
+        for b in guide_python_blocks()
+        if call in b.code
+        and ("DEFAULT_COMMISSIONS_PRESET" in b.code) == (check == "commissions")
     ]
 
     assert found, f"no example that is run calls {call} for the {check} check"
 
 
-@pytest.mark.parametrize("argument", ["anthropic_api_key=", "env_file=", "client="])
+@pytest.mark.parametrize("argument", ["anthropic_api_key", "env_file", "client"])
 def test_the_guide_shows_each_way_to_give_the_check_its_model_access(argument: str):
-    assert any(argument in code for code in guide_python_code()), (
-        f"no example that is run passes {argument}"
-    )
+    assert any(
+        argument in check_arguments(b.code, b.label) for b in guide_python_blocks()
+    ), f"no example that is run passes {argument}= to the check"
 
 
 def test_the_comparison_says_who_pays_and_where_the_text_goes():
@@ -399,3 +467,70 @@ def test_a_comment_line_in_a_code_block_is_not_a_heading():
     text = "## Setup\n\n```sh\n# install it first\n```\n"
 
     assert heading_ids(text) == {"setup"}
+
+
+@pytest.mark.parametrize(
+    ("code", "origin"),
+    [
+        ('evaluate_sync(t, n, env_file = "config/groundline.env")\n', "env_file"),
+        ("evaluate_sync(t, n, anthropic_api_key=k)\n", "argument"),
+        ("evaluate_sync(t, n, anthropic_api_key=k, env_file='x.env')\n", "argument"),
+        (
+            "result = await groundline_core.evaluate(t, n, env_file='x.env')\n",
+            "env_file",
+        ),
+        ("# pass env_file= to read a file\nevaluate_sync(t, n)\n", "environment"),
+        ("anthropic_api_key = 'k'\nevaluate_sync(t, n)\n", "environment"),
+        (
+            "c = Client(anthropic_api_key=k)\nevaluate_sync(t, n, client=c)\n",
+            "environment",
+        ),
+        (
+            "from groundline_core import evaluate_sync as check\n"
+            "check(t, n, env_file='x.env')\n",
+            "env_file",
+        ),
+        ("evaluate_sync(t, n, anthropic_api_key=None)\n", "environment"),
+    ],
+)
+def test_an_examples_anthropic_api_key_origin_comes_from_its_call_arguments(
+    code: str, origin: AnthropicApiKeyOrigin
+):
+    assert anthropic_api_key_origin(code) == origin
+
+
+def test_a_check_called_with_spread_arguments_is_refused():
+    with pytest.raises(
+        ValueError, match=r"x\.md:3: evaluate_sync\(\*\*\.\.\.\) on line 1"
+    ):
+        anthropic_api_key_origin("evaluate_sync(t, n, **options)\n", "x.md:3")
+
+
+def test_an_example_with_a_syntax_error_names_its_block():
+    with pytest.raises(SyntaxError) as raised:
+        anthropic_api_key_origin("evaluate_sync(t, n\n", "docs/library.md:40")
+
+    assert raised.value.filename == "docs/library.md:40"
+
+
+def test_a_heading_line_in_a_code_block_does_not_end_a_section():
+    text = (
+        "## Setup\n\n```markdown\n## Not a heading\n```\n\nStill setup.\n"
+        "## Next\n\nElsewhere.\n"
+    )
+
+    found = section(text, "Setup")
+
+    assert "Still setup." in found and "Elsewhere." not in found, found
+
+
+def test_a_call_in_a_code_block_is_not_a_link():
+    text = "See [the guide](docs/library.md).\n\n```python\nhandlers[0](event)\n```\n"
+
+    assert link_targets(text) == ["docs/library.md"]
+
+
+def test_triple_backticks_inside_a_line_do_not_open_a_code_block():
+    text = "```js``` is inline code.\nSee [the guide](docs/library.md).\n"
+
+    assert link_targets(text) == ["docs/library.md"]
