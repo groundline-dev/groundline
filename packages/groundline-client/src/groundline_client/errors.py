@@ -106,7 +106,8 @@ class RequestTooLargeError(GroundlineError):
 
 class ServerUnavailableError(GroundlineError):
     """The API couldn't answer (a 500, 502 or 503), or couldn't be reached.
-    Trying again later may work."""
+    Trying again later may work, except after a setup error, which `detail`
+    describes."""
 
 
 class GroundlineTimeoutError(GroundlineError):

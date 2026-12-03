@@ -19,7 +19,7 @@ from groundline_core._settings import ModelSettings
 from groundline_core.api import common, errors
 from groundline_core.api.errors import safe_traceback
 from groundline_core.app import app
-from tests.anthropic_helpers import api_error
+from tests.anthropic_helpers import api_error, fake_anthropic
 from tests.async_helpers import finish_before_watchdog
 from tests.auth_helpers import SECRET as API_KEY
 from tests.auth_helpers import Endpoint, FakeKeys
@@ -157,16 +157,9 @@ def test_every_other_setup_error_says_not_to_retry(
     if cause == "unreadable settings":
         (tmp_path / ".env").write_bytes(b"ANTHROPIC_API_KEY=\xff\xfe")
     if cause == "no model":
-
-        def not_found(request: httpx2.Request) -> httpx2.Response:
-            return httpx2.Response(404, json=api_error("not_found_error", "model"))
-
-        app.dependency_overrides[common.model_client] = lambda: AnthropicClient(
-            "sk-ant-not-a-real-key",
-            http_client=DefaultAsyncHttpxClient(
-                transport=httpx2.MockTransport(not_found)
-            ),
-        )
+        not_found = httpx2.Response(404, json=api_error("not_found_error", "model"))
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-not-a-real-key")
+        fake_anthropic(monkeypatch, lambda prompt: not_found)
     expected = {
         "missing key": "ANTHROPIC_API_KEY is not set",
         "unreadable settings": "can't read the settings",

@@ -283,7 +283,7 @@ handle all of them, or catch a subclass to decide what to do:
 | `RateLimitError` | a 429 | Wait `error.retry_after` seconds (`None` if the answer gave none). |
 | `InvalidRequestError` | a 400 or 422 | Fix the request; `error.detail` says where. |
 | `RequestTooLargeError` | a 413 | Send less text. |
-| `ServerUnavailableError` | a 500, 502 or 503, or the server couldn't be reached | Try again later. |
+| `ServerUnavailableError` | a 500, 502 or 503, or the server couldn't be reached | Try again later. If `detail` describes a setup error, the person who runs the API has to fix it first. |
 | `GroundlineTimeoutError` | a 504 or 408, or the call ran out of its time limits | Try again later, or raise the limits. |
 | `GroundlineError` itself | Anything else: a redirect, a 404, a status the API doesn't document, or an answer the SDK can't read | Check the URL. |
 
