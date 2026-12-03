@@ -44,6 +44,9 @@ from groundline_core.profiles import load_builtin_profile
 
 logger = logging.getLogger("groundline.api")
 
+SHOULD_RETRY_HEADER = "X-Should-Retry"
+"""Sent as `false` with an error that trying again can't fix (ADR 0024)."""
+
 
 class ApiModel(BaseModel):
     model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
@@ -206,9 +209,12 @@ def check_responses(spec: PipelineSpec) -> dict[int | str, dict[str, Any]]:
     )
     unavailable = error_response(
         ErrorBody,
-        "Authentication is unavailable, the Anthropic API key is missing or "
-        "rejected, or the settings can't be read. Authentication timeouts "
-        "return 503, including whole-check expiry during authentication.",
+        "Authentication is unavailable, or a setup error stops the check: the "
+        "Anthropic API key is missing or rejected, it can't use the model, the "
+        "model doesn't exist, or the settings can't be read. A setup error sends "
+        f"`{SHOULD_RETRY_HEADER}: false`, because trying again won't help until "
+        "the server's setup is fixed. Authentication timeouts return 503, "
+        "including whole-check expiry during authentication.",
         authentication_unavailable=(
             "Authentication unavailable",
             {"detail": AUTHENTICATION_UNAVAILABLE},
@@ -228,6 +234,12 @@ def check_responses(spec: PipelineSpec) -> dict[int | str, dict[str, Any]]:
             {"detail": "time limit expired while waiting for the model"},
         ),
     )
+    unavailable["headers"] = {
+        SHOULD_RETRY_HEADER: {
+            "description": "`false` on a setup error; absent otherwise.",
+            "schema": {"type": "string"},
+        }
+    }
     return PROTECTED_RESPONSES | {502: upstream, 503: unavailable, 504: timeout}
 
 
@@ -335,19 +347,22 @@ def alarm_of[A: Alarm](alarm: Alarm, model: type[A]) -> A:
 @contextmanager
 def check_failures() -> Generator[None]:
     """Turn what stops a check into the HTTP error it deserves: 503 for a setup
-    error (the Anthropic API key is missing or rejected, or the settings can't
-    be read), 504 when a time limit runs out, and 502 for any other model
-    failure. Groundline's error messages are safe to send (they never quote the
-    source, the summary, a key or Anthropic's own error text). Anything else is
-    a bug of ours: it passes through, and the app-wide handler answers 500. That
-    includes a spec or profile error, since the API runs only built-in ones."""
+    error (such as a missing or rejected Anthropic API key, or settings that
+    can't be read), which also tells the client not to retry, 504 when a time
+    limit runs out, and 502 for any other model failure. Groundline's error
+    messages are safe to send (they never quote the source, the summary, a key
+    or Anthropic's own error text). Anything else is a bug of ours: it passes
+    through, and the app-wide handler answers 500. That includes a spec or
+    profile error, since the API runs only built-in ones."""
     try:
         yield
     except (SpecError, ProfileError):
         raise
     except SetupError as error:
         logger.warning("can't check: %s%s", error, file_line(error.path))
-        raise HTTPException(503, detail=str(error)) from error
+        raise HTTPException(
+            503, detail=str(error), headers={SHOULD_RETRY_HEADER: "false"}
+        ) from error
     except ModelTimeoutError as error:
         spent = _spent(error)
         logger.warning("%s timed out (reason=%s)%s", _where(error), error.reason, spent)

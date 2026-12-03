@@ -29,6 +29,14 @@ def is_retryable_status(status: int) -> bool:
     return status in RETRYABLE_STATUSES
 
 
+def forbids_retry(headers: Mapping[str, str]) -> bool:
+    """Whether the answer says trying again won't help: `X-Should-Retry: false`.
+
+    The API sends it with a setup error. Any other value changes nothing.
+    """
+    return headers.get("x-should-retry", "").lower() == "false"
+
+
 def is_retryable_error(error: BaseException) -> bool:
     """A timeout or a failure to talk to the server, as opposed to a mistake."""
     return isinstance(

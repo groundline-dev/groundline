@@ -174,7 +174,15 @@
             }
           },
           "503": {
-            "description": "Authentication is unavailable, the Anthropic API key is missing or rejected, or the settings can't be read. Authentication timeouts return 503, including whole-check expiry during authentication.",
+            "description": "Authentication is unavailable, or a setup error stops the check: the Anthropic API key is missing or rejected, it can't use the model, the model doesn't exist, or the settings can't be read. A setup error sends `X-Should-Retry: false`, because trying again won't help until the server's setup is fixed. Authentication timeouts return 503, including whole-check expiry during authentication.",
+            "headers": {
+              "X-Should-Retry": {
+                "description": "`false` on a setup error; absent otherwise.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -391,7 +399,15 @@
             }
           },
           "503": {
-            "description": "Authentication is unavailable, the Anthropic API key is missing or rejected, or the settings can't be read. Authentication timeouts return 503, including whole-check expiry during authentication.",
+            "description": "Authentication is unavailable, or a setup error stops the check: the Anthropic API key is missing or rejected, it can't use the model, the model doesn't exist, or the settings can't be read. A setup error sends `X-Should-Retry: false`, because trying again won't help until the server's setup is fixed. Authentication timeouts return 503, including whole-check expiry during authentication.",
+            "headers": {
+              "X-Should-Retry": {
+                "description": "`false` on a setup error; absent otherwise.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {

@@ -242,14 +242,16 @@ asyncio.run(main())
 
 A check that raises `ServerUnavailableError` means the API couldn't run it. The
 error also covers a 500, a 502 and a server that can't be reached, so look at
-`error.status_code`. A 503 has two usual causes, and `error.detail` says which:
+`error.status_code`. A 503 has two usual causes, and `error.detail` says which.
 "Authentication is unavailable" means the API can't reach its API-key storage (the
-database), and a missing or rejected Anthropic API key comes with its own message.
+database). The SDK retries it, so the error can arrive after up to
+`max_retry_seconds` (180 by default; see
+[Retries and time limits](#retries-and-time-limits)). A setup error, such as a
+missing or rejected Anthropic API key, comes with its own message and is raised
+on the first answer, because trying again won't help.
 If there's no detail, call `ready()`, since it checks the database and `health()`
 doesn't. If `ready()` works, look at the Anthropic API key. Only the person who
-runs the API can fix either. The SDK retries a 503, so the error can arrive after
-up to `max_retry_seconds` (180 by default; see
-[Retries and time limits](#retries-and-time-limits)).
+runs the API can fix either.
 
 A check can take up to two minutes, because it makes several model calls. Read
 `flagged`, `score` and `findings` from the result, and show `metadata.disclaimer`
@@ -349,7 +351,9 @@ no method returns them anymore.
 A call retries when the API has a brief hiccup: a 408, 429, 502, 503 or 504
 answer, a timeout, or a connection error. It never retries a 400, 401, 403, 413
 or 422, because your request or key has to change, and it never retries a
-flagged summary: that is a normal 200 result. After a failed attempt the call
+flagged summary: that is a normal 200 result. Nor does it retry an answer with
+the header `X-Should-Retry: false`, which the API sends when a check hits a setup
+error. After a failed attempt the call
 waits a random time of up to 1 second, then 2, 4 and 8 seconds, and 8 from then
 on. A `Retry-After` header sets the minimum wait. If the wait doesn't fit in the
 time left, the call stops at once and raises the error for the last attempt.
@@ -383,9 +387,8 @@ gave (see [Errors](#errors)).
 Things to know:
 
 - **A retry can repeat paid work.** A 504 can arrive after the server spent up to
-  120 seconds on model calls, and a retry runs the whole check again. A 503 is
-  sometimes permanent, such as a server with no Anthropic API key, and is
-  retried anyway. To turn retries off, use `max_attempts=1`.
+  120 seconds on model calls, and a retry runs the whole check again. To turn
+  retries off, use `max_attempts=1`.
 - **Match the server's limit.** The server allows a check 120 seconds by default.
   If its operator raises `GROUNDLINE_CHECK_TIMEOUT_SECONDS`, raise
   `timeout_seconds` and `max_retry_seconds` too, or the client gives up first.

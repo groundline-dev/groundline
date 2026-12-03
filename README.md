@@ -323,12 +323,12 @@ Both check endpoints use the following statuses. Every error response is JSON wi
 | 422 | The request is invalid. Check the JSON syntax, required fields, text length and any extra fields. The body must be a JSON object, and the source and summary must not be blank. |
 | 500 | An unexpected error occurred in groundline. Details are recorded in the server log. |
 | 502 | The model or Anthropic's API failed, refused the request, or returned a response groundline could not use. Retrying later may help. |
-| 503 | Model configuration or database authentication is unavailable. Expiry during authentication returns 503, whether the authentication limit or whole-check deadline fires first; no model work starts. |
+| 503 | A setup error stops the check, or database authentication is unavailable. A setup error also sends `X-Should-Retry: false`. Expiry during authentication returns 503, whether the authentication limit or whole-check deadline fires first; no model work starts. |
 | 504 | A model attempt or retry allowance expired, or the whole-check deadline expired after successful authentication. |
 
 For **502 Bad Gateway** responses, `detail` identifies the step that failed and any usage recorded before it stopped. Anthropic API errors include the provider's status and error type. If a retry ends in a model error, the response is 502 even if an earlier attempt timed out.
 
-For **503** responses, `detail` provides configuration guidance or reports that authentication is unavailable. The operator should check the [service configuration and database](https://github.com/groundline-dev/groundline/blob/main/DEVELOPMENT.md#getting-started).
+For **503** responses, `detail` provides configuration guidance or reports that authentication is unavailable. `X-Should-Retry: false` means trying again won't help until the setup is fixed: the Anthropic API key is missing or rejected, it can't use the model, the model doesn't exist, or the settings can't be read. A server with no `DATABASE_URL` answers "Authentication is unavailable" without the header. The operator should check the [service configuration and database](https://github.com/groundline-dev/groundline/blob/main/DEVELOPMENT.md#getting-started).
 
 **Failed checks may still incur model charges.** Interrupted model requests can incur charges without returning usage, so costs reported in errors cover only recorded usage. The provider's bill may be higher. A retry near the deadline can also use the remaining time and incur charges without producing a result.
 

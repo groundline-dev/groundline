@@ -186,6 +186,43 @@ def test_any_other_error_is_raised_after_one_attempt(is_async: bool):
     assert len(inner.limits) == 1
 
 
+# A server that says not to retry
+
+
+@SYNC_AND_ASYNC
+@pytest.mark.parametrize("status", [408, 429, 502, 503, 504])
+def test_an_answer_that_says_not_to_retry_is_returned_after_one_attempt(
+    status: int, is_async: bool
+):
+    clock = FakeClock()
+    inner = Scripted(clock, [reply(status, {"X-Should-Retry": "false"})])
+
+    response = send(build(inner, is_async=is_async), is_async)
+
+    assert response.status_code == status
+    assert (len(inner.limits), clock.waits) == (1, [])
+
+
+@SYNC_AND_ASYNC
+def test_the_dont_retry_value_is_read_whatever_its_capitals(is_async: bool):
+    inner = Scripted(FakeClock(), [reply(503, {"x-should-retry": "False"})])
+
+    send(build(inner, is_async=is_async), is_async)
+
+    assert len(inner.limits) == 1
+
+
+@SYNC_AND_ASYNC
+@pytest.mark.parametrize("value", ["true", "no", ""])
+def test_any_other_value_leaves_the_retry_rules_as_they_are(value: str, is_async: bool):
+    inner = Scripted(FakeClock(), [reply(503, {"X-Should-Retry": value}), reply(200)])
+
+    response = send(build(inner, is_async=is_async), is_async)
+
+    assert response.status_code == 200
+    assert len(inner.limits) == 2
+
+
 # Attempts
 
 
