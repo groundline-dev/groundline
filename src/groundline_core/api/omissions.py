@@ -18,14 +18,14 @@ from groundline_core._core import ModelClient
 from groundline_core._evaluate import DEFAULT_PRESET, evaluate
 from groundline_core._evaluators.report import cost_line, result_line
 from groundline_core._findings import EXPLANATIONS
-from groundline_core._result import Alarm, EvaluationResult, Finding
+from groundline_core._result import Alarm, Finding
 from groundline_core._settings import ENV_FILE
 from groundline_core.api.common import (
     CheckRequest,
     CheckResponse,
     Metadata,
-    alarm_of,
     begin_check,
+    build_check_response,
     check_failures,
     check_responses,
     example_disclaimer,
@@ -60,29 +60,46 @@ class OmissionsResponse(CheckResponse[Literal["omissions"], OmissionsMetadata]):
                 {
                     "evaluation_type": "omissions",
                     "flagged": False,
-                    "score": 0.7361,
+                    "score": 0.7444,
                     "findings": [
                         {
                             "type": "omission",
                             "severity": "critical",
                             "verdict": "partial",
-                            "confidence": 0.95,
-                            "statement": "Motrin 600 mg every 6 hours for a week.",
-                            "source_evidence": "take motrin 600 mg every 6 hours",
-                            "summary_evidence": "Motrin 800 mg every 6 hours.",
+                            "confidence": 0.85,
+                            "statement": "Allergy to penicillin, which causes a rash.",
+                            "source_evidence": "Penicillin, it gives me a rash.",
+                            "summary_evidence": "Allergic to penicillin.",
                             "evidence_found": True,
                             "explanation": EXPLANATIONS["omission", "partial"],
-                        }
+                        },
+                        {
+                            "type": "omission",
+                            "severity": "critical",
+                            "verdict": "partial",
+                            "confidence": 0.92,
+                            "statement": (
+                                "Motrin (ibuprofen) 600 mg every 6 hours for one week."
+                            ),
+                            "source_evidence": (
+                                "Take Motrin 600 mg every 6 hours for a week"
+                            ),
+                            "summary_evidence": (
+                                "Motrin 800 mg every 6 hours for a week."
+                            ),
+                            "evidence_found": True,
+                            "explanation": EXPLANATIONS["omission", "partial"],
+                        },
                     ],
-                    "counts": {"total": 4, "present": 3, "partial": 1, "absent": 0},
+                    "counts": {"total": 4, "present": 2, "partial": 2, "absent": 0},
                     "metadata": {
                         "pipeline": "omission_all_opus",
-                        "alarm": {"score": 0.475, "threshold": 0.9, "level": "strict"},
+                        "alarm": {"score": 0.46, "threshold": 0.9, "level": "strict"},
                         "usage": {
                             "calls": 4,
-                            "input_tokens": 31620,
-                            "output_tokens": 8140,
-                            "cost_usd": 0.29,
+                            "input_tokens": 3519,
+                            "output_tokens": 1134,
+                            "cost_usd": 0.036756000000000004,
                         },
                         "disclaimer": example_disclaimer(DEFAULT_PRESET),
                     },
@@ -125,7 +142,12 @@ async def omissions(
         result = await evaluate(
             request.source, request.summary, spec=spec, client=client, env_file=ENV_FILE
         )
-    response = _response(result)
+    response = build_check_response(
+        result,
+        response_model=OmissionsResponse,
+        metadata_model=OmissionsMetadata,
+        alarm_model=OmissionsAlarm,
+    )
     logger.info(
         "checked a summary: %s · %d omissions · %s",
         result_line(result),
@@ -133,19 +155,3 @@ async def omissions(
         cost_line(result, time.perf_counter() - started),
     )
     return response
-
-
-def _response(result: EvaluationResult) -> OmissionsResponse:
-    return OmissionsResponse(
-        evaluation_type="omissions",
-        flagged=result.flagged,
-        score=result.score,
-        findings=result.findings,
-        counts=result.counts,
-        metadata=OmissionsMetadata(
-            pipeline=result.pipeline,
-            alarm=alarm_of(result.alarm, OmissionsAlarm),
-            usage=result.usage,
-            disclaimer=result.disclaimer,
-        ),
-    )

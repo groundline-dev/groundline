@@ -22,14 +22,14 @@ from groundline_core._evaluate import (
 )
 from groundline_core._evaluators.report import cost_line, result_line
 from groundline_core._findings import EXPLANATIONS
-from groundline_core._result import Alarm, EvaluationResult, Finding
+from groundline_core._result import Alarm, Finding
 from groundline_core._settings import ENV_FILE
 from groundline_core.api.common import (
     CheckRequest,
     CheckResponse,
     Metadata,
-    alarm_of,
     begin_check,
+    build_check_response,
     check_failures,
     check_responses,
     example_disclaimer,
@@ -76,15 +76,17 @@ class CommissionsResponse(CheckResponse[Literal["commissions"], CommissionsMetad
                 {
                     "evaluation_type": "commissions",
                     "flagged": True,
-                    "score": 0.1667,
+                    "score": 0.1,
                     "findings": [
                         {
                             "type": "commission",
                             "severity": "critical",
                             "verdict": "contradicted",
-                            "confidence": 0.95,
-                            "statement": "Motrin 800 mg every 6 hours for a week",
-                            "source_evidence": "Take Motrin 600 mg every 6 hours",
+                            "confidence": 0.97,
+                            "statement": "Motrin 800 mg every 6 hours for a week.",
+                            "source_evidence": (
+                                "Take Motrin 600 mg every 6 hours for a week"
+                            ),
                             "summary_evidence": None,
                             "evidence_found": True,
                             "explanation": EXPLANATIONS["commission", "contradicted"],
@@ -93,12 +95,12 @@ class CommissionsResponse(CheckResponse[Literal["commissions"], CommissionsMetad
                     "counts": None,
                     "metadata": {
                         "pipeline": "commission_quick",
-                        "alarm": {"score": 0.95, "threshold": 0.85, "level": "default"},
+                        "alarm": {"score": 0.97, "threshold": 0.85, "level": "default"},
                         "usage": {
                             "calls": 1,
-                            "input_tokens": 9800,
-                            "output_tokens": 420,
-                            "cost_usd": 0.0012,
+                            "input_tokens": 714,
+                            "output_tokens": 174,
+                            "cost_usd": 0.0001584,
                         },
                         "disclaimer": example_disclaimer(DEFAULT_COMMISSIONS_PRESET),
                     },
@@ -146,7 +148,12 @@ async def commissions(
         result = await evaluate(
             request.source, request.summary, spec=spec, client=client, env_file=ENV_FILE
         )
-    response = _response(result)
+    response = build_check_response(
+        result,
+        response_model=CommissionsResponse,
+        metadata_model=CommissionsMetadata,
+        alarm_model=CommissionsAlarm,
+    )
     logger.info(
         "checked a summary: %s · %d commissions · %s",
         result_line(result),
@@ -154,19 +161,3 @@ async def commissions(
         cost_line(result, time.perf_counter() - started),
     )
     return response
-
-
-def _response(result: EvaluationResult) -> CommissionsResponse:
-    return CommissionsResponse(
-        evaluation_type="commissions",
-        flagged=result.flagged,
-        score=result.score,
-        findings=result.findings,
-        counts=result.counts,
-        metadata=CommissionsMetadata(
-            pipeline=result.pipeline,
-            alarm=alarm_of(result.alarm, CommissionsAlarm),
-            usage=result.usage,
-            disclaimer=result.disclaimer,
-        ),
-    )

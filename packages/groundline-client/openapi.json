@@ -700,12 +700,12 @@
             "evaluation_type": "commissions",
             "findings": [
               {
-                "confidence": 0.95,
+                "confidence": 0.97,
                 "evidence_found": true,
                 "explanation": "The source says something different.",
                 "severity": "critical",
-                "source_evidence": "Take Motrin 600 mg every 6 hours",
-                "statement": "Motrin 800 mg every 6 hours for a week",
+                "source_evidence": "Take Motrin 600 mg every 6 hours for a week",
+                "statement": "Motrin 800 mg every 6 hours for a week.",
                 "summary_evidence": null,
                 "type": "commission",
                 "verdict": "contradicted"
@@ -715,19 +715,19 @@
             "metadata": {
               "alarm": {
                 "level": "default",
-                "score": 0.95,
+                "score": 0.97,
                 "threshold": 0.85
               },
               "disclaimer": "groundline's results help a person review a summary. They aren't medical advice or a clinical decision. A summary that isn't flagged can still leave out or misstate important facts, so check it before relying on it. You're responsible for any decision made using groundline's results. groundline is provided \"as is\", and its authors accept no liability for outcomes from its use (see sections 7 and 8 of the Apache License 2.0).",
               "pipeline": "commission_quick",
               "usage": {
                 "calls": 1,
-                "cost_usd": 0.0012,
-                "input_tokens": 9800,
-                "output_tokens": 420
+                "cost_usd": 0.0001584,
+                "input_tokens": 714,
+                "output_tokens": 174
               }
             },
-            "score": 0.1667
+            "score": 0.1
           }
         ]
       },
@@ -1058,20 +1058,31 @@
           {
             "counts": {
               "absent": 0,
-              "partial": 1,
-              "present": 3,
+              "partial": 2,
+              "present": 2,
               "total": 4
             },
             "evaluation_type": "omissions",
             "findings": [
               {
-                "confidence": 0.95,
+                "confidence": 0.85,
                 "evidence_found": true,
                 "explanation": "The summary only partly records this fact.",
                 "severity": "critical",
-                "source_evidence": "take motrin 600 mg every 6 hours",
-                "statement": "Motrin 600 mg every 6 hours for a week.",
-                "summary_evidence": "Motrin 800 mg every 6 hours.",
+                "source_evidence": "Penicillin, it gives me a rash.",
+                "statement": "Allergy to penicillin, which causes a rash.",
+                "summary_evidence": "Allergic to penicillin.",
+                "type": "omission",
+                "verdict": "partial"
+              },
+              {
+                "confidence": 0.92,
+                "evidence_found": true,
+                "explanation": "The summary only partly records this fact.",
+                "severity": "critical",
+                "source_evidence": "Take Motrin 600 mg every 6 hours for a week",
+                "statement": "Motrin (ibuprofen) 600 mg every 6 hours for one week.",
+                "summary_evidence": "Motrin 800 mg every 6 hours for a week.",
                 "type": "omission",
                 "verdict": "partial"
               }
@@ -1080,19 +1091,19 @@
             "metadata": {
               "alarm": {
                 "level": "strict",
-                "score": 0.475,
+                "score": 0.46,
                 "threshold": 0.9
               },
               "disclaimer": "groundline's results help a person review a summary. They aren't medical advice or a clinical decision. A summary that isn't flagged can still leave out or misstate important facts, so check it before relying on it. You're responsible for any decision made using groundline's results. groundline is provided \"as is\", and its authors accept no liability for outcomes from its use (see sections 7 and 8 of the Apache License 2.0).",
               "pipeline": "omission_all_opus",
               "usage": {
                 "calls": 4,
-                "cost_usd": 0.29,
-                "input_tokens": 31620,
-                "output_tokens": 8140
+                "cost_usd": 0.036756000000000004,
+                "input_tokens": 3519,
+                "output_tokens": 1134
               }
             },
-            "score": 0.7361
+            "score": 0.7444
           }
         ]
       },
