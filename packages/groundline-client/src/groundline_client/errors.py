@@ -6,8 +6,8 @@ in the calling code. The subclasses say what the caller can do: fix the key
 (`AuthenticationError`), wait (`RateLimitError`), fix the request
 (`InvalidRequestError`, `RequestTooLargeError`), or try again later
 (`ServerUnavailableError`, `GroundlineTimeoutError`). A plain `GroundlineError`
-means an answer the SDK doesn't recognize. `GroundlineSetupError` is raised
-when a client is created with a missing or unusable setting.
+means a redirect, or an answer the SDK doesn't recognize. `GroundlineSetupError`
+is raised when a client is created with a missing or unusable setting.
 
 Every message is fixed wording plus a status code, so it is safe to log or show
 to anyone: it never holds the source, the summary, the API key or the server's
@@ -51,8 +51,9 @@ class GroundlineError(Exception):
     """The base of every error the SDK raises on purpose, except the
     `RuntimeError` for using a closed client.
 
-    Raised by itself for an answer the SDK doesn't recognize: a redirect, a
-    status the API doesn't document, or a reply it can't read.
+    Raised by itself for a redirect, which the SDK doesn't follow, and for an
+    answer it doesn't recognize: a status the API doesn't document, or a reply
+    it can't read.
     """
 
     def __init__(

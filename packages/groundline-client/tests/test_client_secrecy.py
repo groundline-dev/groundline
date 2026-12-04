@@ -22,7 +22,9 @@ def with_locals(error: BaseException) -> str:
 
 
 def make_client(api_url: str, api_key: str) -> Any:
-    return sdk.GroundlineClient(api_url=api_url, api_key=api_key)
+    return sdk.GroundlineClient(
+        api_url=api_url, api_key=api_key, allow_insecure_http=True
+    )
 
 
 def test_the_client_shows_its_url_but_not_the_api_key(
@@ -102,7 +104,7 @@ def test_logs_at_debug_level_never_contain_the_key(
 
 def test_the_message_for_a_missing_key_names_the_variable_not_a_value():
     with pytest.raises(sdk.GroundlineSetupError) as raised:
-        sdk.GroundlineClient(api_url="http://example.test")
+        sdk.GroundlineClient(api_url="https://example.test")
     assert API_KEY_VARIABLE in str(raised.value)
 
 
@@ -142,14 +144,14 @@ NON_STRING_KEYS: dict[str, Any] = {
 @pytest.mark.parametrize("kind", list(NON_STRING_KEYS))
 def test_a_non_string_api_key_is_not_in_the_traceback_local_variables(kind: str):
     with pytest.raises(sdk.GroundlineSetupError) as raised:
-        sdk.GroundlineClient("http://example.test", NON_STRING_KEYS[kind])
+        sdk.GroundlineClient("https://example.test", NON_STRING_KEYS[kind])
     text = with_locals(raised.value)
     assert SECRET_KEY not in text
     assert "8675309867530" not in text
 
 
 def test_a_non_string_url_keeps_the_api_key_out_of_the_traceback_local_variables():
-    bad_url: Any = b"http://example.test"
+    bad_url: Any = b"https://example.test"
     with pytest.raises(sdk.GroundlineSetupError) as raised:
         sdk.GroundlineClient(bad_url, SECRET_KEY)
     assert SECRET_KEY not in with_locals(raised.value)
@@ -162,6 +164,6 @@ def test_an_api_key_passed_as_the_url_is_not_in_the_traceback_local_variables(
     # Swapped arguments, `GroundlineClient(api_key, api_url)`.
     keys: dict[str, Any] = {"str": SECRET_KEY, "bytes": SECRET_KEY.encode()}
     with pytest.raises(sdk.GroundlineSetupError) as raised:
-        sdk.GroundlineClient(keys.pop(kind), "http://example.test")
+        sdk.GroundlineClient(keys.pop(kind), "https://example.test")
     keys.clear()  # the test's own frame must not hold the value
     assert SECRET_KEY not in with_locals(raised.value)

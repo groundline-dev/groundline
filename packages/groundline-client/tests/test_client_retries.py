@@ -692,7 +692,10 @@ def test_a_refused_connection_is_retried_then_raised(
 ):
     caplog.set_level(logging.INFO, logger=RETRY_LOGGER)
     client: Any = sdk.GroundlineClient(
-        api_url=f"http://127.0.0.1:{closed_port}", api_key=api_key, max_attempts=3
+        api_url=f"http://127.0.0.1:{closed_port}",
+        api_key=api_key,
+        max_attempts=3,
+        allow_insecure_http=True,
     )
 
     with pytest.raises(sdk.ServerUnavailableError):
@@ -705,24 +708,55 @@ def test_a_refused_connection_is_retried_then_raised(
 
 
 @SYNC_AND_ASYNC
-def test_a_proxy_set_in_the_environment_is_still_used(
+def test_a_proxy_set_in_the_environment_is_still_used_for_https(
     is_async: bool,
     fake_server: FakeServer,
     api_key: str,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    # The fake server stands in for the proxy: a proxied plain-HTTP request
-    # names the target's full URL as its path.
-    monkeypatch.setenv("HTTP_PROXY", fake_server.url)
+    # The fake server stands in for the proxy: for an https URL the client first
+    # asks it to CONNECT to the target.
+    monkeypatch.setenv("HTTPS_PROXY", fake_server.url)
     monkeypatch.delenv("NO_PROXY", raising=False)
     monkeypatch.delenv("no_proxy", raising=False)
     client: Any = sdk.GroundlineClient(
-        api_url="http://api.test.invalid", api_key=api_key
+        api_url="https://api.test.invalid", api_key=api_key, max_attempts=1
     )
 
-    # The fake server has no route for that path, so the call raises; only the
+    # The fake server refuses to open the tunnel, so the call raises; only the
     # request it received matters here.
     with pytest.raises(sdk.GroundlineError):
         call(client, "health", request_for(fake_server, None), is_async=is_async)
 
-    assert fake_server.requests[0].path == "http://api.test.invalid/health"
+    assert [(sent.method, sent.path) for sent in fake_server.requests] == [
+        ("CONNECT", "api.test.invalid:443")
+    ]
+
+
+@SYNC_AND_ASYNC
+@pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "[::1]"])
+def test_local_http_never_goes_through_a_proxy_from_the_environment(
+    host: str,
+    is_async: bool,
+    fake_server: FakeServer,
+    api_key: str,
+    closed_port: int,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # The fake server stands in for the proxy, and must receive nothing. Nothing
+    # listens on the target port, so the direct call can't be answered.
+    for variable in ("HTTP_PROXY", "ALL_PROXY"):
+        monkeypatch.setenv(variable, fake_server.url)
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    client: Any = sdk.GroundlineClient(
+        api_url=f"http://{host}:{closed_port}",
+        api_key=api_key,
+        max_attempts=1,
+        allow_insecure_http=True,
+    )
+
+    with pytest.raises(sdk.ServerUnavailableError):
+        call(client, "health", request_for(fake_server, None), is_async=is_async)
+
+    assert fake_server.requests == []
