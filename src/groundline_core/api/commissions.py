@@ -76,15 +76,17 @@ class CommissionsResponse(CheckResponse[Literal["commissions"], CommissionsMetad
                 {
                     "evaluation_type": "commissions",
                     "flagged": True,
-                    "score": 0.1667,
+                    "score": 0.1,
                     "findings": [
                         {
                             "type": "commission",
                             "severity": "critical",
                             "verdict": "contradicted",
-                            "confidence": 0.95,
-                            "statement": "Motrin 800 mg every 6 hours for a week",
-                            "source_evidence": "Take Motrin 600 mg every 6 hours",
+                            "confidence": 0.97,
+                            "statement": "Motrin 800 mg every 6 hours for a week.",
+                            "source_evidence": (
+                                "Take Motrin 600 mg every 6 hours for a week"
+                            ),
                             "summary_evidence": None,
                             "evidence_found": True,
                             "explanation": EXPLANATIONS["commission", "contradicted"],
@@ -93,12 +95,12 @@ class CommissionsResponse(CheckResponse[Literal["commissions"], CommissionsMetad
                     "counts": None,
                     "metadata": {
                         "pipeline": "commission_quick",
-                        "alarm": {"score": 0.95, "threshold": 0.85, "level": "default"},
+                        "alarm": {"score": 0.97, "threshold": 0.85, "level": "default"},
                         "usage": {
                             "calls": 1,
-                            "input_tokens": 9800,
-                            "output_tokens": 420,
-                            "cost_usd": 0.0012,
+                            "input_tokens": 714,
+                            "output_tokens": 174,
+                            "cost_usd": 0.0001584,
                         },
                         "disclaimer": example_disclaimer(DEFAULT_COMMISSIONS_PRESET),
                     },
