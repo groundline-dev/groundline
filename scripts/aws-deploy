@@ -110,6 +110,10 @@ fi
 # wait for.
 deploy_lock="$(cat infra/server/deploy-lock.sh)" \
   || fail "couldn't read infra/server/deploy-lock.sh, so nothing was changed"
+# The end of the upgrade's command, sent like deploy-lock.sh: the commit it
+# checks out may be older than infra/https/reload-caddy.sh.
+reload_caddy="$(cat infra/https/reload-caddy.sh)" \
+  || fail "couldn't read infra/https/reload-caddy.sh, so nothing was changed"
 if [ -n "$previous_instance" ]; then
   instance="$previous_instance"
   if ! state="$(aws ec2 describe-instances --region "$region" --instance-ids "$instance" \
@@ -256,8 +260,8 @@ aws ec2 modify-instance-attribute --region "$region" --instance-id "$instance" \
 # tags to show this run's access settings, checks out the commit, and runs the
 # new commit's infra/server/apply, which rewrites .env (reading the Anthropic
 # API key again), rebuilds the image and restarts what changed. Then
-# infra/https/reload-caddy makes Caddy load its address and access settings,
-# waiting for a Caddy that just started. A disposable server's time limit starts
+# infra/https/reload-caddy.sh, read above, makes Caddy load its address and
+# access settings, waiting for a Caddy that just started. A disposable server's time limit starts
 # again, as a new server's would. Run every time, so a run that was
 # interrupted, or one that changes nothing in Terraform, still leaves the server
 # on this commit.
@@ -286,7 +290,7 @@ git fetch --quiet '$repository_url' '$commit'
 git checkout --quiet --detach '$commit'
 ${reset_deadline}
 GROUNDLINE_EXPECTED_SETTINGS='$expected_settings' infra/server/apply
-infra/https/reload-caddy" 5400)" \
+$reload_caddy" 5400)" \
     || fail "couldn't upgrade the server; do not report deployment success. If this stopped watching an upgrade that is still running, the server finishes it, and a retry waits for it. Retry make aws-deploy, or run REF=<the previous commit> make aws-deploy to go back."
   grep --quiet "groundline: running $commit" <<<"$upgraded" \
     || fail "the server didn't report running ${commit:0:7} after the upgrade; retry make aws-deploy"

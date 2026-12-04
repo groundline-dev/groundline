@@ -1,5 +1,6 @@
-"""infra/https/reload-caddy, run in a spare checkout with a stand-in docker, so
-nothing leaves this computer.
+"""infra/https/reload-caddy.sh, the end of every in-place upgrade's command,
+run here with sh in a spare checkout with a stand-in docker, so nothing leaves
+this computer.
 
 An in-place upgrade runs it after `docker compose up`, which may have just
 started Caddy: its admin endpoint refuses connections for a moment. These
@@ -8,14 +9,13 @@ that a configuration Caddy rejects still fails the upgrade.
 """
 
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-RELOAD = ROOT / "infra" / "https" / "reload-caddy"
+RELOAD_CADDY = (ROOT / "infra" / "https" / "reload-caddy.sh").read_text()
 REFUSED = (
     'Error: sending configuration to instance: performing request: Post "http://'
     'localhost:2019/load": dial tcp 127.0.0.1:2019: connect: connection refused'
@@ -46,8 +46,7 @@ esac
 @pytest.fixture
 def server(tmp_path: Path) -> Path:
     checkout = tmp_path / "groundline"
-    (checkout / "infra" / "https").mkdir(parents=True)
-    shutil.copy2(RELOAD, checkout / "infra" / "https" / "reload-caddy")
+    checkout.mkdir()
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "docker").write_text(FAKE_DOCKER)
@@ -58,6 +57,8 @@ def server(tmp_path: Path) -> Path:
 def reload(
     server: Path, **extra: str
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    """Run the reload as the upgrade's command does, in the server's checkout,
+    followed by a line saying the command went on."""
     calls = server.parent / "calls"
     calls.write_text("")
     env = {
@@ -70,7 +71,8 @@ def reload(
         **extra,
     }
     result = subprocess.run(
-        [str(server / "infra" / "https" / "reload-caddy")],
+        ["sh", "-c", f"set -eu\n{RELOAD_CADDY}\necho carried on\n"],
+        cwd=server,
         env=env,
         capture_output=True,
         text=True,
@@ -90,6 +92,7 @@ def test_a_running_caddy_reloads_at_once(server: Path):
     assert reloads(calls) == 1
     assert "docker compose exec -T caddy caddy reload" in calls[0]
     assert "Caddy loaded the current configuration" in result.stdout
+    assert result.stdout.splitlines()[-1] == "carried on"
 
 
 @pytest.mark.parametrize("error", [REFUSED, RESTARTING])
@@ -110,6 +113,7 @@ def test_a_caddy_that_never_gets_ready_fails_with_its_logs(server: Path):
     assert "docker compose ps caddy" in calls
     assert any("compose logs" in call for call in calls)
     assert "caddy log line" in result.stderr
+    assert "carried on" not in result.stdout
 
 
 def test_a_configuration_caddy_rejects_fails_without_retrying(server: Path):
