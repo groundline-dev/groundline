@@ -196,10 +196,14 @@ def test_an_error_body_of_the_wrong_shape_still_gives_the_class_for_its_status(
 
 @SYNC_AND_ASYNC
 @pytest.mark.parametrize("status", [300, 301, 302, 303, 304, 307, 308])
+@pytest.mark.parametrize(
+    "target",
+    ["https://elsewhere.invalid/SENTINEL", "https://SENTINEL:notaport/"],
+    ids=["usable-target", "unparseable-target"],
+)
 def test_a_redirect_is_named_and_not_followed_and_its_target_is_not_repeated(
-    status: int, is_async: bool, fake_server: FakeServer, api_key: str
+    target: str, status: int, is_async: bool, fake_server: FakeServer, api_key: str
 ):
-    target = f"{fake_server.url}/SENTINEL"
 
     error = raised_by(
         fake_server,

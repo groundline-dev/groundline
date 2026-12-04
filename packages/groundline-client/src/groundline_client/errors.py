@@ -6,8 +6,8 @@ in the calling code. The subclasses say what the caller can do: fix the key
 (`AuthenticationError`), wait (`RateLimitError`), fix the request
 (`InvalidRequestError`, `RequestTooLargeError`), or try again later
 (`ServerUnavailableError`, `GroundlineTimeoutError`). A plain `GroundlineError`
-means an answer the SDK doesn't recognize. `GroundlineSetupError` is raised
-when a client is created with a missing or unusable setting.
+means a redirect, or an answer the SDK doesn't recognize. `GroundlineSetupError`
+is raised when a client is created with a missing or unusable setting.
 
 Every message is fixed wording plus a status code, so it is safe to log or show
 to anyone: it never holds the source, the summary, the API key or the server's

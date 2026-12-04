@@ -1,17 +1,18 @@
 """The `httpx2` clients that retry a request and limit how long it may take.
 
 They override `send`, the one step every request goes through, so proxies from
-the environment, redirects and connection reuse work as they do in a plain
-`httpx2` client. The rules are in `_retry.py`; the options are the ones
-`GroundlineClient` takes. `clock`, `sleep` and `random` can be replaced so the
-tests don't wait for real.
+the environment and connection reuse work as they do in a plain `httpx2` client.
+The rules are in `_retry.py`; the options are the ones `GroundlineClient` takes.
+`clock`, `sleep` and `random` can be replaced so the tests don't wait for real.
 
 `ErrorRaisingClient` and its async twin wrap those two and turn every answer
 that isn't a success, and every failure to get an answer, into the SDK's error
 (`_error_mapping.py`), after the retries have run out. The generated code then
 only ever sees a 2xx. The error is raised outside any `except` block, so it
 has no `__context__`: the `httpx2` error it replaces carries the request, and
-the request's headers hold the API key.
+the request's headers hold the API key. They also drop a redirect's `Location`:
+`httpx2` reads it even when it won't follow it, and fails on one it can't parse
+as if the server couldn't be reached, which would be retried.
 """
 
 import asyncio
@@ -262,8 +263,21 @@ def _error_for_answer(
     )
 
 
+def _drop_redirect_target(response: httpx2.Response) -> None:
+    if 300 <= response.status_code < 400:
+        response.headers.pop("location", None)
+
+
+async def _drop_redirect_target_async(response: httpx2.Response) -> None:
+    _drop_redirect_target(response)
+
+
 class ErrorRaisingClient(RetryingClient):
     """A `RetryingClient` that raises the SDK's error for a final failure."""
+
+    def __init__(self, **arguments: Any) -> None:
+        super().__init__(**arguments)
+        self.event_hooks = {"response": [_drop_redirect_target]}
 
     def send(
         self,
@@ -293,6 +307,10 @@ class ErrorRaisingClient(RetryingClient):
 
 class AsyncErrorRaisingClient(AsyncRetryingClient):
     """An `AsyncRetryingClient` that raises the SDK's error for a final failure."""
+
+    def __init__(self, **arguments: Any) -> None:
+        super().__init__(**arguments)
+        self.event_hooks = {"response": [_drop_redirect_target_async]}
 
     async def send(
         self,

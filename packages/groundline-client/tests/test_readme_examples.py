@@ -4,7 +4,8 @@ A reader copies these examples, so a change that breaks one has to fail a test.
 Each Python block is run as written in its own `python -I` process, with the URL
 and the API key in the process's environment, the way the guide tells a reader
 to set them. The fake server speaks plain HTTP, where a reader has an `https://`
-URL, so the process switches `allow_insecure_http` on before running the block.
+URL, so the process switches `allow_insecure_http` on first, except for a block
+that makes no call, which runs exactly as written.
 A block runs unless the line right above its opening fence is a
 comment saying otherwise:
 
@@ -218,9 +219,11 @@ def test_each_python_example_runs_as_written(
     script = tmp_path / "example.py"
     script.write_text(block.code)
 
+    runner = [] if block.note == NO_CALL else ["-c", RUN_AGAINST_HTTP]
+
     try:
         finished = subprocess.run(
-            [sys.executable, "-I", "-c", RUN_AGAINST_HTTP, str(script)],
+            [sys.executable, "-I", *runner, str(script)],
             cwd=tmp_path,
             env={
                 "PATH": os.environ.get("PATH", ""),

@@ -1,6 +1,6 @@
 # The SDK uses HTTP only for this machine, on request, and follows no redirects
 
-Every call sends the API key, and we want trying the app locally to stay easy while sending a key unencrypted stays a deliberate choice. The SDK accepts `https://` for any host, and `http://` only for `localhost`, `127.0.0.1` or `[::1]` with `allow_insecure_http=True`, and those local HTTP requests skip proxies set in the environment. It follows no redirect and raises an error that says the answer was one, so the key only goes to the address the developer wrote.
+Every call sends the API key, and we want trying the app locally to stay easy while sending a key unencrypted stays a deliberate choice. The SDK accepts `https://` for any host, and `http://` only for `localhost`, `127.0.0.1` or `[::1]` with `allow_insecure_http=True`, and those local HTTP requests skip proxies set in the environment or system settings. It follows no redirect and raises an error that says the answer was one, so the key only goes to the address the developer wrote.
 
 ## Considered Options
 

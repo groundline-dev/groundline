@@ -218,8 +218,9 @@ def _resolve_url_and_api_key(
             problems.append(f"No API URL: pass api_url= or set {URL_VARIABLE}.")
     elif not _is_usable_url(chosen_url):
         problems.append(
-            "The API URL must be an http:// or https:// address with a valid host "
-            "and no user name, password, query or fragment "
+            "The API URL must be an https:// address (or http:// for a server on "
+            "this machine) with a valid host and no user name, password, query "
+            "or fragment "
             f"(from api_url= or {URL_VARIABLE})."
         )
     elif http_problem := _http_problem(chosen_url, allow_insecure_http):

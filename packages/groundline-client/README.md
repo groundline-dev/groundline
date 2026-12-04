@@ -144,7 +144,9 @@ on that port would receive the key.
 ## Run a check
 
 Every example below reads the URL and API key from the environment variables
-above and runs as written. Start with `health()`: it fails fast when the URL is
+above and runs as written against an `https://` URL; for
+[a local `http://` server](#http-for-a-server-on-your-machine), also pass
+`allow_insecure_http=True`. Start with `health()`: it fails fast when the URL is
 wrong, and prints `ok` when the deployment is up.
 
 ```python
