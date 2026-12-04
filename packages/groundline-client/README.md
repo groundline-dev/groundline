@@ -242,16 +242,15 @@ asyncio.run(main())
 
 A check that raises `ServerUnavailableError` means the API couldn't run it. The
 error also covers a 500, a 502 and a server that can't be reached, so look at
-`error.status_code`. A 503 has two usual causes, and
-`error.should_retry_forbidden` tells them apart. "Authentication is unavailable"
+`error.status_code`. A 503 with `error.should_retry_forbidden` set to `True` is
+a setup error, such as a missing or rejected Anthropic API key. It is raised on
+the first answer, because trying again won't help, and `error.detail` says what
+to fix. When it is `False`, read `error.detail`. "Authentication is unavailable"
 means the API can't reach its API-key storage (the database). The SDK retries
 it, so the error can arrive after up to `max_retry_seconds` (180 by default; see
-[Retries and time limits](#retries-and-time-limits)). A setup error, such as a
-missing or rejected Anthropic API key, sets `should_retry_forbidden` to `True`.
-It is raised on the first answer, because trying again won't help, and
-`error.detail` says what to fix. If there's no detail, call `ready()`, since it
-checks the database and `health()` doesn't. If `ready()` works, look at the
-Anthropic API key. Only the person who runs the API can fix either.
+[Retries and time limits](#retries-and-time-limits)). If there's no detail, call
+`ready()`, since it checks the database and `health()` doesn't. Only the person
+who runs the API can fix a setup error or the database.
 
 A check can take up to two minutes, because it makes several model calls. Read
 `flagged`, `score` and `findings` from the result, and show `metadata.disclaimer`
