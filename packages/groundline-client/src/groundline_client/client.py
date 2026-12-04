@@ -261,13 +261,15 @@ class GroundlineClient:
 
     A temporary failure (a 408, 429, 502, 503 or 504 answer, a timeout or a
     connection error) is retried with a growing, randomized wait, honoring a
-    `Retry-After` header. `max_attempts` counts the first request, so 1 turns
-    retries off. `max_retry_seconds` limits the whole call, retries included, and
-    `timeout_seconds` one attempt; `connect_timeout_seconds` limits setting up the
-    connection. Async calls are cut off at those limits. In a sync call each step
-    (waiting for a connection, connecting, sending, and each wait for reply data)
-    is limited separately, so an attempt can take longer than `timeout_seconds`.
-    Retrying a check can repeat paid model work.
+    `Retry-After` header. An answer with `X-Should-Retry: false`, which the API
+    sends with a setup error, is not retried. `max_attempts` counts the first
+    request, so 1 turns retries off. `max_retry_seconds` limits the whole call,
+    retries included, and `timeout_seconds` one attempt;
+    `connect_timeout_seconds` limits setting up the connection. Async calls are
+    cut off at those limits. In a sync call each step (waiting for a connection,
+    connecting, sending, and each wait for reply data) is limited separately, so
+    an attempt can take longer than `timeout_seconds`. Retrying a check can
+    repeat paid model work.
 
     Each operation has a sync method and an `_async` one. Use the client in a
     `with` block (or `async with`) to close its connections when you are done.

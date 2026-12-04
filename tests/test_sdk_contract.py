@@ -8,6 +8,7 @@ file didn't.
 """
 
 import asyncio
+import random
 import socket
 import threading
 import time
@@ -269,3 +270,42 @@ def test_a_blank_source_raises_an_invalid_request_error_that_says_where(
     assert raised.value.detail is not None
     assert "source" in raised.value.detail
     assert sent == []
+
+
+@BOTH_WAYS
+def test_a_setup_error_is_raised_on_the_first_answer(
+    is_async: bool,
+    api_url: str,
+    keys: FakeKeys,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(random, "random", lambda: 0.0)  # no waits between retries
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    request = OmissionsRequest(source=SOURCE, summary=SUMMARY)
+
+    with pytest.raises(ServerUnavailableError) as raised:
+        call_through_client(api_url, "evaluate_omissions", request, is_async=is_async)
+
+    assert raised.value.status_code == 503
+    assert raised.value.should_retry_forbidden is True
+    # The app authenticates each request it receives, so this counts attempts.
+    assert len(keys.calls) == 1
+
+
+@BOTH_WAYS
+def test_unreachable_api_key_storage_is_still_retried(
+    is_async: bool,
+    api_url: str,
+    keys: FakeKeys,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(random, "random", lambda: 0.0)  # no waits between retries
+    keys.failure = ConnectionError("storage is down")
+    request = OmissionsRequest(source=SOURCE, summary=SUMMARY)
+
+    with pytest.raises(ServerUnavailableError) as raised:
+        call_through_client(api_url, "evaluate_omissions", request, is_async=is_async)
+
+    assert raised.value.status_code == 503
+    assert raised.value.should_retry_forbidden is False
+    assert len(keys.calls) == 3

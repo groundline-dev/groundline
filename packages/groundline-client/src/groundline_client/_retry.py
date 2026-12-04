@@ -14,7 +14,8 @@ import httpx2
 
 # The answers that mean "try again": the server or a proxy in front of it was
 # briefly unable to answer. Anything else, a 4xx the caller must fix or a 500,
-# is not retried: it raises the SDK's error at once.
+# is not retried: it raises the SDK's error at once. Nor is one of these retried
+# when the answer carries `X-Should-Retry: false` (`forbids_retry`).
 RETRYABLE_STATUSES = frozenset({408, 429, 502, 503, 504})
 
 # Full jitter: before the nth retry the wait is a random share of a cap that
@@ -27,6 +28,14 @@ _SECONDS = re.compile(r"\d+(?:\.\d+)?")
 
 def is_retryable_status(status: int) -> bool:
     return status in RETRYABLE_STATUSES
+
+
+def forbids_retry(headers: Mapping[str, str]) -> bool:
+    """Whether the answer says trying again won't help: `X-Should-Retry: false`.
+
+    The API sends it with a setup error. Any other value changes nothing.
+    """
+    return headers.get("x-should-retry", "").lower() == "false"
 
 
 def is_retryable_error(error: BaseException) -> bool:
