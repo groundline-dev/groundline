@@ -59,6 +59,7 @@ class GroundlineError(Exception):
         *,
         status_code: int | None = None,
         detail: str | None = None,
+        should_retry_forbidden: bool = False,
     ) -> None:
         # Redacted here, so `str`, `repr` and `args` are all clean.
         super().__init__(redact_keys(message))
@@ -67,6 +68,10 @@ class GroundlineError(Exception):
         self.detail = None if detail is None else _safe_detail(detail)
         """The server's own explanation, when it sent one in the documented
         shape, redacted and cut to 250 characters; otherwise None."""
+        self.should_retry_forbidden = should_retry_forbidden
+        """Whether the answer said `X-Should-Retry: false`, which the API sends
+        with a setup error: trying again won't help until the server's setup is
+        fixed."""
 
 
 class AuthenticationError(GroundlineError):
@@ -87,9 +92,15 @@ class RateLimitError(GroundlineError):
         *,
         status_code: int | None = None,
         detail: str | None = None,
+        should_retry_forbidden: bool = False,
         retry_after: float | None = None,
     ) -> None:
-        super().__init__(message, status_code=status_code, detail=detail)
+        super().__init__(
+            message,
+            status_code=status_code,
+            detail=detail,
+            should_retry_forbidden=should_retry_forbidden,
+        )
         self.retry_after = retry_after
         """The seconds the last answer's `Retry-After` header asked you to wait,
         or None when it was missing or unreadable."""
@@ -106,8 +117,8 @@ class RequestTooLargeError(GroundlineError):
 
 class ServerUnavailableError(GroundlineError):
     """The API couldn't answer (a 500, 502 or 503), or couldn't be reached.
-    Trying again later may work, except after a setup error, which `detail`
-    describes."""
+    Trying again later may work, unless `should_retry_forbidden` is True: then
+    it was a setup error, which `detail` describes."""
 
 
 class GroundlineTimeoutError(GroundlineError):
