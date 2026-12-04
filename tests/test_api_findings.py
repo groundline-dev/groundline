@@ -2,22 +2,22 @@
 mean the same thing whichever check made them."""
 
 import json
-from collections.abc import Callable, Iterator
-from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from groundline_core._findings import EXPLANATIONS
-from groundline_core.api import common
 from groundline_core.app import app
-from tests.auth_helpers import HEADERS, FakeKeys
+from tests.api_helpers import isolated as isolated
+from tests.api_helpers import use_client
+from tests.auth_helpers import HEADERS
 from tests.commissions_helpers import (
-    DOSE,
+    DOSE_COMMISSION,
     DOSE_ISSUE,
     DOSE_SOURCE,
     EXAM,
+    EXAM_COMMISSION,
     EXAM_ISSUE,
     issue,
     issues_reply,
@@ -25,8 +25,8 @@ from tests.commissions_helpers import (
 from tests.commissions_helpers import SUMMARY as COMMISSION_SUMMARY
 from tests.commissions_helpers import Script as CommissionScript
 from tests.disclaimer_helpers import clinical_disclaimer
-from tests.fakes import FakeClient
 from tests.omission_helpers import (
+    MISSING_DOSE,
     SOURCE,
     SUMMARY,
     Script,
@@ -49,20 +49,6 @@ FINDING = {
     "explanation",
 }
 SECRET = "patient is HIV positive and takes tenofovir"
-
-
-@pytest.fixture(autouse=True)
-def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """No real .env, and no client override left behind."""
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(app.state, "api_keys", FakeKeys(), raising=False)
-    yield
-    app.dependency_overrides.clear()
-
-
-def use_client(replies: Callable[[str], str]) -> None:
-    client = FakeClient(replies)
-    app.dependency_overrides[common.model_client] = lambda: client
 
 
 def omissions(script: Script | None = None, **body: str) -> dict[str, Any]:
@@ -126,17 +112,7 @@ def test_a_flagged_omission_check_reports_its_score_findings_and_metadata():
         "disclaimer": clinical_disclaimer(),
     }
     first, second, third = body["findings"]
-    assert first == {
-        "type": "omission",
-        "severity": "critical",
-        "verdict": "absent",
-        "confidence": 0.95,
-        "statement": "Motrin 600 mg every 6 hours for a week.",
-        "source_evidence": "motrin 600 mg every 6 hours",
-        "summary_evidence": None,
-        "evidence_found": True,
-        "explanation": EXPLANATIONS["omission", "absent"],
-    }
+    assert first == MISSING_DOSE
     assert second["verdict"] == "partial"
     assert second["statement"] == "Injured the finger skiing."
     assert second["summary_evidence"] == (
@@ -158,28 +134,8 @@ def test_a_flagged_commission_check_reports_its_score_findings_and_metadata():
         "disclaimer": clinical_disclaimer(),
     }
     contradicted, unsupported = body["findings"]
-    assert contradicted == {
-        "type": "commission",
-        "severity": "critical",
-        "verdict": "contradicted",
-        "confidence": 0.95,
-        "statement": DOSE,
-        "source_evidence": DOSE_SOURCE,
-        "summary_evidence": None,
-        "evidence_found": True,
-        "explanation": EXPLANATIONS["commission", "contradicted"],
-    }
-    assert unsupported == {
-        "type": "commission",
-        "severity": "supporting",
-        "verdict": "unsupported",
-        "confidence": 0.7,
-        "statement": EXAM,
-        "source_evidence": None,
-        "summary_evidence": None,
-        "evidence_found": None,
-        "explanation": EXPLANATIONS["commission", "unsupported"],
-    }
+    assert contradicted == DOSE_COMMISSION
+    assert unsupported == EXAM_COMMISSION
 
 
 def test_every_finding_has_the_same_fields_whichever_check_made_it():

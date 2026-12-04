@@ -22,15 +22,15 @@ from groundline_core._evaluate import (
 )
 from groundline_core._evaluators.report import cost_line, result_line
 from groundline_core._findings import EXPLANATIONS
-from groundline_core._result import Alarm, EvaluationResult, Finding
+from groundline_core._result import Alarm, Finding
 from groundline_core._settings import ENV_FILE
 from groundline_core.api.common import (
     CheckRequest,
     CheckResponse,
     Metadata,
-    alarm_of,
     begin_check,
     check_failures,
+    check_response,
     check_responses,
     example_disclaimer,
     model_client,
@@ -146,7 +146,13 @@ async def commissions(
         result = await evaluate(
             request.source, request.summary, spec=spec, client=client, env_file=ENV_FILE
         )
-    response = _response(result)
+    response = check_response(
+        result,
+        "commissions",
+        response_model=CommissionsResponse,
+        metadata_model=CommissionsMetadata,
+        alarm_model=CommissionsAlarm,
+    )
     logger.info(
         "checked a summary: %s · %d commissions · %s",
         result_line(result),
@@ -154,19 +160,3 @@ async def commissions(
         cost_line(result, time.perf_counter() - started),
     )
     return response
-
-
-def _response(result: EvaluationResult) -> CommissionsResponse:
-    return CommissionsResponse(
-        evaluation_type="commissions",
-        flagged=result.flagged,
-        score=result.score,
-        findings=result.findings,
-        counts=result.counts,
-        metadata=CommissionsMetadata(
-            pipeline=result.pipeline,
-            alarm=alarm_of(result.alarm, CommissionsAlarm),
-            usage=result.usage,
-            disclaimer=result.disclaimer,
-        ),
-    )

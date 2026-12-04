@@ -1,5 +1,5 @@
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import get_args
 
@@ -21,7 +21,9 @@ from tests.anthropic_helpers import (
     unreachable,
     use_real_anthropic,
 )
-from tests.auth_helpers import HEADERS, FakeKeys
+from tests.api_helpers import isolated as isolated
+from tests.api_helpers import use_client
+from tests.auth_helpers import HEADERS
 from tests.commissions_helpers import (
     DOSE,
     DOSE_CONTRADICTED,
@@ -40,28 +42,12 @@ from tests.commissions_helpers import (
     verdicts_reply,
 )
 from tests.disclaimer_helpers import clinical_disclaimer
-from tests.fakes import FakeClient
 from tests.omission_helpers import SOURCE
 
 http = TestClient(app, headers=HEADERS)
 
 SECRET = "patient is HIV positive and takes tenofovir"
 MAX_SOURCE_CHARS = common.LIMITS.max_source_chars
-
-
-@pytest.fixture(autouse=True)
-def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """No real .env, and no client override left behind."""
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(app.state, "api_keys", FakeKeys(), raising=False)
-    yield
-    app.dependency_overrides.clear()
-
-
-def use_client(replies: Callable[[str], str] | None) -> FakeClient | None:
-    client = FakeClient(replies) if replies else None
-    app.dependency_overrides[common.model_client] = lambda: client
-    return client
 
 
 def check(**body: object) -> dict[str, object]:
@@ -355,7 +341,7 @@ def _response_fails(*args: object, **fields: object) -> None:
     [
         ("evaluate", _evaluate_fails, "KeyError"),
         ("load_preset", _preset_fails, "ValueError"),
-        ("alarm_of", _response_fails, "ValueError"),
+        ("check_response", _response_fails, "ValueError"),
     ],
     ids=["while checking", "loading the preset", "building the response"],
 )

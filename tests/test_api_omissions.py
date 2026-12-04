@@ -1,6 +1,6 @@
 import logging
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx2
@@ -22,12 +22,13 @@ from tests.anthropic_helpers import (
     unreachable,
     use_real_anthropic,
 )
+from tests.api_helpers import isolated as isolated
+from tests.api_helpers import use_client
 from tests.auth_helpers import SECRET as API_KEY
-from tests.auth_helpers import FakeKeys
 from tests.disclaimer_helpers import clinical_disclaimer
-from tests.fakes import FakeClient
 from tests.omission_helpers import (
     EXTRACTED,
+    MISSING_DOSE,
     SOURCE,
     SUMMARY,
     Script,
@@ -40,21 +41,6 @@ http = TestClient(app, headers={"Authorization": f"Bearer {API_KEY}"})
 
 SECRET = "patient is HIV positive and takes tenofovir"
 MAX_SOURCE_CHARS = common.LIMITS.max_source_chars
-
-
-@pytest.fixture(autouse=True)
-def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """No real .env, and no client override left behind."""
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(app.state, "api_keys", FakeKeys(), raising=False)
-    yield
-    app.dependency_overrides.clear()
-
-
-def use_client(replies: Callable[[str], str] | None) -> FakeClient | None:
-    client = FakeClient(replies) if replies else None
-    app.dependency_overrides[common.model_client] = lambda: client
-    return client
 
 
 def check(**body: object) -> dict[str, object]:
@@ -90,17 +76,7 @@ def test_a_flagged_summary_still_answers_200():
     body = response.json()
     assert body["flagged"] is True
     assert body["score"] == pytest.approx(0.25)
-    assert body["findings"][0] == {
-        "type": "omission",
-        "severity": "critical",
-        "verdict": "absent",
-        "confidence": 0.95,
-        "statement": "Motrin 600 mg every 6 hours for a week.",
-        "source_evidence": "motrin 600 mg every 6 hours",
-        "summary_evidence": None,
-        "evidence_found": True,
-        "explanation": "The summary does not record this fact.",
-    }
+    assert body["findings"][0] == MISSING_DOSE
 
 
 def test_a_source_with_no_facts_answers_200_with_a_score_of_one():
@@ -331,7 +307,7 @@ def _response_fails(*args: object, **fields: object) -> None:
         ("evaluate", _evaluate_fails, "KeyError"),
         ("evaluate", _spec_fails, "SpecError"),
         ("load_preset", _preset_fails, "ValueError"),
-        ("alarm_of", _response_fails, "ValueError"),
+        ("check_response", _response_fails, "ValueError"),
     ],
     ids=[
         "while checking",

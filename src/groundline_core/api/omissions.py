@@ -18,15 +18,15 @@ from groundline_core._core import ModelClient
 from groundline_core._evaluate import DEFAULT_PRESET, evaluate
 from groundline_core._evaluators.report import cost_line, result_line
 from groundline_core._findings import EXPLANATIONS
-from groundline_core._result import Alarm, EvaluationResult, Finding
+from groundline_core._result import Alarm, Finding
 from groundline_core._settings import ENV_FILE
 from groundline_core.api.common import (
     CheckRequest,
     CheckResponse,
     Metadata,
-    alarm_of,
     begin_check,
     check_failures,
+    check_response,
     check_responses,
     example_disclaimer,
     model_client,
@@ -125,7 +125,13 @@ async def omissions(
         result = await evaluate(
             request.source, request.summary, spec=spec, client=client, env_file=ENV_FILE
         )
-    response = _response(result)
+    response = check_response(
+        result,
+        "omissions",
+        response_model=OmissionsResponse,
+        metadata_model=OmissionsMetadata,
+        alarm_model=OmissionsAlarm,
+    )
     logger.info(
         "checked a summary: %s · %d omissions · %s",
         result_line(result),
@@ -133,19 +139,3 @@ async def omissions(
         cost_line(result, time.perf_counter() - started),
     )
     return response
-
-
-def _response(result: EvaluationResult) -> OmissionsResponse:
-    return OmissionsResponse(
-        evaluation_type="omissions",
-        flagged=result.flagged,
-        score=result.score,
-        findings=result.findings,
-        counts=result.counts,
-        metadata=OmissionsMetadata(
-            pipeline=result.pipeline,
-            alarm=alarm_of(result.alarm, OmissionsAlarm),
-            usage=result.usage,
-            disclaimer=result.disclaimer,
-        ),
-    )

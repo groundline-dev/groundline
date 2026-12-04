@@ -25,10 +25,9 @@ from tests.api_integration_helpers import keys as keys
 from tests.auth_helpers import BODY, ENDPOINTS, SECRET, Endpoint
 from tests.auth_helpers import endpoint as endpoint
 from tests.commissions_helpers import (
-    DOSE,
+    DOSE_COMMISSION,
     DOSE_ISSUE,
-    DOSE_SOURCE,
-    EXAM,
+    EXAM_COMMISSION,
     EXAM_ISSUE,
     issues_reply,
 )
@@ -37,6 +36,9 @@ from tests.commissions_helpers import Script as CommissionScript
 from tests.disclaimer_helpers import clinical_disclaimer
 from tests.omission_helpers import (
     CLEAR_SUMMARY,
+    MISSING_DOSE,
+    MISSING_MOVEMENT,
+    PARTIAL_INJURY,
     SOURCE,
     SUMMARY,
     Script,
@@ -46,62 +48,6 @@ from tests.omission_helpers import (
 )
 
 PRIVATE = "private-source-summary-sentinel"
-
-PARTIAL_INJURY = {
-    "type": "omission",
-    "severity": "supporting",
-    "verdict": "partial",
-    "confidence": 0.6,
-    "statement": "Injured the finger skiing.",
-    "source_evidence": "i was skiing over the weekend",
-    "summary_evidence": "She was skiing and hyperextended her right index finger",
-    "evidence_found": True,
-    "explanation": "The summary only partly records this fact.",
-}
-MISSING_MOVEMENT = {
-    "type": "omission",
-    "severity": "supporting",
-    "verdict": "absent",
-    "confidence": 0.95,
-    "statement": "Pain is worse with movement.",
-    "source_evidence": "it hurts more when i move it",
-    "summary_evidence": None,
-    "evidence_found": True,
-    "explanation": "The summary does not record this fact.",
-}
-MISSING_DOSE = {
-    "type": "omission",
-    "severity": "critical",
-    "verdict": "absent",
-    "confidence": 0.95,
-    "statement": "Motrin 600 mg every 6 hours for a week.",
-    "source_evidence": "motrin 600 mg every 6 hours",
-    "summary_evidence": None,
-    "evidence_found": True,
-    "explanation": "The summary does not record this fact.",
-}
-DOSE_COMMISSION = {
-    "type": "commission",
-    "severity": "critical",
-    "verdict": "contradicted",
-    "confidence": 0.95,
-    "statement": DOSE,
-    "source_evidence": DOSE_SOURCE,
-    "summary_evidence": None,
-    "evidence_found": True,
-    "explanation": "The source says something different.",
-}
-EXAM_COMMISSION = {
-    "type": "commission",
-    "severity": "supporting",
-    "verdict": "unsupported",
-    "confidence": 0.7,
-    "statement": EXAM,
-    "source_evidence": None,
-    "summary_evidence": None,
-    "evidence_found": None,
-    "explanation": "The source does not mention this claim.",
-}
 
 
 class Wire:
