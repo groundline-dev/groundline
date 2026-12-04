@@ -11,6 +11,7 @@ from openapi_spec_validator import validate
 from groundline_core._disclaimer import SHORT_DISCLAIMER
 from groundline_core._evaluate import DEFAULT_COMMISSIONS_PRESET, DEFAULT_PRESET
 from groundline_core._evaluators.alarm import rescaled_score
+from groundline_core._evaluators.omissions.stages.alarm import PARTIAL_WEIGHT
 from groundline_core.api.commissions import CommissionsRequest, CommissionsResponse
 from groundline_core.api.common import ApiModel, ErrorBody, InvalidRequestBody
 from groundline_core.api.errors import DATABASE_UNAVAILABLE
@@ -123,11 +124,11 @@ def test_each_response_examples_numbers_agree_with_each_other(model: type[ApiMod
         rescaled_score(alarm["score"], alarm["threshold"]), abs=1e-4
     )
     # The alarm score is the highest confidence among the critical findings,
-    # with a partly recorded fact at half weight.
+    # with a partly recorded fact weighted down.
     assert alarm["score"] == pytest.approx(
         max(
             (
-                f["confidence"] * (0.5 if f["verdict"] == "partial" else 1)
+                f["confidence"] * (PARTIAL_WEIGHT if f["verdict"] == "partial" else 1)
                 for f in findings
                 if f["severity"] == "critical"
             ),

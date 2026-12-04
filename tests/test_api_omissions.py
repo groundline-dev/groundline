@@ -307,7 +307,7 @@ def _response_fails(*args: object, **fields: object) -> None:
         ("evaluate", _evaluate_fails, "KeyError"),
         ("evaluate", _spec_fails, "SpecError"),
         ("load_preset", _preset_fails, "ValueError"),
-        ("check_response", _response_fails, "ValueError"),
+        ("build_check_response", _response_fails, "ValueError"),
     ],
     ids=[
         "while checking",

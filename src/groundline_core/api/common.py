@@ -338,9 +338,8 @@ def alarm_of[A: Alarm](alarm: Alarm, model: type[A]) -> A:
     return model(score=alarm.score, threshold=alarm.threshold, level=alarm.level)
 
 
-def check_response[R: CheckResponse[Any, Any]](
+def build_check_response[R: CheckResponse[Any, Any]](
     result: EvaluationResult,
-    evaluation_type: str,
     *,
     response_model: type[R],
     metadata_model: type[Metadata[Any]],
@@ -348,7 +347,7 @@ def check_response[R: CheckResponse[Any, Any]](
 ) -> R:
     """A finished check's result as the endpoint's own response."""
     return response_model(
-        evaluation_type=evaluation_type,
+        evaluation_type=result.evaluation_type,
         flagged=result.flagged,
         score=result.score,
         findings=result.findings,

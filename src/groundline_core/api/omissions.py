@@ -25,8 +25,8 @@ from groundline_core.api.common import (
     CheckResponse,
     Metadata,
     begin_check,
+    build_check_response,
     check_failures,
-    check_response,
     check_responses,
     example_disclaimer,
     model_client,
@@ -142,9 +142,8 @@ async def omissions(
         result = await evaluate(
             request.source, request.summary, spec=spec, client=client, env_file=ENV_FILE
         )
-    response = check_response(
+    response = build_check_response(
         result,
-        "omissions",
         response_model=OmissionsResponse,
         metadata_model=OmissionsMetadata,
         alarm_model=OmissionsAlarm,
