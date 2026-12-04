@@ -51,8 +51,9 @@ class GroundlineError(Exception):
     """The base of every error the SDK raises on purpose, except the
     `RuntimeError` for using a closed client.
 
-    Raised by itself for an answer the SDK doesn't recognize: a redirect, a
-    status the API doesn't document, or a reply it can't read.
+    Raised by itself for a redirect, which the SDK doesn't follow, and for an
+    answer it doesn't recognize: a status the API doesn't document, or a reply
+    it can't read.
     """
 
     def __init__(

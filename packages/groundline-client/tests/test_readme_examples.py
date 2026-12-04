@@ -3,7 +3,9 @@
 A reader copies these examples, so a change that breaks one has to fail a test.
 Each Python block is run as written in its own `python -I` process, with the URL
 and the API key in the process's environment, the way the guide tells a reader
-to set them. A block runs unless the line right above its opening fence is a
+to set them. The fake server speaks plain HTTP, where a reader has an `https://`
+URL, so the process switches `allow_insecure_http` on before running the block.
+A block runs unless the line right above its opening fence is a
 comment saying otherwise:
 
     <!-- not run: why -->   the block is shown, not run (an install command,
@@ -37,6 +39,18 @@ the error instead of waiting before a retry."""
 
 NO_CALL = "run: makes no call"
 MARKER = re.compile(rf"^<!-- (?P<note>not run: .+|fake: 429|{NO_CALL}) -->$")
+
+
+RUN_AGAINST_HTTP = """
+import functools, runpy, sys
+from groundline_client import GroundlineClient
+
+GroundlineClient.__init__ = functools.partialmethod(
+    GroundlineClient.__init__, allow_insecure_http=True
+)
+runpy.run_path(sys.argv[1], run_name="__main__")
+"""
+"""Runs the example file named on the command line, unchanged, with HTTP allowed."""
 
 
 @dataclass(frozen=True)
@@ -206,7 +220,7 @@ def test_each_python_example_runs_as_written(
 
     try:
         finished = subprocess.run(
-            [sys.executable, "-I", str(script)],
+            [sys.executable, "-I", "-c", RUN_AGAINST_HTTP, str(script)],
             cwd=tmp_path,
             env={
                 "PATH": os.environ.get("PATH", ""),
