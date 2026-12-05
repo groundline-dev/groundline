@@ -1,0 +1,268 @@
+"""The omission metric, created by hand and run by DeepEval's `evaluate()`.
+
+`evaluate()` measures a copy of each metric for each test case, never the
+object the developer created, so tests of a run read its results.
+"""
+
+import asyncio
+import pickle
+from pathlib import Path
+from typing import Any, Literal
+
+import groundline_client as sdk
+import pytest
+from deepeval import evaluate  # pyright: ignore[reportUnknownVariableType]
+from deepeval.evaluate.types import EvaluationResult
+from deepeval.metrics import ExactMatchMetric
+from deepeval.test_case import LLMTestCase
+from deepeval.test_run import MetricData
+from fake_groundline import (
+    API_KEY_VARIABLE,
+    DISCLAIMER,
+    URL_VARIABLE,
+    FakeGroundline,
+    omission_reply,
+)
+from groundline_deepeval_client import GroundlineOmissionMetric
+
+# When a test fails, pytest's report prints the value of every fixture the
+# test used. If the API key came from a fixture, a failing test's report
+# would include the key. The tests in this file check that the key never
+# appears in output, so a printed key would look like a leak. Pytest doesn't
+# print variables defined at the top of a file, so the key is defined here.
+SECRET_KEY = "test-key-not-a-real-secret"  # betterleaks:allow a dummy value
+
+
+def make_metric(
+    fake: FakeGroundline,
+    *,
+    source_field: Literal["retrieval_context", "context", "input"] | None = None,
+    verbose_mode: bool = False,
+) -> GroundlineOmissionMetric:
+    return GroundlineOmissionMetric(
+        api_url=fake.url,
+        api_key=SECRET_KEY,
+        source_field=source_field,
+        verbose_mode=verbose_mode,
+    )
+
+
+def make_test_case(
+    name: str = "case", summary: str = "The summary.", **fields: Any
+) -> LLMTestCase:
+    fields.setdefault("input", "The prompt.")
+    fields.setdefault("context", ["The source."])
+    return LLMTestCase(actual_output=summary, name=name, **fields)
+
+
+@pytest.mark.parametrize(
+    ("api_url", "api_key", "named", "not_named"),
+    [
+        (None, SECRET_KEY, URL_VARIABLE, API_KEY_VARIABLE),
+        ("http://127.0.0.1:9", None, API_KEY_VARIABLE, URL_VARIABLE),
+    ],
+    ids=["no-url", "no-key"],
+)
+def test_a_missing_setting_fails_when_the_metric_is_created_and_names_it(
+    api_url: str | None, api_key: str | None, named: str, not_named: str
+):
+    with pytest.raises(sdk.GroundlineSetupError) as raised:
+        GroundlineOmissionMetric(api_url=api_url, api_key=api_key)
+    message = str(raised.value)
+    assert named in message and not_named not in message, message
+    assert SECRET_KEY not in message, message
+
+
+def test_the_url_and_key_can_come_from_environment_variables(
+    fake_groundline: FakeGroundline, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv(URL_VARIABLE, fake_groundline.url)
+    monkeypatch.setenv(API_KEY_VARIABLE, SECRET_KEY)
+
+    GroundlineOmissionMetric().measure(make_test_case())
+
+    [request] = fake_groundline.requests
+    assert request.headers["authorization"] == f"Bearer {SECRET_KEY}"
+
+
+def test_measuring_sends_the_test_case_and_sets_the_result_quietly(
+    fake_groundline: FakeGroundline, capsys: pytest.CaptureFixture[str]
+):
+    fake_groundline.reply(omission_reply(flagged=True, score=0.25, missing=["Fact A."]))
+    metric = make_metric(fake_groundline)
+
+    score = metric.measure(
+        make_test_case(summary="The summary.", context=["The note."])
+    )
+
+    [request] = fake_groundline.requests
+    assert request.body == {"source": "The note.", "summary": "The summary."}
+    assert (score, metric.score, metric.success) == (0.25, 0.25, False)
+    assert metric.is_successful() is False
+    assert metric.reason is not None and "Fact A." in metric.reason, metric.reason
+    assert metric.disclaimer == DISCLAIMER
+    assert capsys.readouterr().out == ""
+
+
+def test_an_unknown_source_field_fails_when_the_metric_is_created(
+    fake_groundline: FakeGroundline,
+):
+    with pytest.raises(ValueError) as raised:
+        GroundlineOmissionMetric(
+            api_url=fake_groundline.url,
+            api_key=SECRET_KEY,
+            source_field="summary",  # pyright: ignore[reportArgumentType]
+        )
+    message = str(raised.value)
+    for named in ("retrieval_context", "context", "input", "summary"):
+        assert named in message, message
+
+
+def test_the_threshold_is_fixed_at_the_pass_line(fake_groundline: FakeGroundline):
+    metric = make_metric(fake_groundline)
+    assert metric.threshold == 0.5
+    with pytest.raises(AttributeError) as raised:
+        metric.threshold = 0.8
+    assert "0.5" in str(raised.value), str(raised.value)
+    assert metric.threshold == 0.5
+
+
+def test_verbose_mode_prints_the_disclaimer_and_where_the_source_came_from(
+    fake_groundline: FakeGroundline, capsys: pytest.CaptureFixture[str]
+):
+    metric = make_metric(fake_groundline, verbose_mode=True)
+
+    metric.measure(make_test_case(retrieval_context=["The retrieved note."]))
+
+    printed = capsys.readouterr().out
+    assert DISCLAIMER in printed, printed
+    assert "retrieval_context" in printed, printed
+
+
+def test_async_measuring_works_from_separate_event_loops(
+    fake_groundline: FakeGroundline,
+):
+    # A connection kept from one event loop fails in the next with "Event loop
+    # is closed", so each check has to open and close its own.
+    metric = make_metric(fake_groundline)
+    for _ in range(2):
+        asyncio.run(metric.a_measure(make_test_case()))
+    assert len(fake_groundline.requests) == 2
+
+
+def results_by_case(evaluation: EvaluationResult) -> dict[str, dict[str, MetricData]]:
+    """Each test case's name, then each metric's name, to its MetricData."""
+    return {
+        result.name: {data.name: data for data in result.metrics_data or []}
+        for result in evaluation.test_results
+    }
+
+
+def test_evaluate_reports_the_metric_the_way_it_reports_a_built_in_one(
+    fake_groundline: FakeGroundline, capsys: pytest.CaptureFixture[str]
+):
+    fake_groundline.reply(omission_reply(flagged=True, score=0.25, missing=["Fact A."]))
+    case = make_test_case(summary="Same.", expected_output="Same.")
+
+    evaluation = evaluate([case], [make_metric(fake_groundline), ExactMatchMetric()])
+
+    row = results_by_case(evaluation)["case"]
+    ours, built_in = row["Groundline Omission"], row["Exact Match"]
+    assert (ours.score, ours.threshold, ours.success, ours.error) == (
+        0.25,
+        0.5,
+        False,
+        None,
+    )
+    assert ours.reason is not None and "Fact A." in ours.reason, ours.reason
+    # DeepEval builds each row of its report from these result fields. This
+    # check passes when our metric leaves empty the same fields as the
+    # built-in metric. If ours left out a field the built-in metric fills in,
+    # or filled in one it leaves out, our row would look different.
+    empty = {name for name, value in vars(ours).items() if value is None}
+    built_in_empty = {name for name, value in vars(built_in).items() if value is None}
+    assert empty == built_in_empty
+    assert "Groundline Omission" in capsys.readouterr().out
+
+
+def test_a_built_in_metric_gets_the_same_results_beside_this_one(
+    fake_groundline: FakeGroundline,
+):
+    # The fake API flags the summary "Flagged." and not the summary "Not
+    # flagged.", so our metric fails the first test case and passes the
+    # second. ExactMatchMetric gives the opposite results, because only the
+    # first test case's summary matches its expected output. evaluate() makes
+    # a separate copy of our metric for each test case. If the copies shared
+    # their results, one test case would show the other's pass or fail, and
+    # the last two assertions would fail.
+    fake_groundline.reply(omission_reply(flagged=True, score=0.25), summary="Flagged.")
+    fake_groundline.reply(
+        omission_reply(flagged=False, score=0.9), summary="Not flagged."
+    )
+    cases = [
+        make_test_case("flagged", summary="Flagged.", expected_output="Flagged."),
+        make_test_case("not flagged", summary="Not flagged.", expected_output="Other."),
+    ]
+
+    alone = results_by_case(evaluate(cases, [ExactMatchMetric()]))
+    together = results_by_case(
+        evaluate(cases, [ExactMatchMetric(), make_metric(fake_groundline)])
+    )
+
+    for name in ("flagged", "not flagged"):
+        assert vars(together[name]["Exact Match"]) == vars(alone[name]["Exact Match"])
+    assert together["flagged"]["Groundline Omission"].success is False
+    assert together["not flagged"]["Groundline Omission"].success is True
+
+
+def test_every_copy_evaluate_makes_reads_the_named_source_field(
+    fake_groundline: FakeGroundline,
+):
+    # evaluate() builds each copy from the arguments the metric was created
+    # with, so a copy that lost source_field would refuse to read input.
+    case = make_test_case(input="The note in input.", context=None)
+
+    evaluation = evaluate([case], [make_metric(fake_groundline, source_field="input")])
+
+    assert results_by_case(evaluation)["case"]["Groundline Omission"].error is None
+    [request] = fake_groundline.requests
+    assert request.body == {"source": "The note in input.", "summary": "The summary."}
+
+
+def test_the_api_key_stays_out_of_the_metric_and_the_report(
+    fake_groundline: FakeGroundline, capsys: pytest.CaptureFixture[str]
+):
+    metric = make_metric(fake_groundline, verbose_mode=True)
+    assert SECRET_KEY not in repr(metric)
+    assert SECRET_KEY not in str(metric)
+    assert SECRET_KEY not in repr(vars(metric))
+    try:
+        pickled = pickle.dumps(metric)
+    except TypeError:
+        # A metric that can't be pickled can't put the key into pickled
+        # bytes, so refusing is as safe as leaving the key out.
+        pass
+    else:
+        assert SECRET_KEY.encode() not in pickled
+
+    evaluation = evaluate([make_test_case()], [metric])
+
+    assert SECRET_KEY not in repr(evaluation)
+    captured = capsys.readouterr()
+    assert SECRET_KEY not in captured.out + captured.err
+    # DeepEval saves each run's results under .deepeval/ in the current folder.
+    for path in Path.cwd().rglob("*"):
+        if path.is_file():
+            assert SECRET_KEY not in path.read_text(errors="replace"), path
+
+
+def test_an_error_from_the_api_does_not_contain_the_api_key(
+    fake_groundline: FakeGroundline,
+):
+    fake_groundline.reply({"detail": "Invalid API key."}, status=401)
+
+    with pytest.raises(sdk.AuthenticationError) as raised:
+        make_metric(fake_groundline).measure(make_test_case())
+
+    assert SECRET_KEY not in str(raised.value)
+    assert SECRET_KEY not in repr(raised.value)

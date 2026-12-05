@@ -10,6 +10,7 @@ resolution-markers = [
 members = [
     "groundline-client",
     "groundline-core",
+    "groundline-deepeval-client",
 ]
 
 [[package]]
@@ -628,6 +629,17 @@ dev = [
     { name = "types-jsonschema", specifier = ">=4.26.0.20261006" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20261030" },
 ]
+
+[[package]]
+name = "groundline-deepeval-client"
+version = "0.1.0"
+source = { editable = "packages/groundline-deepeval-client" }
+dependencies = [
+    { name = "groundline-client" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "groundline-client", editable = "packages/groundline-client" }]
 
 [[package]]
 name = "h11"

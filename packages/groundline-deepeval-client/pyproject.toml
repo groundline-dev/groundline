@@ -1,0 +1,20 @@
+[project]
+name = "groundline-deepeval-client"
+version = "0.1.0"
+description = "A DeepEval metric that checks summaries for omissions with the groundline API."
+requires-python = ">=3.13"
+# DeepEval is left out on purpose. Developers install this package into a
+# project that already has DeepEval, and if it were listed here, pip could
+# upgrade or downgrade their copy to match our range (3.7 up to 5). Instead,
+# the package checks the installed version when it's imported, and raises an
+# ImportError that gives the pip command for a supported version.
+dependencies = [
+    "groundline-client",
+]
+
+[tool.uv.sources]
+groundline-client = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14.0"]
+build-backend = "uv_build"
