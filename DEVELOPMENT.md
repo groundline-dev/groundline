@@ -347,6 +347,57 @@ Two tests fail if you miss a step: one for a generated operation with no method 
 
 The generated code is exempt from ruff's style and formatting rules, since the generator formats it, and pyright checks it at the basic level. Only the hand-written code (every module directly in `src/groundline_client/`) and the tests are checked in strict mode (`uv run pyright -p packages/groundline-client`, which pre-commit runs).
 
+## The DeepEval package
+
+`packages/groundline-deepeval-client/` holds `groundline-deepeval-client`, a DeepEval metric that runs groundline's omission check through the SDK. The user guide is in the package's README.
+
+The code is in three modules, so that a change to DeepEval's test cases, or to the API's responses, means editing only one of them:
+
+- `_omission_metric.py` is the class DeepEval runs. It holds the metric's settings and passes data between the other two modules.
+- `_translator.py` (the Translator in `CONTEXT.md`) is the only module that reads a DeepEval test case. It picks out the source and the summary, and turns groundline's result into DeepEval's pass or fail, score and reason.
+- `_adapter.py` (the Adapter) is the only module that reads the API's responses. It calls the API through the SDK, checks the answer, and returns its own `OmissionResult`. The adapter imports nothing from DeepEval, so another framework's integration could use the adapter unchanged. `tests/test_adapter.py` fails if another module calls the API, or if the adapter imports DeepEval.
+
+### How one test case is checked
+
+```mermaid
+sequenceDiagram
+    participant D as DeepEval evaluate()
+    participant M as Metric<br/>_omission_metric.py
+    participant T as Translator<br/>_translator.py
+    participant A as Adapter<br/>_adapter.py
+    participant G as groundline API<br/>through the SDK
+    D->>M: measure(test case)
+    M->>T: Choose the source and summary
+    T-->>M: Source text, the field it came from, summary
+    M->>A: Check the summary against the source
+    A->>G: POST /v1/omissions
+    G-->>A: 200 OK: flagged, score, findings, disclaimer
+    A-->>M: OmissionResult, after checking flagged and score
+    M->>T: Turn the result into DeepEval's outcome
+    T-->>M: Pass or fail, score, reason
+    M-->>D: Score, pass or fail and reason for the report
+```
+
+When a check fails, DeepEval gets the error and stops the run, unless `evaluate()` was given `error_config=ErrorConfig(ignore_errors=True)`. The errors are:
+
+- `ValueError` from the translator, when the test case has no source or no summary.
+- The SDK's errors, through the adapter, when the API answers with an error or can't be reached.
+- `GroundlineError` from the adapter, when `flagged` or `score` has the wrong type, `score` is outside 0 to 1, or `flagged` disagrees with the score.
+
+### Installing and testing
+
+DeepEval isn't one of the package's dependencies, so installing the package never changes a user's copy of DeepEval. `_compat.py` checks the installed DeepEval version when the package is imported.
+
+For development, the root dev group installs `deepeval>=3.7,<5`. `uv sync` sets it up, and `make check` runs the package's tests and strict pyright (`uv run pyright -p packages/groundline-deepeval-client`).
+
+The dev environment has the newest supported DeepEval. To test against the oldest, 3.7, make a separate environment:
+
+```sh
+uv venv /tmp/deepeval-3.7 --python 3.13
+uv pip install --python /tmp/deepeval-3.7 "deepeval==3.7.9" pytest ./packages/groundline-client ./packages/groundline-deepeval-client
+DEEPEVAL_TELEMETRY_OPT_OUT=1 /tmp/deepeval-3.7/bin/python -m pytest -p no:deepeval packages/groundline-deepeval-client/tests
+```
+
 ## Protecting an endpoint
 
 To require an API key on a route, add `dependencies=[Depends(require_api_key)]` from `groundline_core.auth`, and `responses=PROTECTED_RESPONSES` from `groundline_core.api.common` to document the 401 and 503. `POST /v1/omissions` and `POST /v1/commissions` pass `responses=check_responses(...)` instead, which documents every error status a check can answer, with a labeled example of each. It builds the route's default preset, so the 502 examples name the first stage that calls a model, at that model's price, and the 503 example lists the stages that need the Anthropic API key. For `/v1/commissions` that is `commission_quick`; a `commission_reverse_lean` request names its own stages. To use the key's metadata in the handler, take it as a parameter instead: `api_key: Annotated[APIKeyInfo, Depends(require_api_key)]`.
@@ -445,6 +496,9 @@ src/groundline_core/       a leading underscore marks the library's internals (A
 infra/                     Terraform for AWS test deployments, the startup script, and their tests
 packages/groundline-client/  the SDK: its pyproject.toml, openapi.json, src/ (the generated code is
                            in _generated/) and tests/
+packages/groundline-deepeval-client/
+                           the DeepEval metric: src/ (the metric, the translator, the adapter)
+                           and tests/
 scripts/                   db-setup, the stack check behind make docker-smoke, the install check
                            behind make core-check, make generate-sdk and the SDK install check, the
                            releases' version check, and the AWS scripts behind make aws-deploy,
