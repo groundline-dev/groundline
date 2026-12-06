@@ -34,7 +34,7 @@ class OmissionResult:
     """What the result can and can't tell a reviewer."""
 
 
-def _read(response: OmissionsResponse) -> OmissionResult:
+def _checked_result(response: OmissionsResponse) -> OmissionResult:
     """Return the fields the metric uses, after checking the answer is consistent.
 
     Raises `GroundlineError` when `flagged` isn't true or false, when `score`
@@ -67,6 +67,17 @@ def _read(response: OmissionsResponse) -> OmissionResult:
     )
 
 
+def require_url_and_key(api_url: str | None, api_key: Secret | None) -> None:
+    """Raise the SDK's `GroundlineSetupError` if the URL or key is missing or unusable.
+
+    Creating a client is how the SDK checks them. It doesn't connect, so there's
+    nothing to close.
+    """
+    GroundlineClient(
+        api_url=api_url, api_key=None if api_key is None else api_key.reveal()
+    )
+
+
 def check_omissions(
     *, api_url: str | None, api_key: Secret | None, source: str, summary: str
 ) -> OmissionResult:
@@ -79,7 +90,7 @@ def check_omissions(
     with GroundlineClient(
         api_url=api_url, api_key=None if api_key is None else api_key.reveal()
     ) as client:
-        return _read(client.evaluate_omissions(request))
+        return _checked_result(client.evaluate_omissions(request))
 
 
 async def check_omissions_async(
@@ -90,4 +101,4 @@ async def check_omissions_async(
     async with GroundlineClient(
         api_url=api_url, api_key=None if api_key is None else api_key.reveal()
     ) as client:
-        return _read(await client.evaluate_omissions_async(request))
+        return _checked_result(await client.evaluate_omissions_async(request))

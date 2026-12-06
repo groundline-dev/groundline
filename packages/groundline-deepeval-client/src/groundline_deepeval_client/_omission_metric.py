@@ -4,13 +4,13 @@ from typing import Any
 
 from deepeval.metrics import BaseMetric
 from deepeval.test_case import LLMTestCase
-from groundline_client import GroundlineClient
 
 from ._adapter import (
     FLAGGED_BELOW,
     OmissionResult,
     check_omissions,
     check_omissions_async,
+    require_url_and_key,
 )
 from ._secret import Secret
 from ._translator import (
@@ -21,17 +21,6 @@ from ._translator import (
     choose_summary,
     outcome_from,
 )
-
-
-def _check_settings(api_url: str | None, api_key: Secret | None) -> None:
-    """Raise the SDK's `GroundlineSetupError` if the URL or key is missing or unusable.
-
-    Creating a client is how the SDK checks them. It doesn't connect, so there's
-    nothing to close.
-    """
-    GroundlineClient(
-        api_url=api_url, api_key=None if api_key is None else api_key.reveal()
-    )
 
 
 class GroundlineOmissionMetric(BaseMetric):
@@ -64,7 +53,7 @@ class GroundlineOmissionMetric(BaseMetric):
         # Remove the plain key from this frame, so a tool that prints a
         # traceback's local variables can't show it.
         del api_key
-        _check_settings(api_url, secret)
+        require_url_and_key(api_url, secret)
 
         # evaluate() copies the metric by passing each attribute whose name
         # matches an __init__ argument, so each argument is stored under its own

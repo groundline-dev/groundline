@@ -9,17 +9,12 @@ from deepeval.test_case import LLMTestCase
 from ._adapter import OmissionResult
 
 SourceField = Literal["retrieval_context", "context", "input"]
-SOURCE_FIELDS: tuple[SourceField, ...] = get_args(SourceField)
-
 # Without `source_field`, the metric reads the first of these fields that has
 # text. Test cases for FaithfulnessMetric use retrieval_context, for
 # HallucinationMetric context, and for SummarizationMetric input, so all three
-# work unchanged. `input` is last because the first two keep a prompt there.
-DEFAULT_SOURCE_FIELDS: tuple[SourceField, ...] = (
-    "retrieval_context",
-    "context",
-    "input",
-)
+# work unchanged. `input` is last because test cases for FaithfulnessMetric and
+# HallucinationMetric keep a prompt there.
+SOURCE_FIELDS: tuple[SourceField, ...] = get_args(SourceField)
 
 
 @dataclass(frozen=True)
@@ -66,7 +61,7 @@ def choose_source(test_case: LLMTestCase, field: str | None = None) -> ChosenSou
     """Return the source to check the summary against, and its field.
 
     With `field`, reads only that field. Without it, reads the first of
-    `DEFAULT_SOURCE_FIELDS` that has text. Raises `ValueError` when there's no
+    `SOURCE_FIELDS` that has text. Raises `ValueError` when there's no
     source.
     """
     if field is not None:
@@ -78,7 +73,7 @@ def choose_source(test_case: LLMTestCase, field: str | None = None) -> ChosenSou
                 f"{field}."
             )
         return ChosenSource(field=field, text=text)
-    for default_field in DEFAULT_SOURCE_FIELDS:
+    for default_field in SOURCE_FIELDS:
         text = _field_text(test_case, default_field)
         if text:
             return ChosenSource(field=default_field, text=text)
