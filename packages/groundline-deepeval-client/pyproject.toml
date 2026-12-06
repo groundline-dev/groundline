@@ -2,6 +2,7 @@
 name = "groundline-deepeval-client"
 version = "0.1.0"
 description = "A DeepEval metric that checks summaries for omissions with the groundline API."
+readme = "README.md"
 requires-python = ">=3.13"
 # DeepEval is left out on purpose. Developers install this package into a
 # project that already has DeepEval, and if it were listed here, pip could
@@ -18,3 +19,12 @@ groundline-client = { workspace = true }
 [build-system]
 requires = ["uv_build>=0.13.6,<0.14.0"]
 build-backend = "uv_build"
+
+# Strict, like the SDK's hand-written code. DeepEval comes from the root dev
+# group, so pyright uses the root's virtual environment.
+[tool.pyright]
+include = ["src", "tests"]
+venvPath = "../.."
+venv = ".venv"
+pythonVersion = "3.13"
+typeCheckingMode = "strict"

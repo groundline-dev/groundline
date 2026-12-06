@@ -1,0 +1,172 @@
+# groundline-deepeval-client
+
+A [DeepEval](https://github.com/confident-ai/deepeval) metric that sends each
+test case's summary and source to a groundline deployment and reports the facts
+the summary leaves out. It appears in your `evaluate()` report next to your
+other metrics.
+
+## Disclaimer
+
+groundline's results help a person review a summary. A summary that isn't
+flagged can still leave out or misstate important facts, so check it before
+relying on it. You're responsible for any decision made using groundline's
+results. groundline is provided "as is", and its authors accept no liability for
+outcomes from its use (see sections 7 and 8 of the Apache License 2.0).
+
+The API's built-in clinical profile adds a disclaimer sentence after the first
+one: "They aren't medical advice or a clinical decision." See
+[The disclaimer](#the-disclaimer) for where the metric shows the full text.
+
+## Install
+
+You need Python 3.13 or later and DeepEval 3.7 or later, below 5. The package
+and the groundline SDK (`groundline-client`) it uses aren't on PyPI yet, so
+install them from a checkout of the groundline repository. Replace
+`path/to/groundline` with the folder you cloned it into.
+
+With pip, in the environment that has DeepEval, name both folders:
+
+<!-- not run: installs the package -->
+```sh
+pip install path/to/groundline/packages/groundline-client path/to/groundline/packages/groundline-deepeval-client
+```
+
+or, in a project managed with uv, which finds the SDK in the same checkout:
+
+<!-- not run: installs the package -->
+```sh
+uv add path/to/groundline/packages/groundline-deepeval-client
+```
+
+Either way, your DeepEval stays as it is. If DeepEval is missing or its version
+isn't supported, importing the package raises an `ImportError` that gives this
+command:
+
+<!-- not run: installs DeepEval -->
+```sh
+pip install "deepeval>=3.7,<5"
+```
+
+DeepEval 3.7.0 to 4.1.6 fail on import when `sentry-sdk` 3 is installed
+(`TypeError: Unknown option 'profiles_sample_rate'`). Set
+`DEEPEVAL_TELEMETRY_OPT_OUT=1` or install `sentry-sdk<3`.
+
+## Connect
+
+Set your deployment's URL and API key as environment variables:
+
+<!-- not run: sets your own values -->
+```sh
+export GROUNDLINE_API_URL="https://groundline.example.com"
+export GROUNDLINE_API_KEY="..."
+```
+
+You can also pass them as `api_url=` and `api_key=` when you create the metric;
+those take precedence over the variables. If either is missing or unusable,
+creating the metric raises the SDK's `GroundlineSetupError`, which names it.
+
+Read the key from your secret store or environment, and keep it out of your code
+and command line, where it would end up in git or your shell history. In CI,
+pass it to the job as `GROUNDLINE_API_KEY` from your CI's secret store. The
+metric never shows the key in DeepEval's report, saved results or error
+messages.
+
+## Run a check
+
+<!-- not run: needs a groundline deployment -->
+```python
+from deepeval import evaluate
+from deepeval.test_case import LLMTestCase
+from groundline_deepeval_client import GroundlineOmissionMetric
+
+# What your app summarized: here, a scribe's visit transcript.
+transcript = (
+    "Doctor: You can go home today, on day 3. "
+    "You're allergic to penicillin, so don't take amoxicillin."
+)
+
+test_case = LLMTestCase(
+    input=transcript,  # the text your app summarized
+    actual_output="Patient discharged on day 3.",  # the summary your app wrote
+)
+
+evaluate([test_case], [GroundlineOmissionMetric()])
+```
+
+The report shows a "Groundline Omission" row with a score, the threshold, PASS
+or FAIL, and the missing facts, such as "Missing: The patient is allergic to
+penicillin."
+
+This test case is set up the way DeepEval's `SummarizationMetric` expects, so
+you can add `GroundlineOmissionMetric()` to test cases you already run with it.
+
+## Where the source comes from
+
+The summary is the test case's `actual_output`. The source is read from the
+first of these fields that has text:
+
+1. `retrieval_context`, which `FaithfulnessMetric` reads
+2. `context`, which `HallucinationMetric` reads
+3. `input`, which `SummarizationMetric` reads
+
+A test case written for any of those metrics works as it is. Several items in
+one field are joined into one source. If the summary or all three source fields
+are empty, the check fails with an error that names them.
+
+Test cases for `FaithfulnessMetric` and `HallucinationMetric` keep a prompt in
+`input`. If such a test case has nothing in its context fields, the metric
+checks the summary against the prompt, so put the source in `context` for
+those test cases.
+
+To read only one field, name it with `source_field`:
+
+<!-- not run: a fragment -->
+```python
+GroundlineOmissionMetric(source_field="context")
+```
+
+`source_field` takes `"retrieval_context"`, `"context"` or `"input"`.
+
+## Pass or fail
+
+A test case passes when groundline doesn't flag its summary. The score runs from
+0 to 1, higher is better, and a flagged summary scores below 0.5.
+
+The report's Threshold column shows 0.50 for this metric, the score that
+separates flagged summaries from the rest. You can't change it: any other value
+would pass or fail summaries differently from groundline's own decision.
+groundline decides what to flag on its own settings, and the API doesn't yet
+let you make those stricter or looser.
+
+## The disclaimer
+
+DeepEval's report has no column for the disclaimer. To see it, create the metric
+with `verbose_mode=True`: each check then prints the disclaimer, along with the
+field the source came from, the score and the reason.
+
+If you call `measure()` yourself, the metric's `disclaimer` attribute also holds
+it. `evaluate()` runs each check on a copy of the metric, so under `evaluate()`
+use `verbose_mode=True` instead.
+
+## Errors
+
+The metric raises the SDK's errors, such as `AuthenticationError` for a rejected
+key or `GroundlineTimeoutError` for a check that took too long. All of them
+subclass `GroundlineError` (see the
+[SDK guide](../groundline-client/README.md#errors)). The SDK retries temporary
+failures first. An answer that doesn't make sense, such as a flagged summary
+scoring 0.5 or more, also raises a `GroundlineError`.
+
+An error stops the `evaluate()` run. To record it on that test case and carry on
+with the rest, use DeepEval's error setting:
+
+<!-- not run: a fragment -->
+```python
+from deepeval.evaluate import ErrorConfig
+
+evaluate(
+    test_cases,
+    [GroundlineOmissionMetric()],
+    error_config=ErrorConfig(ignore_errors=True),
+)
+```

@@ -1,0 +1,166 @@
+"""The DeepEval metric for groundline's omission check."""
+
+from typing import Any, NoReturn
+
+from deepeval.metrics import BaseMetric
+from deepeval.test_case import LLMTestCase
+from groundline_client import GroundlineClient
+
+from ._adapter import (
+    FLAGGED_BELOW,
+    OmissionResult,
+    check_omissions,
+    check_omissions_async,
+)
+from ._secret import Secret
+from ._translator import (
+    SOURCE_FIELDS,
+    ChosenSource,
+    SourceField,
+    choose_source,
+    choose_summary,
+    outcome_from,
+)
+
+
+def _check_settings(api_url: str | None, api_key: Secret | None) -> None:
+    """Raise the SDK's `GroundlineSetupError` if the URL or key is missing or unusable.
+
+    Creating a client is how the SDK checks them. It doesn't connect, so there's
+    nothing to close.
+    """
+    GroundlineClient(
+        api_url=api_url, api_key=None if api_key is None else api_key.reveal()
+    )
+
+
+class GroundlineOmissionMetric(BaseMetric):
+    """Checks each test case's summary (`actual_output`) for facts it leaves out
+    of the source.
+
+    The source is the first of `retrieval_context`, `context` and `input` that
+    has text, or the field named by `source_field`. The URL and API key come
+    from `api_url` and `api_key`, or from the `GROUNDLINE_API_URL` and
+    `GROUNDLINE_API_KEY` environment variables. A test case passes when
+    groundline doesn't flag its summary. The package README has the details.
+    """
+
+    def __init__(
+        self,
+        api_url: str | None = None,
+        api_key: str | Secret | None = None,
+        *,
+        source_field: SourceField | None = None,
+        verbose_mode: bool = False,
+    ) -> None:
+        if source_field is not None and source_field not in SOURCE_FIELDS:
+            raise ValueError(
+                "source_field must be one of "
+                + ", ".join(f'"{field}"' for field in SOURCE_FIELDS)
+                + f", not {source_field!r}."
+            )
+        # A copy made by evaluate() receives the stored Secret as `api_key`.
+        secret = Secret(api_key) if isinstance(api_key, str) else api_key
+        # Remove the plain key from this frame, so a tool that prints a
+        # traceback's local variables can't show it.
+        del api_key
+        _check_settings(api_url, secret)
+
+        # evaluate() copies the metric by passing each attribute whose name
+        # matches an __init__ argument, so each argument is stored under its own
+        # name. The URL and key are stored as given (None when not passed), and
+        # each check reads the environment variables again for the missing ones.
+        self.api_url = api_url
+        self.api_key = secret
+        self.source_field: SourceField | None = source_field
+        self.verbose_mode = verbose_mode
+
+        self.async_mode = True
+        self.strict_mode = False
+        self.include_reason = True
+        self.evaluation_model = None
+        self.score: float | None = None
+        self.success: bool | None = None
+        self.reason: str | None = None
+        self.error: str | None = None
+        self.disclaimer: str | None = None
+        """groundline's disclaimer for the last check's result."""
+
+    # A property replaces DeepEval's plain `threshold` attribute, so that
+    # setting the threshold raises an error.
+    @property
+    def threshold(self) -> float:  # pyright: ignore[reportIncompatibleVariableOverride]
+        """Fixed at 0.5: a flagged result scores below it."""
+        return FLAGGED_BELOW
+
+    @threshold.setter
+    def threshold(self, value: Any) -> NoReturn:  # pyright: ignore[reportIncompatibleVariableOverride]
+        raise AttributeError(
+            f"The threshold is fixed at {FLAGGED_BELOW}: a summary passes when "
+            f"groundline doesn't flag it, and a flagged summary scores below "
+            f"{FLAGGED_BELOW}. A different threshold would contradict "
+            "groundline's pass or fail."
+        )
+
+    # Pyright flags this override because DeepEval types `__name__` as the
+    # literal "Base Metric". Every metric with its own name differs from it.
+    @property
+    def __name__(self) -> str:  # pyright: ignore[reportIncompatibleMethodOverride]
+        return "Groundline Omission"
+
+    def measure(self, test_case: LLMTestCase, *args: Any, **kwargs: Any) -> float:
+        self._clear()
+        source = choose_source(test_case, self.source_field)
+        result = check_omissions(
+            api_url=self.api_url,
+            api_key=self.api_key,
+            source=source.text,
+            summary=choose_summary(test_case),
+        )
+        return self._record(source, result)
+
+    async def a_measure(
+        self, test_case: LLMTestCase, *args: Any, **kwargs: Any
+    ) -> float:
+        self._clear()
+        source = choose_source(test_case, self.source_field)
+        result = await check_omissions_async(
+            api_url=self.api_url,
+            api_key=self.api_key,
+            source=source.text,
+            summary=choose_summary(test_case),
+        )
+        return self._record(source, result)
+
+    def is_successful(self) -> bool:
+        return self.error is None and self.success is True
+
+    def _clear(self) -> None:
+        """Clear the last check's result before a new check.
+
+        Without this, a check that raises would leave the previous result in
+        place, and `is_successful()` would report it as this check's.
+        """
+        self.score = None
+        self.success = None
+        self.reason = None
+        self.disclaimer = None
+
+    def _record(self, source: ChosenSource, result: OmissionResult) -> float:
+        outcome = outcome_from(result)
+        self.score = outcome.score
+        self.success = outcome.success
+        self.reason = outcome.reason
+        self.disclaimer = result.disclaimer
+        if self.verbose_mode:
+            # Printed to standard output, where DeepEval's own metrics print
+            # theirs. DeepEval's runner never prints `verbose_logs`, so setting
+            # that attribute would show nothing.
+            print(
+                f"{self.__name__}\n"
+                f"Source read from: {source.field}\n"
+                f"Score: {outcome.score} (flagged below {FLAGGED_BELOW})\n"
+                f"Reason: {outcome.reason}\n"
+                f"Disclaimer: {result.disclaimer}\n"
+            )
+        return outcome.score

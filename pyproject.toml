@@ -70,6 +70,7 @@ build-backend = "uv_build"
 dev = [
     "groundline-core[server,cli]",
     "groundline-client",
+    "groundline-deepeval-client",
     # The DeepEval package doesn't install DeepEval itself (see its
     # pyproject.toml), so its tests need it from here.
     "deepeval>=3.7,<5",
@@ -89,6 +90,7 @@ members = ["packages/*"]
 
 [tool.uv.sources]
 groundline-client = { workspace = true }
+groundline-deepeval-client = { workspace = true }
 
 [tool.uv]
 # The uv versions allowed for local development, CI (setup-uv reads this setting)
