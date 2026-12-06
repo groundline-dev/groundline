@@ -193,11 +193,11 @@ The one object a developer creates to use the SDK, given a deployment's address 
 _Avoid_: connection, session, wrapper
 
 **Translator**:
-The part of an evaluation-framework integration that knows the framework: it picks the source and summary out of the framework's test case and turns groundline's result into the framework's pass or fail, score and reason.
+The part of an evaluation-framework integration that knows the framework's test cases and results: it finds the source and summary in a test case, and states groundline's result as the framework's pass or fail.
 _Avoid_: mapper, converter
 
 **Adapter**:
-The part of an evaluation-framework integration that calls the groundline API through the SDK and is the only part that reads its responses. It knows nothing about the framework, so another framework's integration can use it unchanged.
+The part of an evaluation-framework integration that talks to the groundline API. It knows nothing about the framework, so another framework's integration can use it unchanged.
 _Avoid_: wrapper, connector
 
 **Model client**:

@@ -100,6 +100,17 @@ penicillin."
 This test case is set up the way DeepEval's `SummarizationMetric` expects, so
 you can add `GroundlineOmissionMetric()` to test cases you already run with it.
 
+Each test case runs one paid check on your groundline deployment, and
+`evaluate()` runs up to 20 test cases at once by default. To run fewer at a
+time, for example to stay under your deployment's rate limit, pass
+`async_config=AsyncConfig(max_concurrent=5)`, with `AsyncConfig` imported from
+`deepeval.evaluate`.
+
+DeepEval saves each run's results, including the missing facts this metric
+reports, to `.deepeval/` in the folder you run from. It also uploads them to
+Confident AI if you're logged in there. Use test data you're allowed to store
+in both places.
+
 ## Where the source comes from
 
 The summary is the test case's `actual_output`. The source is read from the
@@ -126,6 +137,10 @@ GroundlineOmissionMetric(source_field="context")
 ```
 
 `source_field` takes `"retrieval_context"`, `"context"` or `"input"`.
+
+DeepEval's cache (`use_cache=True`) doesn't notice a change to `source_field` or
+to the URL, so a rerun after changing either can show the old results. Turn
+the cache off for that run.
 
 ## Pass or fail
 
