@@ -104,6 +104,22 @@ def test_measuring_sends_the_test_case_and_sets_the_result_quietly(
     assert capsys.readouterr().out == ""
 
 
+def test_a_check_that_fails_leaves_no_result_from_the_check_before_it(
+    fake_groundline: FakeGroundline,
+):
+    # A metric measured by hand can be used again. If the second check
+    # raises, its result must not be the first check's pass.
+    metric = make_metric(fake_groundline)
+    metric.measure(make_test_case())
+    assert metric.is_successful() is True
+
+    with pytest.raises(ValueError):
+        metric.measure(make_test_case(context=None, input=" "))
+
+    assert (metric.score, metric.success, metric.reason) == (None, None, None)
+    assert metric.is_successful() is False
+
+
 def test_an_unknown_source_field_fails_when_the_metric_is_created(
     fake_groundline: FakeGroundline,
 ):
@@ -151,7 +167,7 @@ def test_async_measuring_works_from_separate_event_loops(
 
 
 def results_by_case(evaluation: EvaluationResult) -> dict[str, dict[str, MetricData]]:
-    """Each test case's name, then each metric's name, to its MetricData."""
+    """Map each test case's name to its results, keyed by metric name."""
     return {
         result.name: {data.name: data for data in result.metrics_data or []}
         for result in evaluation.test_results
@@ -219,14 +235,16 @@ def test_every_copy_evaluate_makes_reads_the_named_source_field(
     fake_groundline: FakeGroundline,
 ):
     # evaluate() builds each copy from the arguments the metric was created
-    # with, so a copy that lost source_field would refuse to read input.
-    case = make_test_case(input="The note in input.", context=None)
+    # with, so a copy that lost source_field would read retrieval_context.
+    case = make_test_case(retrieval_context=["Retrieved."], context=["The note."])
 
-    evaluation = evaluate([case], [make_metric(fake_groundline, source_field="input")])
+    evaluation = evaluate(
+        [case], [make_metric(fake_groundline, source_field="context")]
+    )
 
     assert results_by_case(evaluation)["case"]["Groundline Omission"].error is None
     [request] = fake_groundline.requests
-    assert request.body == {"source": "The note in input.", "summary": "The summary."}
+    assert request.body == {"source": "The note.", "summary": "The summary."}
 
 
 def test_the_api_key_stays_out_of_the_metric_and_the_report(

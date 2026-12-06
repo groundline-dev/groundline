@@ -1,10 +1,10 @@
-"""The translator: what the metric sends from a DeepEval test case, and how it
-turns the adapter's result into DeepEval's pass or fail, score and reason."""
+"""The translator: how it reads the source and summary from a DeepEval test
+case, and turns groundline's result into DeepEval's pass or fail, score and
+reason."""
 
 from typing import Any
 
 import deepeval.test_case as test_cases
-import groundline_client as sdk
 import pytest
 from deepeval.test_case import LLMTestCase
 from groundline_deepeval_client._adapter import OmissionResult
@@ -12,6 +12,7 @@ from groundline_deepeval_client._translator import (
     ChosenSource,
     Outcome,
     choose_source,
+    choose_summary,
     outcome_from,
 )
 
@@ -22,9 +23,10 @@ def make_test_case(**fields: Any) -> LLMTestCase:
     return LLMTestCase(**fields)
 
 
-# By default the source comes from the first of these fields that has text,
-# so a test case written for FaithfulnessMetric (retrieval_context) or
-# HallucinationMetric (context) works unchanged.
+# Without source_field, the source is the first of these fields that has text.
+# Test cases for FaithfulnessMetric use retrieval_context, for
+# HallucinationMetric context, and for SummarizationMetric input, so all three
+# work unchanged. input is last because the first two keep a prompt there.
 @pytest.mark.parametrize(
     ("fields", "expected"),
     [
@@ -40,28 +42,39 @@ def make_test_case(**fields: Any) -> LLMTestCase:
             {"retrieval_context": ["  ", "\n"], "context": ["C"]},
             ChosenSource(field="context", text="C"),
         ),
+        (
+            {"context": ["C"], "input": "I"},
+            ChosenSource(field="context", text="C"),
+        ),
+        (
+            {"retrieval_context": [], "context": [" "], "input": "I"},
+            ChosenSource(field="input", text="I"),
+        ),
     ],
-    ids=["retrieval_context-first", "empty-list-skipped", "blank-text-skipped"],
+    ids=[
+        "retrieval_context-first",
+        "empty-list-skipped",
+        "blank-text-skipped",
+        "context-before-input",
+        "input-last",
+    ],
 )
-def test_the_source_comes_from_the_first_context_field_with_text(
+def test_the_source_comes_from_the_first_field_with_text(
     fields: dict[str, Any], expected: ChosenSource
 ):
     assert choose_source(make_test_case(**fields)) == expected
 
 
-def test_input_is_not_read_unless_the_metric_is_told_to():
-    # input often holds the prompt, and checking a summary against its prompt
-    # would give a wrong result with no error.
+def test_a_test_case_with_no_source_raises_an_error_naming_the_fields():
     with pytest.raises(ValueError) as raised:
-        choose_source(make_test_case(input="Summarize this note."))
+        choose_source(make_test_case(retrieval_context=[], context=[], input=" "))
     message = str(raised.value)
-    for named in ("retrieval_context", "context", 'source_field="input"'):
+    for named in ("retrieval_context", "context", "input"):
         assert named in message, message
 
 
-# A test case written for SummarizationMetric keeps its source in input, and
-# one shared with other metrics can hold the source in context while
-# retrieval_context also has text, so the developer can name the field.
+# A test case shared with other metrics can hold the source in a later field
+# while an earlier one also has text, so the developer can name the field.
 @pytest.mark.parametrize(
     ("field", "expected"),
     [("input", "I"), ("context", "C")],
@@ -92,6 +105,17 @@ def test_retrieved_context_data_items_give_their_text():
     assert chosen.text == "Labelled text.\n\nPlain text."
 
 
+@pytest.mark.parametrize("summary", [None, "  "], ids=["none", "blank"])
+def test_a_test_case_without_a_summary_raises_an_error_naming_actual_output(
+    summary: str | None,
+):
+    # DeepEval allows a test case without actual_output, and the API can't
+    # check a summary that isn't there.
+    with pytest.raises(ValueError) as raised:
+        choose_summary(make_test_case(context=["C"], actual_output=summary))
+    assert "actual_output" in str(raised.value), str(raised.value)
+
+
 def result(flagged: bool, score: float, missing: list[str] | None = None):
     return OmissionResult(
         flagged=flagged,
@@ -101,8 +125,8 @@ def result(flagged: bool, score: float, missing: list[str] | None = None):
     )
 
 
-# The pass line is 0.5: a flagged result always scores below it, and one that
-# isn't flagged scores 0.5 or above. Each case sits on that boundary.
+# A flagged result scores below 0.5 and fails; an unflagged one scores 0.5 or
+# more and passes. Each case sits right at that boundary.
 @pytest.mark.parametrize(
     ("flagged", "score", "success"),
     [(True, 0.4999, False), (False, 0.5, True)],
@@ -111,20 +135,6 @@ def result(flagged: bool, score: float, missing: list[str] | None = None):
 def test_pass_or_fail_follows_flagged(flagged: bool, score: float, success: bool):
     outcome = outcome_from(result(flagged, score))
     assert (outcome.success, outcome.score) == (success, score)
-
-
-@pytest.mark.parametrize(
-    ("flagged", "score"),
-    [(True, 0.5), (False, 0.4999)],
-    ids=["flagged-at-the-pass-line", "not-flagged-below-it"],
-)
-def test_a_flag_that_disagrees_with_the_score_raises_an_error_naming_both(
-    flagged: bool, score: float
-):
-    with pytest.raises(sdk.GroundlineError) as raised:
-        outcome_from(result(flagged, score))
-    message = str(raised.value)
-    assert str(flagged) in message and str(score) in message, message
 
 
 def test_the_reason_lists_the_missing_facts_without_the_disclaimer():

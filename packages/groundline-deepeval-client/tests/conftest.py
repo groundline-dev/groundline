@@ -27,12 +27,12 @@ def fake_groundline() -> Iterator[FakeGroundline]:
 
 @pytest.fixture(autouse=True)
 def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A developer's own groundline settings must not change what a test sees."""
+    """Remove the developer's own groundline settings, so tests can't read them."""
     monkeypatch.delenv(URL_VARIABLE, raising=False)
     monkeypatch.delenv(API_KEY_VARIABLE, raising=False)
 
 
 @pytest.fixture(autouse=True)
 def work_in_a_temporary_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """DeepEval writes a `.deepeval/` folder into the current folder on every run."""
+    """Run each test in a temporary folder, where DeepEval writes `.deepeval/`."""
     monkeypatch.chdir(tmp_path)

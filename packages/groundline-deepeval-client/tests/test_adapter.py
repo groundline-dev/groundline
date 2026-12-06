@@ -1,7 +1,7 @@
-"""The adapter: calls the omission check through the SDK and reads the answer.
+"""The adapter: calls the omission check through the SDK and checks the answer.
 
-It is the only module that reads the API's response fields, and it imports
-nothing from DeepEval.
+The adapter is the only module that reads the API's response fields, and it
+imports nothing from DeepEval.
 """
 
 import ast
@@ -69,8 +69,8 @@ def test_the_adapter_sends_the_texts_and_returns_what_the_api_found(
 def test_an_answer_with_a_wrongly_typed_field_raises_an_error_naming_it(
     fake_groundline: FakeGroundline, field: str, value: str
 ):
-    # The SDK doesn't check types, so without the adapter's own check a string
-    # would reach the pass-or-fail decision.
+    # The SDK doesn't check types, so without the adapter's check a string
+    # would decide the test case's pass or fail.
     reply = omission_reply()
     reply[field] = value
     fake_groundline.reply(reply)
@@ -79,6 +79,46 @@ def test_an_answer_with_a_wrongly_typed_field_raises_an_error_naming_it(
         run_check(fake_groundline, is_async=False)
 
     assert field in str(raised.value), str(raised.value)
+
+
+@pytest.mark.parametrize("score", [-0.01, 1.01, float("nan")], ids=str)
+def test_an_answer_with_a_score_outside_0_to_1_raises_an_error_naming_it(
+    fake_groundline: FakeGroundline, score: float
+):
+    # An unflagged answer scoring 1.7, or NaN, would otherwise show as a pass.
+    fake_groundline.reply(omission_reply(flagged=False, score=score))
+
+    with pytest.raises(sdk.GroundlineError) as raised:
+        run_check(fake_groundline, is_async=False)
+
+    assert "score" in str(raised.value), str(raised.value)
+
+
+@pytest.mark.parametrize(("flagged", "score"), [(True, 0.0), (False, 1.0)])
+def test_scores_of_exactly_0_and_1_are_accepted(
+    fake_groundline: FakeGroundline, flagged: bool, score: float
+):
+    fake_groundline.reply(omission_reply(flagged=flagged, score=score))
+    assert run_check(fake_groundline, is_async=False).score == score
+
+
+# A flagged result scores below 0.5, and an unflagged one scores 0.5 or more.
+# Each case breaks that rule right at the boundary.
+@pytest.mark.parametrize(
+    ("flagged", "score"),
+    [(True, 0.5), (False, 0.4999)],
+    ids=["flagged-at-the-pass-line", "not-flagged-below-it"],
+)
+def test_a_flag_that_disagrees_with_the_score_raises_an_error_naming_both(
+    fake_groundline: FakeGroundline, flagged: bool, score: float
+):
+    fake_groundline.reply(omission_reply(flagged=flagged, score=score))
+
+    with pytest.raises(sdk.GroundlineError) as raised:
+        run_check(fake_groundline, is_async=False)
+
+    message = str(raised.value)
+    assert str(flagged) in message and str(score) in message, message
 
 
 def parse_module(name: str) -> ast.Module:
