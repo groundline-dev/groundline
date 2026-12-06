@@ -1,4 +1,4 @@
-"""The DeepEval metric for groundline's omission check."""
+"""The DeepEval metric for groundline's omission evaluator."""
 
 from typing import Any
 
@@ -58,7 +58,7 @@ class GroundlineOmissionMetric(BaseMetric):
         # evaluate() copies the metric by passing each attribute whose name
         # matches an __init__ argument, so each argument is stored under its own
         # name. The URL and key are stored as given (None when not passed), and
-        # each check reads the environment variables again for the missing ones.
+        # each evaluation reads the environment variables again for the missing ones.
         self.api_url = api_url
         self.api_key = secret
         self.source_field: SourceField | None = source_field
@@ -73,7 +73,7 @@ class GroundlineOmissionMetric(BaseMetric):
         self.reason: str | None = None
         self.error: str | None = None
         self.disclaimer: str | None = None
-        """groundline's disclaimer for the last check's result."""
+        """groundline's disclaimer for the last evaluation's result."""
 
     # A property replaces DeepEval's plain `threshold` attribute, so that
     # setting a different threshold raises an error. Setting 0.5 is allowed,
@@ -128,10 +128,10 @@ class GroundlineOmissionMetric(BaseMetric):
         return self.error is None and self.success is True
 
     def _clear(self) -> None:
-        """Clear the last check's result before a new check.
+        """Clear the last evaluation's result before a new one.
 
-        Without this, a check that raises would leave the previous result in
-        place, and `is_successful()` would report it as this check's.
+        Without this, an evaluation that raises would leave the previous result
+        in place, and `is_successful()` would report it as this evaluation's.
         """
         self.score = None
         self.success = None

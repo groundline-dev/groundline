@@ -71,7 +71,7 @@ pass it to the job as `GROUNDLINE_API_KEY` from your CI's secret store. The
 metric never shows the key in DeepEval's report, saved results or error
 messages.
 
-## Run a check
+## Run an evaluation
 
 <!-- not run: needs a groundline deployment -->
 ```python
@@ -94,19 +94,19 @@ evaluate([test_case], [GroundlineOmissionMetric()])
 ```
 
 The report shows a "Groundline Omission" row with a score, the threshold, PASS
-or FAIL, and the missing facts, such as "Missing: The patient is allergic to
+or FAIL, and the omitted facts, such as "Missing: The patient is allergic to
 penicillin."
 
 This test case is set up the way DeepEval's `SummarizationMetric` expects, so
 you can add `GroundlineOmissionMetric()` to test cases you already run with it.
 
-Each test case runs one paid check on your groundline deployment, and
+Each test case runs one paid evaluation on your groundline deployment, and
 `evaluate()` runs up to 20 test cases at once by default. To run fewer at a
 time, for example to stay under your deployment's rate limit, pass
 `async_config=AsyncConfig(max_concurrent=5)`, with `AsyncConfig` imported from
 `deepeval.evaluate`.
 
-DeepEval saves each run's results, including the missing facts this metric
+DeepEval saves each run's results, including the omitted facts this metric
 reports, to `.deepeval/` in the folder you run from. It also uploads them to
 Confident AI if you're logged in there. Use test data you're allowed to store
 in both places.
@@ -122,7 +122,7 @@ first of these fields that has text:
 
 A test case written for any of those metrics works as it is. Several items in
 one field are joined into one source. If the summary or all three source fields
-are empty, the check fails with an error that names them.
+are empty, the metric raises an error that names them.
 
 Test cases for `FaithfulnessMetric` and `HallucinationMetric` keep a prompt in
 `input`. If such a test case has nothing in its context fields, the metric
@@ -156,17 +156,17 @@ let you make those stricter or looser.
 ## The disclaimer
 
 DeepEval's report has no column for the disclaimer. To see it, create the metric
-with `verbose_mode=True`: each check then prints the disclaimer, along with the
+with `verbose_mode=True`: each evaluation then prints the disclaimer, along with the
 field the source came from, the score and the reason.
 
 If you call `measure()` yourself, the metric's `disclaimer` attribute also holds
-it. `evaluate()` runs each check on a copy of the metric, so under `evaluate()`
+it. `evaluate()` runs each evaluation on a copy of the metric, so under `evaluate()`
 use `verbose_mode=True` instead.
 
 ## Errors
 
 The metric raises the SDK's errors, such as `AuthenticationError` for a rejected
-key or `GroundlineTimeoutError` for a check that took too long. All of them
+key or `GroundlineTimeoutError` for an evaluation that took too long. All of them
 subclass `GroundlineError` (see the
 [SDK guide](../groundline-client/README.md#errors)). The SDK retries temporary
 failures first. An answer that doesn't make sense, such as a flagged summary

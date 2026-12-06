@@ -349,7 +349,7 @@ The generated code is exempt from ruff's style and formatting rules, since the g
 
 ## The DeepEval package
 
-`packages/groundline-deepeval-client/` holds `groundline-deepeval-client`, a DeepEval metric that runs groundline's omission check through the SDK. The user guide is in the package's README.
+`packages/groundline-deepeval-client/` holds `groundline-deepeval-client`, a DeepEval metric that runs groundline's omission evaluator through the SDK. The user guide is in the package's README.
 
 The code is in three modules, so that a change to DeepEval's test cases, or to the API's responses, means editing only one of them:
 
@@ -378,7 +378,7 @@ sequenceDiagram
     M-->>D: Score, pass or fail and reason for the report
 ```
 
-When a check fails, DeepEval gets the error and stops the run, unless `evaluate()` was given `error_config=ErrorConfig(ignore_errors=True)`. The errors are:
+When an evaluation fails, DeepEval gets the error and stops the run, unless `evaluate()` was given `error_config=ErrorConfig(ignore_errors=True)`. The errors are:
 
 - `ValueError` from the translator, when the test case has no source or no summary.
 - The SDK's errors, through the adapter, when the API answers with an error or can't be reached.

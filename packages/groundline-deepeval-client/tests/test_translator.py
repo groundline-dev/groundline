@@ -120,7 +120,7 @@ def result(flagged: bool, score: float, missing: list[str] | None = None):
     return OmissionResult(
         flagged=flagged,
         score=score,
-        missing_facts=missing or [],
+        omitted_facts=missing or [],
         disclaimer="The disclaimer.",
     )
 
@@ -137,7 +137,7 @@ def test_pass_or_fail_follows_flagged(flagged: bool, score: float, success: bool
     assert (outcome.success, outcome.score) == (success, score)
 
 
-def test_the_reason_lists_the_missing_facts_without_the_disclaimer():
+def test_the_reason_lists_the_omitted_facts_without_the_disclaimer():
     outcome = outcome_from(result(True, 0.25, ["Penicillin allergy.", "Motrin dose."]))
     assert outcome.reason.startswith("Missing:"), outcome.reason
     assert "Penicillin allergy." in outcome.reason, outcome.reason

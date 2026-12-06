@@ -1,10 +1,10 @@
-"""Calls groundline's omission check through the SDK and checks its answer.
+"""Runs groundline's omission evaluator through the SDK and checks its answer.
 
 This is the only module that reads the API's response fields, and it imports
 nothing from DeepEval. Each call opens and closes its own `GroundlineClient`.
 DeepEval never signals the end of a run, so a client kept between calls would
 never be closed and would leave connections open. It would also fail when async
-checks run in separate event loops.
+evaluations run in separate event loops.
 """
 
 from dataclasses import dataclass
@@ -28,7 +28,7 @@ class OmissionResult:
     """True when the summary leaves out a fact serious enough to flag."""
     score: float
     """From 0 to 1, higher is better; a flagged result scores below 0.5."""
-    missing_facts: list[str]
+    omitted_facts: list[str]
     """Each omitted fact, as one statement."""
     disclaimer: str
     """What the result can and can't tell a reviewer."""
@@ -62,7 +62,7 @@ def _checked_result(response: OmissionsResponse) -> OmissionResult:
     return OmissionResult(
         flagged=response.flagged,
         score=float(score),
-        missing_facts=[finding.statement for finding in response.findings],
+        omitted_facts=[finding.statement for finding in response.findings],
         disclaimer=response.metadata.disclaimer,
     )
 
@@ -81,7 +81,7 @@ def require_url_and_key(api_url: str | None, api_key: Secret | None) -> None:
 def check_omissions(
     *, api_url: str | None, api_key: Secret | None, source: str, summary: str
 ) -> OmissionResult:
-    """Check `summary` against `source` and return what the API found.
+    """Run the omission evaluator on `source` and `summary`, and return what it found.
 
     When `api_url` or `api_key` is `None`, the SDK reads it from its
     environment variable.

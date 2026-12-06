@@ -50,7 +50,7 @@ def test_the_adapter_sends_the_texts_and_returns_what_the_api_found(
     assert result == OmissionResult(
         flagged=True,
         score=0.25,
-        missing_facts=["Fact A.", "Fact B."],
+        omitted_facts=["Fact A.", "Fact B."],
         disclaimer=DISCLAIMER,
     )
     [request] = fake_groundline.requests
