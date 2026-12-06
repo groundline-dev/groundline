@@ -22,6 +22,11 @@ class Secret:
 
     __str__ = __repr__
 
+    def __deepcopy__(self, memo: dict[int, object]) -> "Secret":
+        # The key never changes, so a deep copy can share this object. Without
+        # this, copy.deepcopy would fall back to pickling and raise below.
+        return self
+
     def __reduce__(self) -> NoReturn:
         # Pickled bytes can be saved to a file or sent to another process, so
         # pickling would copy the key there.

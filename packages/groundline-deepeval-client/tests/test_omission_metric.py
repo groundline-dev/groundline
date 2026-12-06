@@ -5,6 +5,7 @@ object the developer created, so tests of a run read its results.
 """
 
 import asyncio
+import copy
 import pickle
 from pathlib import Path
 from typing import Any, Literal
@@ -141,6 +142,24 @@ def test_the_threshold_is_fixed_at_the_pass_line(fake_groundline: FakeGroundline
         metric.threshold = 0.8
     assert "0.5" in str(raised.value), str(raised.value)
     assert metric.threshold == 0.5
+
+
+def test_setting_the_threshold_to_0_5_is_allowed(fake_groundline: FakeGroundline):
+    # DeepEval sets threshold to the cached value, 0.5, when it restores a
+    # cached result. Raising there would stop the run.
+    metric = make_metric(fake_groundline)
+    metric.threshold = 0.5
+    assert metric.threshold == 0.5
+
+
+def test_a_metric_can_be_deep_copied_without_copying_the_key_out(
+    fake_groundline: FakeGroundline,
+):
+    # copy.deepcopy falls back to pickling, which the key's wrapper refuses.
+    metric = make_metric(fake_groundline)
+    copied = copy.deepcopy(metric)
+    assert copied.api_key is metric.api_key
+    assert SECRET_KEY not in repr(vars(copied))
 
 
 def test_verbose_mode_prints_the_disclaimer_and_where_the_source_came_from(

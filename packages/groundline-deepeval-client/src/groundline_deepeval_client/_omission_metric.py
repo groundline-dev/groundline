@@ -1,6 +1,6 @@
 """The DeepEval metric for groundline's omission check."""
 
-from typing import Any, NoReturn
+from typing import Any
 
 from deepeval.metrics import BaseMetric
 from deepeval.test_case import LLMTestCase
@@ -87,14 +87,17 @@ class GroundlineOmissionMetric(BaseMetric):
         """groundline's disclaimer for the last check's result."""
 
     # A property replaces DeepEval's plain `threshold` attribute, so that
-    # setting the threshold raises an error.
+    # setting a different threshold raises an error. Setting 0.5 is allowed,
+    # because DeepEval does that when it restores a cached result.
     @property
     def threshold(self) -> float:  # pyright: ignore[reportIncompatibleVariableOverride]
         """Fixed at 0.5: a flagged result scores below it."""
         return FLAGGED_BELOW
 
     @threshold.setter
-    def threshold(self, value: Any) -> NoReturn:  # pyright: ignore[reportIncompatibleVariableOverride]
+    def threshold(self, value: Any) -> None:  # pyright: ignore[reportIncompatibleVariableOverride]
+        if value == FLAGGED_BELOW:
+            return
         raise AttributeError(
             f"The threshold is fixed at {FLAGGED_BELOW}: a summary passes when "
             f"groundline doesn't flag it, and a flagged summary scores below "
