@@ -1,0 +1,93 @@
+"""Calls groundline's omission check through the SDK and checks its answer.
+
+This is the only module that reads the API's response fields, and it imports
+nothing from DeepEval. Each call opens and closes its own `GroundlineClient`.
+DeepEval never signals the end of a run, so a client kept between calls would
+never be closed and would leave connections open. It would also fail when async
+checks run in separate event loops.
+"""
+
+from dataclasses import dataclass
+
+from groundline_client import (
+    GroundlineClient,
+    GroundlineError,
+    OmissionsRequest,
+    OmissionsResponse,
+)
+
+from ._secret import Secret
+
+FLAGGED_BELOW = 0.5
+"""A flagged result scores below 0.5, and an unflagged one scores 0.5 or more."""
+
+
+@dataclass(frozen=True)
+class OmissionResult:
+    flagged: bool
+    """True when the summary leaves out a fact serious enough to flag."""
+    score: float
+    """From 0 to 1, higher is better; a flagged result scores below 0.5."""
+    missing_facts: list[str]
+    """Each omitted fact, as one statement."""
+    disclaimer: str
+    """What the result can and can't tell a reviewer."""
+
+
+def _read(response: OmissionsResponse) -> OmissionResult:
+    """Return the fields the metric uses, after checking the answer is consistent.
+
+    Raises `GroundlineError` when `flagged` isn't true or false, when `score`
+    isn't a number from 0 to 1, or when `flagged` disagrees with `score`. The SDK
+    passes the API's values through without checking them. Without these checks,
+    a `score` of "high" would fail later with an unrelated `TypeError`, and a
+    score of 1.7 would appear in the report as a pass.
+    """
+    if not isinstance(response.flagged, bool):  # pyright: ignore[reportUnnecessaryIsInstance]
+        raise GroundlineError(
+            "The API's answer has a `flagged` that isn't true or false."
+        )
+    score = response.score
+    if isinstance(score, bool) or not isinstance(score, (int, float)):  # pyright: ignore[reportUnnecessaryIsInstance]
+        raise GroundlineError("The API's answer has a `score` that isn't a number.")
+    # NaN fails this too, because every comparison with NaN is false.
+    if not 0 <= score <= 1:
+        raise GroundlineError("The API's answer has a `score` outside 0 to 1.")
+    if response.flagged != (score < FLAGGED_BELOW):
+        raise GroundlineError(
+            "The API's answer disagrees with itself: flagged is "
+            f"{response.flagged} but the score is {score}, and a flagged "
+            f"result always scores below {FLAGGED_BELOW}."
+        )
+    return OmissionResult(
+        flagged=response.flagged,
+        score=float(score),
+        missing_facts=[finding.statement for finding in response.findings],
+        disclaimer=response.metadata.disclaimer,
+    )
+
+
+def check_omissions(
+    *, api_url: str | None, api_key: Secret | None, source: str, summary: str
+) -> OmissionResult:
+    """Check `summary` against `source` and return what the API found.
+
+    When `api_url` or `api_key` is `None`, the SDK reads it from its
+    environment variable.
+    """
+    request = OmissionsRequest(source=source, summary=summary)
+    with GroundlineClient(
+        api_url=api_url, api_key=None if api_key is None else api_key.reveal()
+    ) as client:
+        return _read(client.evaluate_omissions(request))
+
+
+async def check_omissions_async(
+    *, api_url: str | None, api_key: Secret | None, source: str, summary: str
+) -> OmissionResult:
+    """Async version of `check_omissions`."""
+    request = OmissionsRequest(source=source, summary=summary)
+    async with GroundlineClient(
+        api_url=api_url, api_key=None if api_key is None else api_key.reveal()
+    ) as client:
+        return _read(await client.evaluate_omissions_async(request))
