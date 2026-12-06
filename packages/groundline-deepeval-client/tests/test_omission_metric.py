@@ -13,6 +13,7 @@ from typing import Any, Literal
 import groundline_client as sdk
 import pytest
 from deepeval import evaluate  # pyright: ignore[reportUnknownVariableType]
+from deepeval.evaluate import CacheConfig
 from deepeval.evaluate.types import EvaluationResult
 from deepeval.metrics import ExactMatchMetric
 from deepeval.test_case import LLMTestCase
@@ -144,14 +145,6 @@ def test_the_threshold_is_fixed_at_the_pass_line(fake_groundline: FakeGroundline
     assert metric.threshold == 0.5
 
 
-def test_setting_the_threshold_to_0_5_is_allowed(fake_groundline: FakeGroundline):
-    # DeepEval sets threshold to the cached value, 0.5, when it restores a
-    # cached result. Raising there would stop the run.
-    metric = make_metric(fake_groundline)
-    metric.threshold = 0.5
-    assert metric.threshold == 0.5
-
-
 def test_a_metric_can_be_deep_copied_without_copying_the_key_out(
     fake_groundline: FakeGroundline,
 ):
@@ -264,6 +257,29 @@ def test_every_copy_evaluate_makes_reads_the_named_source_field(
     assert results_by_case(evaluation)["case"]["Groundline Omission"].error is None
     [request] = fake_groundline.requests
     assert request.body == {"source": "The note.", "summary": "The summary."}
+
+
+def test_a_cached_rerun_reuses_the_result_without_calling_the_api(
+    fake_groundline: FakeGroundline,
+):
+    # With the cache on, a rerun doesn't measure the test case again: DeepEval
+    # copies the saved result onto the metric, including its threshold of 0.5.
+    # A metric that refused that assignment stopped the run.
+    fake_groundline.reply(omission_reply(flagged=True, score=0.25))
+    cache = CacheConfig(use_cache=True, write_cache=True)
+
+    first, second = (
+        results_by_case(
+            evaluate(
+                [make_test_case()], [make_metric(fake_groundline)], cache_config=cache
+            )
+        )["case"]["Groundline Omission"]
+        for _ in range(2)
+    )
+
+    assert len(fake_groundline.requests) == 1
+    assert (second.score, second.success, second.error) == (0.25, False, None)
+    assert (first.score, first.success) == (second.score, second.success)
 
 
 def test_the_api_key_stays_out_of_the_metric_and_the_report(
