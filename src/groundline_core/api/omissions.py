@@ -99,7 +99,7 @@ class OmissionsResponse(CheckResponse[Literal["omissions"], OmissionsMetadata]):
                             "calls": 4,
                             "input_tokens": 3519,
                             "output_tokens": 1134,
-                            "cost_usd": 0.036756000000000004,
+                            "cost_usd": 0.036756,
                         },
                         "disclaimer": example_disclaimer(DEFAULT_PRESET),
                     },
@@ -142,12 +142,7 @@ async def omissions(
         result = await evaluate(
             request.source, request.summary, spec=spec, client=client, env_file=ENV_FILE
         )
-    response = build_check_response(
-        result,
-        response_model=OmissionsResponse,
-        metadata_model=OmissionsMetadata,
-        alarm_model=OmissionsAlarm,
-    )
+    response = build_check_response(result, OmissionsResponse)
     logger.info(
         "checked a summary: %s · %d omissions · %s",
         result_line(result),

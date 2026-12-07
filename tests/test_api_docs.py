@@ -123,12 +123,13 @@ def test_each_response_examples_numbers_agree_with_each_other(model: type[ApiMod
     assert example["score"] == pytest.approx(
         rescaled_score(alarm["score"], alarm["threshold"]), abs=1e-4
     )
-    # The alarm score is the highest confidence among the critical findings,
-    # with a partly recorded fact weighted down.
+    # The alarm score is the highest confidence among the critical findings.
+    # Only the omissions check weights a partly recorded fact down.
+    partial_weight = PARTIAL_WEIGHT if model is OmissionsResponse else 1
     assert alarm["score"] == pytest.approx(
         max(
             (
-                f["confidence"] * (PARTIAL_WEIGHT if f["verdict"] == "partial" else 1)
+                f["confidence"] * (partial_weight if f["verdict"] == "partial" else 1)
                 for f in findings
                 if f["severity"] == "critical"
             ),

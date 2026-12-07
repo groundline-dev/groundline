@@ -148,12 +148,7 @@ async def commissions(
         result = await evaluate(
             request.source, request.summary, spec=spec, client=client, env_file=ENV_FILE
         )
-    response = build_check_response(
-        result,
-        response_model=CommissionsResponse,
-        metadata_model=CommissionsMetadata,
-        alarm_model=CommissionsAlarm,
-    )
+    response = build_check_response(result, CommissionsResponse)
     logger.info(
         "checked a summary: %s · %d commissions · %s",
         result_line(result),

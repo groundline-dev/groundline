@@ -9,7 +9,7 @@ written to be safe, or left to `groundline_core.api.errors`, which never repeats
 import logging
 from collections.abc import AsyncGenerator, Generator
 from contextlib import contextmanager
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -332,20 +332,16 @@ def model_client() -> ModelClient | None:
     return None
 
 
-def alarm_of[A: Alarm](alarm: Alarm, model: type[A]) -> A:
-    """The result's alarm in the endpoint's own `Alarm` model, which says what
-    that check's alarm score is."""
-    return model(score=alarm.score, threshold=alarm.threshold, level=alarm.level)
-
-
 def build_check_response[R: CheckResponse[Any, Any]](
-    result: EvaluationResult,
-    *,
-    response_model: type[R],
-    metadata_model: type[Metadata[Any]],
-    alarm_model: type[Alarm],
+    result: EvaluationResult, response_model: type[R]
 ) -> R:
     """A finished check's result as the endpoint's own response."""
+    # The response model's fields name its metadata and alarm models, so a
+    # caller can't pair it with another check's.
+    metadata_model = cast(
+        type[Metadata[Any]], response_model.model_fields["metadata"].annotation
+    )
+    alarm_model = cast(type[Alarm], metadata_model.model_fields["alarm"].annotation)
     return response_model(
         evaluation_type=result.evaluation_type,
         flagged=result.flagged,
@@ -354,7 +350,11 @@ def build_check_response[R: CheckResponse[Any, Any]](
         counts=result.counts,
         metadata=metadata_model(
             pipeline=result.pipeline,
-            alarm=alarm_of(result.alarm, alarm_model),
+            alarm=alarm_model(
+                score=result.alarm.score,
+                threshold=result.alarm.threshold,
+                level=result.alarm.level,
+            ),
             usage=result.usage,
             disclaimer=result.disclaimer,
         ),

@@ -1098,7 +1098,7 @@
               "pipeline": "omission_all_opus",
               "usage": {
                 "calls": 4,
-                "cost_usd": 0.036756000000000004,
+                "cost_usd": 0.036756,
                 "input_tokens": 3519,
                 "output_tokens": 1134
               }
