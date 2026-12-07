@@ -419,6 +419,8 @@ A PyPI account holder and a repository admin do this once, before a package's fi
 .github/workflows/         ci.yml, the checks on every pull request, and release.yml and
                            release-sdk.yml, which publish groundline-core and groundline-client
                            (see Releasing)
+.github/PULL_REQUEST_TEMPLATE.md
+                           the sections GitHub fills in for every new pull request
 Dockerfile                 the app image
 docs/                      the library guide (library.md), the AWS guide, decision records (adr/)
 compose.yaml               the stack: Postgres, the setup service and the app
