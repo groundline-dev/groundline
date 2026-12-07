@@ -3,6 +3,8 @@ name = "groundline-deepeval-client"
 version = "0.1.0"
 description = "A DeepEval metric that checks summaries for omissions with the groundline API."
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.13"
 # DeepEval is left out on purpose. Developers install this package into a
 # project that already has DeepEval, and if it were listed here, pip could
