@@ -9,7 +9,7 @@ written to be safe, or left to `groundline_core.api.errors`, which never repeats
 import logging
 from collections.abc import AsyncGenerator, Generator
 from contextlib import contextmanager
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -31,7 +31,13 @@ from groundline_core._core.deadline import check_deadline
 from groundline_core._disclaimer import full_disclaimer
 from groundline_core._evaluate import default_registry, model_users
 from groundline_core._evaluators.report import usage_text
-from groundline_core._result import Alarm, Counts, Finding, Usage
+from groundline_core._result import (
+    Alarm,
+    Counts,
+    EvaluationResult,
+    Finding,
+    Usage,
+)
 from groundline_core._settings import ENV_FILE, missing_key_error, read_settings
 from groundline_core.api.errors import (
     AUTHENTICATION_UNAVAILABLE,
@@ -338,10 +344,33 @@ def model_client() -> ModelClient | None:
     return None
 
 
-def alarm_of[A: Alarm](alarm: Alarm, model: type[A]) -> A:
-    """The result's alarm in the endpoint's own `Alarm` model, which says what
-    that check's alarm score is."""
-    return model(score=alarm.score, threshold=alarm.threshold, level=alarm.level)
+def build_check_response[R: CheckResponse[Any, Any]](
+    result: EvaluationResult, response_model: type[R]
+) -> R:
+    """A finished check's result as the endpoint's own response."""
+    # The response model's fields name its metadata and alarm models, so a
+    # caller can't pair it with another check's.
+    metadata_model = cast(
+        type[Metadata[Any]], response_model.model_fields["metadata"].annotation
+    )
+    alarm_model = cast(type[Alarm], metadata_model.model_fields["alarm"].annotation)
+    return response_model(
+        evaluation_type=result.evaluation_type,
+        flagged=result.flagged,
+        score=result.score,
+        findings=result.findings,
+        counts=result.counts,
+        metadata=metadata_model(
+            pipeline=result.pipeline,
+            alarm=alarm_model(
+                score=result.alarm.score,
+                threshold=result.alarm.threshold,
+                level=result.alarm.level,
+            ),
+            usage=result.usage,
+            disclaimer=result.disclaimer,
+        ),
+    )
 
 
 @contextmanager
