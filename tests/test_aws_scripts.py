@@ -321,6 +321,29 @@ def test_status_reminds_to_destroy_a_server_that_terminated(tmp_path: Path):
     assert result.sent_commands() == []
 
 
+def test_status_separates_other_project_notices_after_a_terminated_server(
+    tmp_path: Path,
+):
+    accounts = ("234567890123", "345678901234")
+    workspaces = tmp_path / "checkout/infra/terraform.tfstate.d"
+    for account in accounts:
+        state = workspaces / account / "terraform.tfstate"
+        state.parent.mkdir(parents=True)
+        state.write_text(json.dumps({"outputs": {"instance_id": {"value": INSTANCE}}}))
+
+    result = run(STATUS, tmp_path, deadline_world("terminated", "0"))
+
+    assert result.returncode == 1, result.output
+    assert "\n\n\n" not in result.output
+    assert "has terminated" in result.output
+    for account in accounts:
+        assert (
+            f"\n\nYou also have a test deployment in account {account}."
+            in result.output
+        )
+    assert result.output.endswith("Needs attention: see above.\n\n")
+
+
 def test_reset_deadline_moves_the_deadline_to_the_limit_from_now_by_default(
     tmp_path: Path,
 ):

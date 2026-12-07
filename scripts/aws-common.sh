@@ -1089,12 +1089,14 @@ summary_row() {
   fi
 }
 
-# review_summary INTRO ROWS [LOCKED_ROWS]: show the rows under INTRO, numbered,
-# and LOCKED_ROWS, which can't change, without numbers; let the developer
-# change rows by number until Enter keeps them all.
+# review_summary INTRO ROWS [LOCKED_ROWS [LOCKED_NOTE]]: show the rows under
+# INTRO, numbered, and LOCKED_ROWS without numbers, with a note on each.
+# Let the developer change rows by number until Enter keeps them all.
 review_summary() {
   local intro="$1" key number count
+  local locked_note="${4:-}"
   local -a keys
+  [ -n "$locked_note" ] || locked_note="can't change once the deployment exists"
   set -f
   # shellcheck disable=SC2206  # one row a word; globbing is off
   keys=($2)
@@ -1104,7 +1106,7 @@ review_summary() {
     echo
     explain "$intro"
     for key in ${3:-}; do
-      summary_row - "$(summary_label "$key")" "$(summary_text "$key") (can't change once the deployment exists)"
+      summary_row - "$(summary_label "$key")" "$(summary_text "$key") ($locked_note)"
     done
     number=0
     for key in "${keys[@]}"; do
@@ -1352,16 +1354,17 @@ shared_project_warning() {
   fi
 }
 
-# other_deployments: say which other AWS projects still hold a deployment of
-# yours, read from their Terraform state, and how to reach it.
+# other_deployments [no_leading_blank]: say which other AWS projects still hold
+# a deployment of yours, read from their Terraform state, and how to reach it.
 other_deployments() {
-  local state other
+  local state other leading="${1:-}"
   for state in "$workspaces_dir"/*/terraform.tfstate; do
     [ -f "$state" ] || continue
     other="$(basename "$(dirname "$state")")"
     [ "$other" != "$account" ] || continue
     [ -n "$(jq -r '.outputs.instance_id.value // empty' "$state" 2>/dev/null)" ] || continue
-    echo
+    [ "$leading" = no_leading_blank ] || echo
+    leading=""
     explain "You also have a test deployment in account $other."
     bullet "To check it or delete it, run make aws-project and choose that project, then make aws-status or make aws-destroy."
   done

@@ -77,7 +77,10 @@ def stand_ins(checkout: Path, deploys: list[str], checks: list[str]):
         + ' rolls_back=${GROUNDLINE_ROLLS_BACK:-}"'
         + f' >>"{checkout}/deploys"\n'
         + 'case "$action" in *snapshot*) '
-        + record.format(change='.result.snapshot = \\"snap-1\\"')
+        + record.format(
+            change='.result.snapshot = \\"snap-1\\"'
+            ' | .result.server_changing = \\"yes\\"'
+        )
         + " ;; esac\n"
         + 'case "$action" in *fail*) exit 1 ;; esac\n'
     )
@@ -131,6 +134,28 @@ def test_already_up_to_date_asks_nothing_and_only_checks(checkout: Path):
     assert "ok: all good: staging runs aaaaaaa at https://203.0.113.7" in shown
     assert not (checkout / "aws-deploy-called").exists()
     assert (checkout / "aws-smoke-test-called").exists()
+
+
+@pytest.mark.parametrize("running_ref", [NEW, OLD], ids=["up to date", "upgrade"])
+def test_dirty_branch_only_asks_when_deploying(checkout: Path, running_ref: str):
+    lasting(checkout, name="alice", lifetime="disposable")
+    stub_children(checkout)
+    world = running_world(branch="topic", uncommitted_changes=True)
+    world["outputs"].update(git_ref=running_ref, lifetime="disposable")
+
+    result, _ = invoke(checkout, "aws-up", world, "" if running_ref == NEW else "n\n")
+
+    shown = aws_fakes.flat(result.stdout + result.stderr)
+    if running_ref == NEW:
+        assert result.returncode == 0, shown
+        assert "Already up to date" in shown
+        assert "You have uncommitted changes." not in shown
+        assert (checkout / "aws-smoke-test-called").exists()
+    else:
+        assert result.returncode != 0, shown
+        assert "You have uncommitted changes." in shown
+        assert "commit your changes, then run make aws-up again" in shown
+    assert not (checkout / "aws-deploy-called").exists()
 
 
 def test_an_upgrade_lists_the_commits_it_adds(checkout: Path):
@@ -289,6 +314,24 @@ def test_an_upgrade_that_stops_before_its_snapshot_doesnt_go_back(checkout: Path
     assert len(deploys(checkout)) == 1
 
 
+def test_a_failed_key_store_after_the_snapshot_doesnt_go_back(checkout: Path):
+    lasting(checkout)
+    (checkout / ".env").write_text("ANTHROPIC_API_KEY=sk-ant-api03-a-new-one\n")
+    world = running_world(plan=CREATE_SERVER, put_parameter_error="AccessDenied")
+
+    result, world = invoke(checkout, "aws-up", world, "\n1\n", REPLACE_KEY="1")
+
+    assert result.returncode != 0
+    shown = aws_fakes.flat(result.stdout + result.stderr)
+    assert "couldn't store your Anthropic API key" in shown
+    assert "rolled back" not in shown
+    assert not applies(world)
+    run = record(checkout)
+    assert run["outcome"] == "failed"
+    assert run["result"]["snapshot"] in world["snapshots"]
+    assert "rollback" not in run["result"]
+
+
 def test_an_older_commit_that_fails_says_how_to_go_forward_again(checkout: Path):
     lasting(checkout)
     stand_ins(checkout, ["ok"], ["fail"])
@@ -429,12 +472,19 @@ def test_a_rollback_applies_its_plan_without_asking(checkout: Path):
 # --- A disposable deployment whose time ran out ---
 
 
-def test_an_expired_disposable_deployment_shows_its_saved_settings(checkout: Path):
+def test_an_expired_disposable_deployment_locks_project_name_and_lifetime(
+    checkout: Path,
+):
     lasting(checkout, name="alice", lifetime="disposable")
     stub_children(checkout)
 
     # Its server terminated itself; Enter deploys it again.
-    result, _ = invoke(checkout, "aws-up", aws_fakes.new_world(), "\n")
+    world = aws_fakes.new_world(
+        outputs=dict(RUNNING, lifetime="disposable"),
+        existing={"i-test": "terminated"},
+        data_outputs={},
+    )
+    result, _ = invoke(checkout, "aws-up", world, "\n")
 
     assert result.returncode == 0, result.stdout + result.stderr
     shown = aws_fakes.flat(result.stdout)
@@ -442,7 +492,19 @@ def test_an_expired_disposable_deployment_shows_its_saved_settings(checkout: Pat
         shown
     )
     assert "from your settings in infra/terraform.tfvars" in shown
-    assert "2) Deployment name alice" in shown
+    assert (
+        "run make aws-destroy to remove what's left, then make aws-up to start fresh."
+        in shown
+    )
+    assert not any(
+        f"{number}) {label}" in shown
+        for number in range(1, 8)
+        for label in ("AWS project", "Deployment name", "Lifetime")
+    )
+    assert "AWS project Test project (123456789012), in eu-north-1 (locked)" in shown
+    assert "Deployment name alice (locked)" in shown
+    assert "Lifetime disposable:" in shown
+    assert "1) Email alerts to" in shown
     assert (checkout / "aws-deploy-called").exists()
 
 

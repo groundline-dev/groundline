@@ -122,4 +122,8 @@ run "the_budget_emails_at_half_and_all_of_actual_cost" {
     ])
     error_message = "Each notification should email budget_alert_email when actual cost passes its percentage."
   }
+  assert {
+    condition     = output.budget_alert_email == "alerts@example.com"
+    error_message = "The budget alert email output should match the notification address."
+  }
 }

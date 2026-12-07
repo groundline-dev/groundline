@@ -29,7 +29,10 @@ running_ref="$(optional_output git_ref)"
   || fail "the server doesn't say which commit it runs, so applying settings would change its code too. Run make aws-up instead."
 
 load_settings
-saved_email="$s_email" saved_budget="$s_budget" saved_access="$s_access"
+saved_email="$(optional_output budget_alert_email)"
+saved_budget="$(optional_output budget_amount)"
+saved_access="$(optional_output access_mode)"
+saved_email="${saved_email:-$s_email}" saved_budget="${saved_budget:-$s_budget}" saved_access="${saved_access:-$s_access}"
 review_summary "$name's settings, as saved in infra/terraform.tfvars:" "email budget access" "project name lifetime"
 record_decision project "$(project_label), $region" previous
 record_decision deployment_name "$name" previous
@@ -45,7 +48,9 @@ access_words() {
 }
 changes=()
 [ "$s_email" = "$saved_email" ] || changes+=("email alerts to: $saved_email → $s_email")
-[ "$s_budget" = "$saved_budget" ] || changes+=("budget: $(budget_threshold "$saved_budget" 100) → $(budget_threshold "$s_budget" 100) a month")
+# Terraform can print a number differently from how it was saved in the file.
+awk -v saved="$saved_budget" -v wanted="$s_budget" 'BEGIN { exit (saved != wanted) }' \
+  || changes+=("budget: $(budget_threshold "$saved_budget" 100) → $(budget_threshold "$s_budget" 100) a month")
 [ "$s_access" = "$saved_access" ] || changes+=("access: $(access_words "$saved_access") → $(access_words "$s_access")")
 if [ "${#changes[@]}" = 0 ]; then
   record '.plan.summary = ["nothing to change"]'

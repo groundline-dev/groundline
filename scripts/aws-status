@@ -42,9 +42,9 @@ if [ -z "$instance" ]; then
   fi
   fail "you have nothing deployed to $(project_label): run make aws-up"
 fi
-# Runs on exit, so it also follows a failure, such as a terminated server,
-# before the verdict.
-exit_actions=(other_deployments needs_attention)
+# On failure, the error already ends with a blank line. On success, the
+# notices are printed below, before What next.
+exit_actions=('other_deployments no_leading_blank' needs_attention)
 
 require_running
 explain "The server ($instance) is running in $(project_label) at $(terraform -chdir=infra output -raw app_url)"

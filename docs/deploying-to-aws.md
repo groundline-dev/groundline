@@ -56,7 +56,7 @@ make aws-destroy   # when you're done
 
 - **A running server** is upgraded: a lasting deployment to the latest `main`, and a disposable one to your branch's last pushed commit, or to `main` if you're on it. If nothing differs, it says "Already up to date" and only checks the server.
 - **A lasting deployment whose data `make aws-destroy` kept** gets a new server with that data, after a summary of its saved settings.
-- **No server**, such as after a disposable deployment's time limit: it shows the summary again with your saved settings, then deploys.
+- **No server:** it shows the summary again with your saved settings, then deploys. After a disposable deployment expires, its AWS project, deployment name and lifetime stay locked. To change them, run `make aws-destroy` to remove what's left, then `make aws-up` to start fresh.
 
 Every run ends with the path of its [run record](#run-records).
 
@@ -242,7 +242,7 @@ The alert covers the whole AWS project, so it counts every deployment in it. A l
 
 ### Changing settings
 
-`make aws-settings` shows a running deployment's settings as the summary does, from `infra/terraform.tfvars`. Email alerts, Budget and Access can change. The AWS project, deployment name and lifetime are shown without numbers, since they can't change once the deployment exists. If you change something, it lists the changes, saves them and applies them through `make aws-deploy`, which shows its plan and asks. The server keeps the commit it runs, its data and its address, and `make aws-smoke` then checks it. If you don't approve the plan, `infra/terraform.tfvars` goes back to how it was.
+`make aws-settings` shows a running deployment's settings as the summary does, from `infra/terraform.tfvars`. Email alerts, Budget and Access can change. The AWS project, deployment name and lifetime are shown without numbers, since they can't change once the deployment exists. It compares those settings with the deployed values, lists the changes, saves them and applies them through `make aws-deploy`, which shows its plan and asks. The server keeps the commit it runs, its data and its address, and `make aws-smoke` then checks it. If you don't approve the plan, `infra/terraform.tfvars` goes back to how it was. If the apply fails after you approve it, run `make aws-settings` again to apply the saved settings.
 
 To change anything else, edit `infra/terraform.tfvars`. `make aws-up` notices a changed `access_mode` or `app_settings` and applies it, even when there's no new commit. Other settings, such as `instance_type` or `data_volume_gib`, wait for the next upgrade. To apply them now, run `REF=<the commit it runs> make aws-deploy` (`make aws-status` shows the commit).
 
@@ -317,7 +317,7 @@ Deploying another commit to a running server upgrades it in place, over SSM. The
 
 On a lasting deployment, `make aws-deploy` takes a snapshot of the data volume before a commit newer than any that has run on it runs: on an in-place upgrade, a replaced server (a change to `infra/bootstrap.sh.tftpl` replaces it), or a server started on data `make aws-destroy` kept. It takes the snapshot after you approve the plan and before Terraform changes anything, waits for it to complete, then deletes the older one. Each snapshot's `groundline-pre-upgrade` tag holds the commit it was taken before. Deploying that commit or an older one keeps the snapshot, since it's still the way back from that commit: a settings change, a retry, a rollback, or going forward again after one. Data with no snapshot yet gets one. Only a completed snapshot counts: if one doesn't complete, nothing on the server changes, and the next run waits for it again, or takes a new one if it failed. If AWS can't list the snapshots, nothing on the server changes. The plan says which commit the server moves to.
 
-**Going back on its own.** When an upgrade moves a lasting deployment to a newer commit, the plan says it will go back if the upgrade fails. If the upgrade step fails, or `make aws-smoke` fails afterwards, `make aws-up` deploys the commit the server ran before without asking again, checks it, and exits with 1; the run record's outcome is `rolled-back`. Only the code goes back: the data stays as the new commit left it, and the pre-upgrade snapshot is kept, whether this upgrade took it or kept the one it had. So retrying an upgrade that went back goes back again if it fails. If the new commit changed the database, the old one may not work with it; restore the snapshot as below.
+**Going back on its own.** When an upgrade moves a lasting deployment to a newer commit, the plan says it will go back if the upgrade fails. Once the snapshot is ready and the server can start changing, a failure in the upgrade or in `make aws-smoke` afterwards makes `make aws-up` deploy the commit the server ran before. It does so without asking again, checks it, and exits with 1. The run record's outcome is `rolled-back`. Only the code goes back: the data stays as the new commit left it, and the pre-upgrade snapshot is kept, whether this upgrade took it or kept the one it had. So retrying an upgrade that went back goes back again if it fails. If the new commit changed the database, the old one may not work with it; restore the snapshot as below.
 
 It doesn't go back:
 

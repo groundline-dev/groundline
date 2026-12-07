@@ -63,6 +63,8 @@ import time
 from pathlib import Path
 from typing import Any, cast
 
+APPLY_STARTED = "Fake Terraform is applying and ready for Ctrl-C."
+
 
 def flat(text: str) -> str:
     """TEXT with every run of whitespace as one space.
@@ -280,6 +282,7 @@ def _apply_like_terraform(world: dict[str, Any]) -> bool:
             raise SystemExit(1)
 
     signal.signal(signal.SIGINT, interrupted)
+    print(APPLY_STARTED, flush=True)
     while time.monotonic() < deadline:
         time.sleep(0.05)
     return world["apply_interrupts"] == 0
@@ -448,6 +451,8 @@ def _reply(
             # keeps only how long it was, not the key itself.
             if options.get("--value") != "file:///dev/stdin":
                 raise AWSError("FakeAWSRefused", "PutParameter", "key in arguments")
+            if world.get("put_parameter_error"):
+                raise AWSError(world["put_parameter_error"], "PutParameter")
             if world["parameter_exists"] and "--overwrite" not in options:
                 raise AWSError("ParameterAlreadyExists", "PutParameter", "")
             world["parameter_exists"] = True

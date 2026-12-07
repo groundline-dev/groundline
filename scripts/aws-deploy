@@ -279,10 +279,12 @@ esac
 # before_server_apply: what waits for the server's plan to be approved and
 # comes before it's applied: the pre-upgrade snapshot, then a new Anthropic API
 # key from make aws-up, so a failed snapshot leaves the server and the stored
-# key as they were. Each runs once, however often this is called.
+# key as they were. Each runs once, however often this is called. Record
+# when the server can start changing, so a failed apply can roll back.
 before_server_apply() {
   snapshot_before_upgrade
   store_pending_key
+  record_result server_changing yes
 }
 approved_in_advance="$server_approved" \
   before_apply=before_server_apply cancel_message="$canceled" plan_and_apply infra "Terraform configuration is unchanged for ${commit:0:7}; checking live HTTPS access next." \

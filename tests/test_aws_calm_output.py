@@ -10,7 +10,6 @@ finish the change it's making, and says so; a second stops it at once.
 import json
 import os
 import re
-import select
 import signal
 import stat
 import subprocess
@@ -113,21 +112,20 @@ def interrupt(checkout: Path, world: dict[str, Any], times: int):
     assert process.stdin and process.stdout and process.stderr
     process.stdin.write(b"1\n")
     process.stdin.close()
-    seen = b""
+    process.stdin = None  # Keep communicate() from flushing the closed pipe.
     deadline = time.monotonic() + 20
-    while b"Deleting the server and what it uses..." not in seen:
-        assert time.monotonic() < deadline, seen
-        ready, _, _ = select.select([process.stdout], [], [], 0.1)
-        if ready:
-            seen += os.read(process.stdout.fileno(), 4096)
-    time.sleep(0.5)  # until the fake terraform is applying
+    while not any(
+        aws_fakes.APPLY_STARTED in log.read_text() for log in run_logs(checkout)
+    ):
+        assert time.monotonic() < deadline, "Fake Terraform did not start applying."
+        time.sleep(0.05)
     for _ in range(times):
         os.killpg(process.pid, signal.SIGINT)
         time.sleep(0.3)
     out, err = process.communicate(timeout=20)
     return (
         process.returncode,
-        (seen + out).decode(),
+        out.decode(),
         err.decode(),
         json.loads(world_file.read_text()),
     )

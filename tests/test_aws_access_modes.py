@@ -42,7 +42,10 @@ def invoke(
 case "$*" in
   'config user.email') echo alerts@example.com ;;
   'branch --show-current') echo main ;;
+  for-each-ref*) echo refs/remotes/origin/topic ;;
+  'remote get-url origin') echo https://github.com/example/groundline.git ;;
   show*) echo groundline-allowed-cidr ;;
+  'rev-parse --short HEAD') echo aaaaaaa ;;
   *rev-parse*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
 esac
 """,
@@ -55,6 +58,12 @@ esac
             )
         if name == "git" and world.get("branch"):
             source = source.replace("echo main ;;", f"echo {world['branch']} ;;", 1)
+        if name == "git" and world.get("uncommitted_changes"):
+            source = source.replace(
+                'case "$*" in',
+                'case "$*" in\n  status*) echo " M README.md" ;;',
+                1,
+            )
         if name == "git" and world.get("newer_commit"):
             source = source.replace(
                 "case", 'if [ "$1" = merge-base ]; then exit 1; fi\ncase', 1

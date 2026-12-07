@@ -170,6 +170,30 @@ def test_a_name_in_use_is_refused_when_typed(checkout: Path):
     assert 'deployment_name = "staging2"' in saved(checkout)
 
 
+def test_a_saved_name_running_elsewhere_is_guessed_again(checkout: Path):
+    (checkout / "infra/terraform.tfvars").write_text(LASTING_SETTINGS)
+    stub_children(checkout)
+    world = aws_fakes.new_world(
+        data_outputs={}, running=[{"name": "production", "lifetime": "disposable"}]
+    )
+
+    result, _ = invoke(checkout, "aws-up", world, "\n\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    shown = aws_fakes.flat(result.stdout)
+    assert (
+        "production is already used in this project, so the name is a guess again."
+        in aws_fakes.flat(result.stderr)
+    )
+    assert "2) Deployment name production-2" in shown
+    assert 'deployment_name = "production-2"' in saved(checkout)
+    assert record(checkout)["decisions"]["deployment_name"] == {
+        "value": "production-2",
+        "source": "default",
+    }
+    assert (checkout / "aws-deploy-called").exists()
+
+
 def test_a_lasting_deployment_of_your_branch_needs_its_name_typed(checkout: Path):
     # Lasting, then your branch, then Enter, then the wrong name.
     result, _ = invoke(
@@ -262,15 +286,56 @@ def test_settings_put_the_file_back_if_the_plan_isnt_approved(checkout: Path):
     assert saved(checkout) == LASTING_SETTINGS
 
 
-def test_settings_with_nothing_changed_deploy_nothing(checkout: Path):
+@pytest.mark.parametrize("deployed_budget", ["", "35"], ids=["no output", "same"])
+def test_settings_with_nothing_changed_deploy_nothing(
+    checkout: Path, deployed_budget: str
+):
     settings_checkout(checkout)
+    settings_file = checkout / "infra/terraform.tfvars"
+    settings_file.write_text(LASTING_SETTINGS.replace('"35"', '"35.00"'))
+    world = running_world()
+    world["outputs"]["budget_amount"] = deployed_budget
 
-    result, _ = invoke(checkout, "aws-settings", running_world(), "\n")
+    result, _ = invoke(checkout, "aws-settings", world, "\n")
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "ok: nothing changed: production keeps its settings." in result.stdout
     assert not (checkout / "deploy-ref").exists()
     assert record(checkout)["plan"]["summary"] == ["nothing to change"]
+
+
+def test_settings_applies_saved_email_when_the_deployed_email_differs(checkout: Path):
+    (checkout / "infra/terraform.tfvars").write_text(LASTING_SETTINGS)
+    (checkout / "scripts/aws-smoke-test").write_text("#!/bin/sh\n")
+    world = running_world(
+        plan={
+            "variables": {},
+            "resource_changes": [
+                {
+                    "mode": "managed",
+                    "type": "aws_budgets_budget",
+                    "change": {"actions": ["update"]},
+                }
+            ],
+        },
+        pending_outputs={"budget_alert_email": "alerts@example.com"},
+    )
+    world["outputs"].update(
+        auto_terminate_hours="0",
+        budget_alert_email="old@example.com",
+        budget_amount="35",
+        access_mode="unrestricted",
+        lifetime="lasting",
+    )
+
+    result, world = invoke(checkout, "aws-settings", world, "\n1\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    shown = aws_fakes.flat(result.stdout)
+    assert "email alerts to: old@example.com → alerts@example.com" in shown
+    assert "nothing changed" not in shown
+    assert world["outputs"]["budget_alert_email"] == "alerts@example.com"
+    assert record(checkout)["plan"]["approved"] is True
 
 
 def test_settings_need_a_running_server(checkout: Path):

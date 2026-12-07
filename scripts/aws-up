@@ -15,8 +15,9 @@
 # - A running server is upgraded: a lasting deployment to the latest main, a
 #   disposable one to your branch's last pushed commit, or with make
 #   aws-upgrade, to TO. If nothing differs, it says it's already up to date and
-#   only checks the server. If an upgrade of a lasting deployment fails, it goes
-#   back to the commit that ran before, as the plan says, and exits with 1.
+#   only checks the server. If an upgrade of a lasting deployment moves
+#   forward and fails after it starts changing the server, it goes back to
+#   the commit that ran before, as the plan says, and exits with 1.
 # - A lasting deployment whose data make aws-destroy kept gets a new server,
 #   with that data, after a summary of its saved settings.
 # - Otherwise, such as after a disposable server's time limit, it shows the
@@ -151,17 +152,26 @@ case "$state" in
     else
       load_settings ask
       src_project="$project_source"
-      # The folder's own deployment doesn't count as using its name.
-      taken="$(grep -vxF -- "$s_name" <<<"$taken" || true)"
       s_branch=branch src_branch=default
       { [ "$s_lifetime" != lasting ] && ! on_main; } || s_branch=main
       if [ "$state" = expired-disposable ]; then
+        # The folder's own deployment doesn't count as using its name.
+        taken="$(grep -vxF -- "$s_name" <<<"$taken" || true)"
         echo
         explain "$s_name's server has terminated, probably because its time limit passed. Enter deploys it again with these settings."
+        explain "To change the locked settings, run make aws-destroy to remove what's left, then make aws-up to start fresh."
+      elif name_taken "$s_name"; then
+        answer_warn "$s_name is already used in this project, so the name is a guess again."
+        src_name=default
+        guess_name "$s_lifetime"
       fi
       intro="Here's what will be deployed, from your settings in infra/terraform.tfvars:"
     fi
-    review_summary "$intro" "project name email lifetime budget access branch"
+    if [ "$state" = expired-disposable ]; then
+      review_summary "$intro" "email budget access branch" "project name lifetime" "locked"
+    else
+      review_summary "$intro" "project name email lifetime budget access branch"
+    fi
     record_settings
     guard_lasting_folder "$s_name" "$s_lifetime"
     [ "$s_branch" = main ] || [ "$s_lifetime" != lasting ] || lasting_branch_guard "$s_name" "$branch" none
@@ -284,10 +294,8 @@ target_main() {
   export REPOSITORY_URL
 }
 
-# target_branch: your branch's last commit, pushed first if it isn't yet. The
-# server clones it from whichever GitHub remote has it, such as your fork, so
-# nobody needs to push to groundline-dev/groundline.
-target_branch() {
+# confirm_dirty_branch: check that deploying the last commit is what you want.
+confirm_dirty_branch() {
   if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     echo
     explain "You have uncommitted changes. The server gets its code from GitHub, so it runs your last commit, $(git rev-parse --short HEAD), without them."
@@ -296,6 +304,12 @@ target_branch() {
     confirm "Deploy $(git rev-parse --short HEAD) without your uncommitted changes?" \
       || fail "commit your changes, then run make aws-up again"
   fi
+}
+
+# target_branch: your branch's last commit, pushed first if it isn't yet. The
+# server clones it from whichever GitHub remote has it, such as your fork, so
+# nobody needs to push to groundline-dev/groundline.
+target_branch() {
   git fetch --quiet --all --prune
   if ! remote_with HEAD >/dev/null; then
     remote="$(git config "branch.$branch.remote" || echo origin)"
@@ -366,6 +380,9 @@ if [ "$state" = running ]; then
     [ "$current_ip/32" = "$(optional_output allowed_cidr)" ] || differs=yes
   fi
   [ -n "$differs" ] || kind=same
+fi
+if [ "$want" = branch ] && [ "$kind" != same ]; then
+  confirm_dirty_branch
 fi
 
 # target_words: the commit this run deploys, in words, for what it says.
@@ -470,8 +487,10 @@ roll_back() {
 }
 
 # rollback_ready: whether a failed upgrade goes back on its own: only a
-# lasting deployment moving forward, once its snapshot is taken.
-rollback_ready() { [ -n "$rolls_back" ] && [ -n "$(run_result snapshot)" ]; }
+# lasting deployment moving forward, with a snapshot, once server changes begin.
+rollback_ready() {
+  [ -n "$rolls_back" ] && [ -n "$(run_result snapshot)" ] && [ "$(run_result server_changing)" = yes ]
+}
 
 step "Step 2 of 3: deploy"
 if [ "$kind" = same ]; then
