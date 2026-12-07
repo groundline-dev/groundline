@@ -717,9 +717,9 @@ def test_every_run_ends_with_a_blank_line(
 
 def record_other_deployment(tmp_path: Path, account: str) -> None:
     """Record a server in another AWS project, in the checkout run() uses."""
-    state = tmp_path / "checkout/infra/terraform.tfstate.d" / account
-    state.mkdir(parents=True)
-    (state / "terraform.tfstate").write_text(
+    workspace = tmp_path / "checkout/infra/terraform.tfstate.d" / account
+    workspace.mkdir(parents=True)
+    (workspace / "terraform.tfstate").write_text(
         json.dumps({"outputs": {"instance_id": {"value": "i-0other"}}})
     )
 
@@ -739,8 +739,8 @@ def test_a_failing_status_names_the_other_deployment_and_ends_with_a_blank_line(
     result = run(STATUS, tmp_path, world)
 
     assert result.returncode != 0, result.output
-    assert (
-        "You also have a test deployment in account 111111111111." in result.output
+    assert "You also have a test deployment in account 111111111111." in (
+        aws_fakes.flat(result.output)
     ), result.output[-300:]
     assert result.output.endswith("\n\n"), result.output[-300:]
 
