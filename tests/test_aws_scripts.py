@@ -715,6 +715,36 @@ def test_every_run_ends_with_a_blank_line(
     assert result.output.endswith("\n\n"), result.output[-300:]
 
 
+def record_other_deployment(tmp_path: Path, account: str) -> None:
+    """Record a server in another AWS project, in the checkout run() uses."""
+    state = tmp_path / "checkout/infra/terraform.tfstate.d" / account
+    state.mkdir(parents=True)
+    (state / "terraform.tfstate").write_text(
+        json.dumps({"outputs": {"instance_id": {"value": "i-0other"}}})
+    )
+
+
+@pytest.mark.parametrize(
+    "world",
+    [
+        pytest.param(deadline_world("terminated", "0"), id="server-terminated"),
+        pytest.param(aws_fakes.new_world(), id="nothing-deployed"),
+    ],
+)
+def test_a_failing_status_names_the_other_deployment_and_ends_with_a_blank_line(
+    world: dict[str, Any], tmp_path: Path
+):
+    record_other_deployment(tmp_path, "111111111111")
+
+    result = run(STATUS, tmp_path, world)
+
+    assert result.returncode != 0, result.output
+    assert (
+        "You also have a test deployment in account 111111111111." in result.output
+    ), result.output[-300:]
+    assert result.output.endswith("\n\n"), result.output[-300:]
+
+
 @pytest.mark.parametrize(
     "mode,url",
     [
