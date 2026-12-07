@@ -261,8 +261,9 @@ next to them.
 Each method has an `_async` twin (`await client.health_async()`). Use `async with`
 if you call them: it closes both the sync and the async connections. A plain
 `with` can only close the sync ones, and warns if an async connection is left
-open. A client can't be used in a `with` block after it has made a call, or after
-its block has ended, so make the calls inside the block.
+open. A client can't enter a `with` block after it has made a call, so make the
+calls inside the block. Leaving a `with` block closes the client as `close()`
+does, and leaving an `async with` block closes it as `aclose()` does.
 
 For a client that lives as long as your app, close it yourself when the app shuts
 down. If you only make sync calls, use `close()`:
@@ -302,7 +303,7 @@ ended it can raise `RuntimeError: Event loop is closed`. `close()` leaves async
 connections open, without a warning, and async calls keep working after it.
 
 A closed client stays closed: a later call on a closed side raises
-`RuntimeError`, so create a new client. Calling either method twice is fine.
+`ClientClosedError`, so create a new client. Calling either method twice is fine.
 Don't close a client while one of its calls is still running.
 
 `health()` and `ready()` send the API key too, though those two routes are public
@@ -313,10 +314,8 @@ A method returns the parsed response model, or raises an error (see
 
 ## Errors
 
-Every error the SDK raises on purpose is a `GroundlineError`, except the
-`RuntimeError` for using a closed client (see
-[Methods and connections](#methods-and-connections)). Catch `GroundlineError` to
-handle all of the others, or catch a subclass to decide what to do:
+Every error the SDK raises on purpose is a `GroundlineError`. Catch that to
+handle all of them, or catch a subclass to decide what to do:
 
 | Error | Raised for | What you can do |
 | --- | --- | --- |
@@ -330,7 +329,8 @@ handle all of the others, or catch a subclass to decide what to do:
 | `GroundlineError` itself | Anything else: a redirect, a 404, a status the API doesn't document, or an answer the SDK can't read | Check the URL. |
 
 `GroundlineSetupError` (a bad URL, key or option when you create the client) is
-a `GroundlineError` too, and still a `ValueError`. An error that doesn't come
+a `GroundlineError` too, and still a `ValueError`. `ClientClosedError` (using a
+closed client) is also a `RuntimeError`. An error that doesn't come
 from the HTTP layer, such as one in your own code, passes through as it is.
 
 ### Handling a 429

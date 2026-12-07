@@ -1,15 +1,14 @@
 """The errors the SDK raises.
 
 `GroundlineError` is the base: catch it to handle everything the SDK raises on
-purpose, except the `RuntimeError` for using a closed client, which is a mistake
-in the calling code. The subclasses say what the caller can do: fix the key
+purpose. The subclasses say what the caller can do: fix the key
 (`AuthenticationError`), wait (`RateLimitError`), fix the request
 (`InvalidRequestError`, `RequestTooLargeError`), or try again later
 (`ServerUnavailableError`, `GroundlineTimeoutError`; not when
 `should_retry_forbidden` is True, which means the server's setup needs fixing
 first). A plain `GroundlineError` means an answer the SDK doesn't recognize.
 `GroundlineSetupError` is raised when a client is created with a missing or
-unusable setting.
+unusable setting, and `ClientClosedError` when a closed client is used.
 
 Every message is fixed wording plus a status code, so it is safe to log or show
 to anyone: it never holds the source, the summary, the API key or the server's
@@ -50,8 +49,7 @@ def _safe_detail(detail: str) -> str:
 
 
 class GroundlineError(Exception):
-    """The base of every error the SDK raises on purpose, except the
-    `RuntimeError` for using a closed client.
+    """The base of every error the SDK raises on purpose.
 
     Raised by itself for an answer the SDK doesn't recognize: a redirect, a
     status the API doesn't document, or a reply it can't read.
@@ -137,3 +135,10 @@ class GroundlineSetupError(GroundlineError, ValueError):
     The message says which setting is wrong and how to set it. It never
     contains the value, because the value may be the API key.
     """
+
+
+class ClientClosedError(GroundlineError, RuntimeError):
+    """A call, or entering a `with` block, on a closed client. Create a new one."""
+
+    def __init__(self) -> None:
+        super().__init__("This client is closed. Create a new one.")

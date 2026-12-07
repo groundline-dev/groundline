@@ -290,3 +290,44 @@ def test_aclose_closes_the_sync_connection_even_if_the_async_close_fails(
         return sync_http
 
     assert asyncio.run(use()).is_closed
+
+
+def test_the_closed_client_error_is_a_groundline_error_and_a_runtime_error(
+    fake_server: FakeServer, api_key: str
+):
+    client = make_client(fake_server, api_key)
+    client.close()
+    with pytest.raises(sdk.ClientClosedError) as raised:
+        client.health()
+    assert isinstance(raised.value, sdk.GroundlineError)
+    assert isinstance(raised.value, RuntimeError)
+
+
+def test_a_with_block_leaves_the_client_closed(fake_server: FakeServer, api_key: str):
+    with make_client(fake_server, api_key) as client:
+        client.health()
+    with pytest.raises(RuntimeError, match=CLOSED):
+        client.health()
+    with pytest.raises(RuntimeError, match=CLOSED):
+        with client:
+            pass
+
+
+@pytest.mark.parametrize("made_a_call", [False, True])
+def test_an_async_with_block_leaves_the_client_closed(
+    made_a_call: bool, fake_server: FakeServer, api_key: str
+):
+    client = make_client(fake_server, api_key)
+
+    async def use() -> None:
+        async with client:
+            if made_a_call:
+                await client.health_async()
+        with pytest.raises(RuntimeError, match=CLOSED):
+            await client.health_async()
+
+    asyncio.run(use())
+    # No sync call was made in the block, and one now must not open a connection.
+    with pytest.raises(RuntimeError, match=CLOSED):
+        client.health()
+    assert http_clients(client)[0] is None

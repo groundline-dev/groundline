@@ -165,3 +165,11 @@ def test_an_api_key_passed_as_the_url_is_not_in_the_traceback_local_variables(
         sdk.GroundlineClient(keys.pop(kind), "http://example.test")
     keys.clear()  # the test's own frame must not hold the value
     assert SECRET_KEY not in with_locals(raised.value)
+
+
+def test_a_closed_client_error_does_not_hold_the_api_key_in_local_variables():
+    client = make_client("http://example.test", SECRET_KEY)
+    client.close()
+    with pytest.raises(sdk.ClientClosedError) as raised:
+        client.health()
+    assert SECRET_KEY not in with_locals(raised.value)

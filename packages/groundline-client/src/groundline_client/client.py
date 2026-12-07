@@ -20,7 +20,7 @@ from ._generated.models import (
     OmissionsResponse,
 )
 from ._http import AsyncErrorRaisingClient, ErrorRaisingClient, Limits
-from .errors import GroundlineError, GroundlineSetupError
+from .errors import ClientClosedError, GroundlineError, GroundlineSetupError
 
 # Retries and time limits (see the README). An attempt may take 150 s because the
 # server allows a check 120 s; the whole call, retries included, 180 s.
@@ -31,7 +31,6 @@ DEFAULT_TIMEOUT_SECONDS = 150.0
 
 URL_VARIABLE = "GROUNDLINE_API_URL"
 API_KEY_VARIABLE = "GROUNDLINE_API_KEY"
-_CLOSED_MESSAGE = "This client is closed. Create a new one."
 
 
 def _is_usable_url(url: str) -> bool:
@@ -224,16 +223,16 @@ class _ApiKeyHidingClient(AuthenticatedClient):
     def __init__(self, *, limits: Limits, **arguments: Any) -> None:
         super().__init__(**arguments)
         self._limits = limits
-        self.is_sync_closed = False
-        self.is_async_closed = False
+        self._is_sync_closed = False
+        self._is_async_closed = False
 
     def close_sync(self) -> None:
-        self.is_sync_closed = True
+        self._is_sync_closed = True
         if self._client is not None:
             self._client.close()
 
     async def close_async(self) -> None:
-        self.is_async_closed = True
+        self._is_async_closed = True
         if self._async_client is not None:
             await self._async_client.aclose()
 
@@ -257,8 +256,8 @@ class _ApiKeyHidingClient(AuthenticatedClient):
         }
 
     def get_httpx_client(self) -> httpx2.Client:
-        if self.is_sync_closed:
-            raise RuntimeError(_CLOSED_MESSAGE)
+        if self._is_sync_closed:
+            raise ClientClosedError()
         if self._client is None:
             self._client = ErrorRaisingClient(
                 limits=self._limits, **self._httpx_arguments()
@@ -266,8 +265,8 @@ class _ApiKeyHidingClient(AuthenticatedClient):
         return self._client
 
     def get_async_httpx_client(self) -> httpx2.AsyncClient:
-        if self.is_async_closed:
-            raise RuntimeError(_CLOSED_MESSAGE)
+        if self._is_async_closed:
+            raise ClientClosedError()
         if self._async_client is None:
             self._async_client = AsyncErrorRaisingClient(
                 limits=self._limits, **self._httpx_arguments()
@@ -297,7 +296,8 @@ class GroundlineClient:
 
     Each operation has a sync method and an `_async` one. Use the client in a
     `with` block (or `async with`) to close its connections when you are done, or
-    call `close()` or `aclose()`.
+    call `close()` or `aclose()`. Either way the side that was closed stays closed,
+    and using it raises `ClientClosedError`.
     A method returns the parsed result, and raises a `GroundlineError` (or one of
     its subclasses, see `errors.py`) for an error answer, a timeout, a
     connection failure, or an answer it can't read. A flagged summary is a
@@ -340,14 +340,14 @@ class GroundlineClient:
         return f"GroundlineClient(api_url={self._api_url!r})"
 
     def close(self) -> None:
-        """Close the sync connections. Later sync calls raise `RuntimeError`.
+        """Close the sync connections. Later sync calls raise `ClientClosedError`.
 
         Async connections stay open: use `aclose()` if you made async calls.
         """
         self._client.close_sync()
 
     async def aclose(self) -> None:
-        """Close the sync and async connections. Later calls raise `RuntimeError`.
+        """Close the sync and async connections. Later calls raise `ClientClosedError`.
 
         Await it in the same event loop as your async calls.
         """
@@ -374,8 +374,7 @@ class GroundlineClient:
                 RuntimeWarning,
                 stacklevel=2,
             )
-        if not self._client.is_sync_closed:  # `close()` was called in the block
-            self._client.__exit__(exc_type, exc, traceback)
+        self.close()
 
     async def __aenter__(self) -> Self:
         await self._client.__aenter__()
@@ -387,16 +386,7 @@ class GroundlineClient:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        # Close the sync connection too, if a sync call made one: closing a
-        # client that was never used would build one just to throw it away.
-        # A side already closed inside the block is left alone.
-        try:
-            if not self._client.is_async_closed:
-                await self._client.__aexit__(exc_type, exc, traceback)
-        finally:
-            has_sync_client = self._client._client is not None  # pyright: ignore[reportPrivateUsage]
-            if has_sync_client and not self._client.is_sync_closed:
-                self._client.__exit__(exc_type, exc, traceback)
+        await self.aclose()
 
     def evaluate_omissions(self, body: OmissionsRequest) -> OmissionsResponse:
         """Find the facts a summary leaves out (`POST /v1/omissions`)."""
