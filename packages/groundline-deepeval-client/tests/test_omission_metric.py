@@ -123,6 +123,21 @@ def test_a_check_that_fails_leaves_no_result_from_the_check_before_it(
     assert metric.is_successful() is False
 
 
+def test_an_error_left_by_an_earlier_run_doesnt_fail_a_later_check(
+    fake_groundline: FakeGroundline,
+):
+    # A synchronous evaluate() with ignore_errors=True measures the developer's
+    # own metric, not a copy, and leaves its error on it. A later check that
+    # succeeds should report a pass, not that old error.
+    metric = make_metric(fake_groundline)
+    metric.error = "GroundlineError: an error from an earlier run."
+
+    metric.measure(make_test_case())
+
+    assert metric.error is None
+    assert metric.is_successful() is True
+
+
 def test_an_unknown_source_field_fails_when_the_metric_is_created(
     fake_groundline: FakeGroundline,
 ):

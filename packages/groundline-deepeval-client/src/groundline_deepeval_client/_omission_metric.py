@@ -133,10 +133,14 @@ class GroundlineOmissionMetric(BaseMetric):
 
         Without this, an evaluation that raises would leave the previous result
         in place, and `is_successful()` would report it as this evaluation's.
+        It also clears `error`. A synchronous `evaluate()` measures this object
+        itself, not a copy, and with `ignore_errors=True` it leaves its error
+        here, which would make a later successful evaluation report a failure.
         """
         self.score = None
         self.success = None
         self.reason = None
+        self.error = None
         self.disclaimer = None
 
     def _record(self, source: ChosenSource, result: OmissionResult) -> float:
