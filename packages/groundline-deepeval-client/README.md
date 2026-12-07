@@ -100,7 +100,12 @@ penicillin."
 This test case is set up the way DeepEval's `SummarizationMetric` expects, so
 you can add `GroundlineOmissionMetric()` to test cases you already run with it.
 
-Each test case runs one paid evaluation on your groundline deployment, and
+Each test case usually runs one paid evaluation on your groundline deployment.
+It can run up to 3 when the deployment takes too long to answer (a 504): the SDK
+tries the request again, and each attempt pays for the model calls again (see
+[Retries and time limits](../groundline-client/README.md#retries-and-time-limits)).
+The metric doesn't let you change the SDK's retry settings yet.
+
 `evaluate()` runs up to 20 test cases at once by default. To run fewer at a
 time, for example to stay under your deployment's rate limit, pass
 `async_config=AsyncConfig(max_concurrent=5)`, with `AsyncConfig` imported from
