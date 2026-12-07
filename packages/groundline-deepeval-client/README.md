@@ -106,10 +106,19 @@ time, for example to stay under your deployment's rate limit, pass
 `async_config=AsyncConfig(max_concurrent=5)`, with `AsyncConfig` imported from
 `deepeval.evaluate`.
 
-DeepEval saves each run's results, including the omitted facts this metric
-reports, to `.deepeval/` in the folder you run from. It also uploads them to
-Confident AI if you're logged in there. Use test data you're allowed to store
-in both places.
+DeepEval keeps copies of your test cases and results in these places:
+
+- `.deepeval/` in the folder you run from, after every run. It holds each test
+  case's fields, including the source and summary, and each metric's reason,
+  which for this metric lists the omitted facts.
+- Your terminal, and so your CI logs. DeepEval 4.3.7 prints the `input` and
+  `actual_output` of each failing test case, and DeepEval 3.7 prints every
+  field of every test case.
+- Any HTML or Markdown report you ask for with
+  `DisplayConfig(file_output_dir=...)`.
+- Confident AI, if you're logged in there.
+
+Use test data you're allowed to store in all of these places.
 
 ## Where the source comes from
 
