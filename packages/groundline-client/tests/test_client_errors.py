@@ -226,6 +226,28 @@ def test_a_redirect_is_named_and_not_followed_and_its_target_is_not_repeated(
 
 
 @SYNC_AND_ASYNC
+def test_a_redirect_is_not_followed_even_when_the_caller_asks(
+    is_async: bool, fake_server: FakeServer, api_key: str
+):
+    fake_server.reply(
+        "GET", "/health", 302, {}, {"Location": f"{fake_server.url}/ready"}
+    )
+    generated = make_client(fake_server, api_key)._client
+    http = (
+        generated.get_async_httpx_client() if is_async else generated.get_httpx_client()
+    )
+    # Without the hook that drops `Location`, so only `send` stops the redirect.
+    http.event_hooks = {}
+    with pytest.raises(sdk.GroundlineError) as raised:
+        if is_async:
+            asyncio.run(http.get("/health", follow_redirects=True))
+        else:
+            http.get("/health", follow_redirects=True)
+    assert raised.value.status_code == 302
+    assert len(fake_server.requests) == 1
+
+
+@SYNC_AND_ASYNC
 @pytest.mark.parametrize(
     "body",
     [b"<html>maintenance</html>", b"", {"unexpected": "shape"}],

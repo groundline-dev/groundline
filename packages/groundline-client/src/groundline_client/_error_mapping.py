@@ -136,7 +136,7 @@ def error_for_status(
     the key shapes `GroundlineError` already redacts, in case the server or a
     proxy echoes it.
     """
-    if 300 <= status < 400:
+    if httpx2.codes.is_redirect(status):
         # No `detail`: the server's text could repeat the address it points to.
         return GroundlineError(
             f"The API answered with a redirect (status {status}). The SDK doesn't "

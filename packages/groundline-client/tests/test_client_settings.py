@@ -281,7 +281,7 @@ LOCAL_HTTP_NEEDS_OPT_IN = (
 )
 HTTP_ONLY_FOR_THIS_MACHINE = (
     "The API URL must use https://. http:// is only accepted for a server on "
-    "this machine."
+    "this machine: localhost, 127.0.0.1 or [::1]."
 )
 
 
@@ -327,10 +327,21 @@ def test_http_to_any_other_host_is_refused_without_echoing_the_url(
     assert str(raised.value) == HTTP_ONLY_FOR_THIS_MACHINE
 
 
-@pytest.mark.parametrize("opt_in", ["False", 1, None])
-def test_an_opt_in_that_is_not_true_or_false_is_refused(opt_in: Any, api_key: str):
+@pytest.mark.parametrize("url", ["https://example.test", "http://localhost:8000"])
+@pytest.mark.parametrize("opt_in", ["False", "true", 0, 1, None])
+def test_an_opt_in_that_is_not_true_or_false_is_refused(
+    opt_in: Any, url: str, api_key: str
+):
     with pytest.raises(sdk.GroundlineSetupError) as raised:
-        sdk.GroundlineClient(
-            "https://example.test", api_key, allow_insecure_http=opt_in
-        )
+        sdk.GroundlineClient(url, api_key, allow_insecure_http=opt_in)
     assert str(raised.value) == "allow_insecure_http= must be True or False."
+
+
+def test_a_bad_opt_in_is_reported_with_the_other_bad_options(api_key: str):
+    options: dict[str, Any] = {"allow_insecure_http": "true", "max_attempts": 0}
+    with pytest.raises(sdk.GroundlineSetupError) as raised:
+        sdk.GroundlineClient("http://localhost:8000", api_key, **options)
+    assert str(raised.value) == (
+        "allow_insecure_http= must be True or False. "
+        "max_attempts= must be a whole number of 1 or more."
+    )

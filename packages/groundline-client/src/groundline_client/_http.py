@@ -11,8 +11,9 @@ that isn't a success, and every failure to get an answer, into the SDK's error
 only ever sees a 2xx. The error is raised outside any `except` block, so it
 has no `__context__`: the `httpx2` error it replaces carries the request, and
 the request's headers hold the API key. They also drop a redirect's `Location`:
-`httpx2` reads it even when it won't follow it, and fails on one it can't parse
-as if the server couldn't be reached, which would be retried.
+`httpx2` reads it even when it won't follow it. If `httpx2` can't parse it, it
+raises the same error as for an unreachable server, and the SDK would retry that.
+Whatever a caller passes, they never follow a redirect.
 """
 
 import asyncio
@@ -264,7 +265,7 @@ def _error_for_answer(
 
 
 def _drop_redirect_target(response: httpx2.Response) -> None:
-    if 300 <= response.status_code < 400:
+    if httpx2.codes.is_redirect(response.status_code):
         response.headers.pop("location", None)
 
 
@@ -289,7 +290,7 @@ class ErrorRaisingClient(RetryingClient):
     ) -> httpx2.Response:
         try:
             response = super().send(
-                request, stream=stream, auth=auth, follow_redirects=follow_redirects
+                request, stream=stream, auth=auth, follow_redirects=False
             )
         except Exception as caught:
             error = error_for_failure(caught)
@@ -322,7 +323,7 @@ class AsyncErrorRaisingClient(AsyncRetryingClient):
     ) -> httpx2.Response:
         try:
             response = await super().send(
-                request, stream=stream, auth=auth, follow_redirects=follow_redirects
+                request, stream=stream, auth=auth, follow_redirects=False
             )
         except Exception as caught:
             error = error_for_failure(caught)

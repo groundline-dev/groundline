@@ -38,7 +38,7 @@ _THIS_MACHINE_HOSTS = ("localhost", "127.0.0.1", "::1")
 def _is_usable_url(url: str) -> bool:
     """http or https, a valid host, no user name, password, query or fragment.
 
-    Whether `http://` is allowed for that host is `_http_problem`'s question.
+    `_insecure_http_problem` decides whether `http://` is allowed for that host.
 
     A path such as `/api` is fine: the client adds each route after it.
     """
@@ -58,7 +58,7 @@ def _is_usable_url(url: str) -> bool:
     )
 
 
-def _http_problem(url: str, allow_insecure_http: object) -> str | None:
+def _insecure_http_problem(url: str, allow_insecure_http: object) -> str | None:
     """Why this usable URL may not be called over `http://`, or None if it may be.
 
     The API key goes with every request, so `http://` is only for a server on
@@ -70,9 +70,10 @@ def _http_problem(url: str, allow_insecure_http: object) -> str | None:
     if parts.host not in _THIS_MACHINE_HOSTS:
         return (
             "The API URL must use https://. http:// is only accepted for a "
-            "server on this machine."
+            "server on this machine: localhost, 127.0.0.1 or [::1]."
         )
-    if allow_insecure_http is not True:
+    # Any other value that isn't a bool is already reported by `_option_problems`.
+    if allow_insecure_http is False:
         return (
             "The API URL uses http://. To send your API key unencrypted to a "
             "server on this machine, pass allow_insecure_http=True."
@@ -203,8 +204,8 @@ def _resolve_url_and_api_key(
     api_key: str | None,
     allow_insecure_http: object,
     problems: list[str],
-) -> tuple[str, str] | GroundlineSetupError:
-    """The URL and API key to use, or the error to raise, saying which is wrong.
+) -> tuple[str, str, bool] | GroundlineSetupError:
+    """The URL, the API key and whether the URL is local HTTP, or the error to raise.
 
     `problems` holds what is already known to be wrong, and the error lists it
     too. The error is returned, not raised, so the API key is no longer a local
@@ -222,7 +223,7 @@ def _resolve_url_and_api_key(
             "or fragment "
             f"(from api_url= or {URL_VARIABLE})."
         )
-    elif http_problem := _http_problem(chosen_url, allow_insecure_http):
+    elif http_problem := _insecure_http_problem(chosen_url, allow_insecure_http):
         problems.append(http_problem)
     if chosen_api_key is None:
         if api_key is None:
@@ -235,7 +236,9 @@ def _resolve_url_and_api_key(
         )
     if problems or chosen_url is None or chosen_api_key is None:
         return GroundlineSetupError(" ".join(problems))
-    return chosen_url, chosen_api_key
+    # The only `http://` URLs accepted above are for this machine.
+    is_local_http = httpx2.URL(chosen_url).scheme == "http"
+    return chosen_url, chosen_api_key, is_local_http
 
 
 class _ApiKeyHidingClient(AuthenticatedClient):
@@ -370,10 +373,9 @@ class GroundlineClient:
         del api_url, api_key
         if isinstance(outcome, GroundlineSetupError):
             raise outcome
-        self._api_url, resolved_api_key = outcome
-        # An accepted `http://` URL is on this machine, and a proxy from the
-        # environment would receive the API key unencrypted, so ignore those.
-        is_local_http = httpx2.URL(self._api_url).scheme == "http"
+        self._api_url, resolved_api_key, is_local_http = outcome
+        # For local HTTP, a proxy from the environment would receive the API key
+        # unencrypted, so ignore those.
         self._client = _ApiKeyHidingClient(
             base_url=self._api_url,
             token=resolved_api_key,
