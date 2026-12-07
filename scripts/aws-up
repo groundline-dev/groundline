@@ -553,9 +553,8 @@ app_url="$(optional_output app_url)"
 if [ -n "$app_url" ]; then
   echo
   case "$kind" in
-    new) ok "$name is up and running at $app_url" ;;
-    upgraded) ok "$name is up and running ${REF:0:7} at $app_url" ;;
-    same) ok "all good: $name runs ${REF:0:7} at $app_url" ;;
+    new | upgraded) ok "$name is up and running at $app_url, on commit ${REF:0:7}." ;;
+    same) ok "$name is up and running at $app_url, on commit ${REF:0:7} (already up to date)." ;;
   esac
 fi
 what_next

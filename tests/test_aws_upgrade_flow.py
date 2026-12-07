@@ -131,7 +131,10 @@ def test_already_up_to_date_asks_nothing_and_only_checks(checkout: Path):
         "infra/terraform.tfvars matches the server."
     ) in shown
     assert "Checking the running server, without calling the model." in shown
-    assert "ok: all good: staging runs aaaaaaa at https://203.0.113.7" in shown
+    assert (
+        "ok: staging is up and running at https://203.0.113.7, on commit aaaaaaa "
+        "(already up to date)."
+    ) in shown
     assert not (checkout / "aws-deploy-called").exists()
     assert (checkout / "aws-smoke-test-called").exists()
 
@@ -201,7 +204,10 @@ def test_an_upgrade_lists_the_commits_it_adds(checkout: Path):
     assert "and 2 more" in shown
     assert "Waiting for the upgraded app to answer" in shown
     assert "make aws-upgrade TO=<commit>" in shown
-    assert "ok: staging is up and running aaaaaaa at https://203.0.113.7" in shown
+    assert (
+        "ok: staging is up and running at https://203.0.113.7, on commit aaaaaaa."
+        in shown
+    )
 
 
 def test_upgrading_without_to_says_how_to_upgrade_to_the_latest(checkout: Path):
