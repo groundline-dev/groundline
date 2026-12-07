@@ -16,6 +16,7 @@ PUBLIC_NAMES = [
     "RequestTooLargeError",
     "ServerUnavailableError",
     "GroundlineTimeoutError",
+    "ClientClosedError",
     "OmissionsRequest",
     "OmissionsResponse",
     "CommissionsRequest",
@@ -219,3 +220,25 @@ def test_an_unusable_url_message_says_it_came_from_api_url(api_key: str):
         sdk.GroundlineClient(api_url="ftp://example.test", api_key=api_key)
     assert f"from api_url= or {URL_VARIABLE}" in str(raised.value)
     assert "base_url" not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "bad_key", [b"SECRET", b"", bytearray(b"SECRET"), 8675309, ["SECRET"]]
+)
+def test_an_api_key_that_is_not_a_string_fails_without_echoing_it(
+    bad_key: Any, fake_server: FakeServer, api_key: str, monkeypatch: pytest.MonkeyPatch
+):
+    # The variable is set to show it isn't used instead of the bad argument.
+    monkeypatch.setenv(API_KEY_VARIABLE, api_key)
+    with pytest.raises(sdk.GroundlineSetupError) as raised:
+        sdk.GroundlineClient(api_url=fake_server.url, api_key=bad_key)
+    assert str(raised.value) == "api_key= must be a string."
+
+
+@pytest.mark.parametrize("bad_url", [b"http://SENTINEL", 8675309])
+def test_a_url_that_is_not_a_string_fails_without_echoing_it(
+    bad_url: Any, api_key: str
+):
+    with pytest.raises(sdk.GroundlineSetupError) as raised:
+        sdk.GroundlineClient(api_url=bad_url, api_key=api_key)
+    assert str(raised.value) == "api_url= must be a string."

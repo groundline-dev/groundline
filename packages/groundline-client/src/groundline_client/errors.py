@@ -8,7 +8,7 @@ purpose. The subclasses say what the caller can do: fix the key
 `should_retry_forbidden` is True, which means the server's setup needs fixing
 first). A plain `GroundlineError` means an answer the SDK doesn't recognize.
 `GroundlineSetupError` is raised when a client is created with a missing or
-unusable setting.
+unusable setting, and `ClientClosedError` when a closed client is used.
 
 Every message is fixed wording plus a status code, so it is safe to log or show
 to anyone: it never holds the source, the summary, the API key or the server's
@@ -135,3 +135,12 @@ class GroundlineSetupError(GroundlineError, ValueError):
     The message says which setting is wrong and how to set it. It never
     contains the value, because the value may be the API key.
     """
+
+
+class ClientClosedError(GroundlineError, RuntimeError):
+    """The client was used after it was closed, by a call or a new `with` block.
+    Create a new client.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("This client is closed. Create a new one.")
