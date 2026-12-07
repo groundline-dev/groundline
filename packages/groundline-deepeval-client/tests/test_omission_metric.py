@@ -7,6 +7,7 @@ object the developer created, so tests of a run read its results.
 import asyncio
 import copy
 import pickle
+import traceback
 from pathlib import Path
 from typing import Any, Literal
 
@@ -134,6 +135,14 @@ def test_an_unknown_source_field_fails_when_the_metric_is_created(
     message = str(raised.value)
     for named in ("retrieval_context", "context", "input", "summary"):
         assert named in message, message
+    # Tools such as pytest --showlocals, Rich and Sentry print a traceback's
+    # local variables. The key there should be hidden, never in plain text.
+    with_locals = "".join(
+        traceback.TracebackException.from_exception(
+            raised.value, capture_locals=True
+        ).format()
+    )
+    assert SECRET_KEY not in with_locals
 
 
 def test_the_threshold_is_fixed_at_the_pass_line(fake_groundline: FakeGroundline):

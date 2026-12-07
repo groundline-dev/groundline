@@ -42,17 +42,18 @@ class GroundlineOmissionMetric(BaseMetric):
         source_field: SourceField | None = None,
         verbose_mode: bool = False,
     ) -> None:
+        # A tool that prints a traceback's local variables would show the plain
+        # key, so it's hidden in a Secret and removed from this frame before
+        # anything below can raise. A copy made by evaluate() receives the
+        # stored Secret as `api_key`.
+        secret = Secret(api_key) if isinstance(api_key, str) else api_key
+        del api_key
         if source_field is not None and source_field not in SOURCE_FIELDS:
             raise ValueError(
                 "source_field must be one of "
                 + ", ".join(f'"{field}"' for field in SOURCE_FIELDS)
                 + f", not {source_field!r}."
             )
-        # A copy made by evaluate() receives the stored Secret as `api_key`.
-        secret = Secret(api_key) if isinstance(api_key, str) else api_key
-        # Remove the plain key from this frame, so a tool that prints a
-        # traceback's local variables can't show it.
-        del api_key
         require_url_and_key(api_url, secret)
 
         # evaluate() copies the metric by passing each attribute whose name
