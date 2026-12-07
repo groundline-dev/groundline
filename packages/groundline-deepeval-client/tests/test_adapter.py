@@ -7,6 +7,7 @@ imports nothing from DeepEval.
 import ast
 import asyncio
 from pathlib import Path
+from typing import Any
 
 import groundline_client as sdk
 import groundline_deepeval_client
@@ -62,18 +63,37 @@ def test_the_adapter_sends_the_texts_and_returns_what_the_api_found(
     assert request.headers["authorization"] == f"Bearer {SECRET_KEY}"
 
 
+def set_in(reply: dict[str, Any], path: tuple[str | int, ...], value: object):
+    """Set the value at `path`, a list of keys and list positions, in `reply`."""
+    parent: Any = reply
+    for key in path[:-1]:
+        parent = parent[key]
+    parent[path[-1]] = value
+
+
+# Each path leads to a field the adapter reads, and the value has the wrong type.
 @pytest.mark.parametrize(
-    ("field", "value"),
-    [("flagged", "yes"), ("score", "high")],
+    ("path", "value"),
+    [
+        (("flagged",), "yes"),
+        (("score",), "high"),
+        (("findings", 0, "statement"), None),
+        (("findings", 0, "statement"), 3),
+        (("metadata", "disclaimer"), None),
+    ],
+    ids=str,
 )
 def test_an_answer_with_a_wrongly_typed_field_raises_an_error_naming_it(
-    fake_groundline: FakeGroundline, field: str, value: str
+    fake_groundline: FakeGroundline, path: tuple[str | int, ...], value: object
 ):
-    # The SDK doesn't check types, so without the adapter's check a string
-    # would decide the test case's pass or fail.
-    reply = omission_reply()
-    reply[field] = value
+    # The SDK doesn't check types. Without the adapter's check, a string would
+    # decide the test case's pass or fail, and a statement or disclaimer that
+    # isn't text would raise a TypeError, which makes DeepEval pay for the
+    # evaluation a second time.
+    reply = omission_reply(missing=["Fact A."])
+    set_in(reply, path, value)
     fake_groundline.reply(reply)
+    field = str(path[-1])
 
     with pytest.raises(sdk.GroundlineError) as raised:
         run_check(fake_groundline, is_async=False)

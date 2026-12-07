@@ -38,10 +38,13 @@ def _checked_result(response: OmissionsResponse) -> OmissionResult:
     """Return the fields the metric uses, after checking the answer is consistent.
 
     Raises `GroundlineError` when `flagged` isn't true or false, when `score`
-    isn't a number from 0 to 1, or when `flagged` disagrees with `score`. The SDK
-    passes the API's values through without checking them. Without these checks,
-    a `score` of "high" would fail later with an unrelated `TypeError`, and a
-    score of 1.7 would appear in the report as a pass.
+    isn't a number from 0 to 1, when `flagged` disagrees with `score`, or when an
+    omitted fact's `statement` or the `disclaimer` isn't text. The SDK passes the
+    API's values through without checking them. Without these checks, a score
+    of 1.7 would appear in the report as a pass, and a wrong type would fail
+    later with a `TypeError`. DeepEval takes a `TypeError` from a metric to mean
+    it passed the metric the wrong arguments, so it calls the metric again. That
+    second call is a second paid evaluation, and its error stops the whole run.
     """
     if not isinstance(response.flagged, bool):  # pyright: ignore[reportUnnecessaryIsInstance]
         raise GroundlineError(
@@ -59,11 +62,19 @@ def _checked_result(response: OmissionsResponse) -> OmissionResult:
             f"{response.flagged} but the score is {score}, and a flagged "
             f"result always scores below {FLAGGED_BELOW}."
         )
+    omitted_facts = [finding.statement for finding in response.findings]
+    if not all(isinstance(fact, str) for fact in omitted_facts):  # pyright: ignore[reportUnnecessaryIsInstance]
+        raise GroundlineError(
+            "The API's answer has an omitted fact whose `statement` isn't text."
+        )
+    disclaimer = response.metadata.disclaimer
+    if not isinstance(disclaimer, str):  # pyright: ignore[reportUnnecessaryIsInstance]
+        raise GroundlineError("The API's answer has a `disclaimer` that isn't text.")
     return OmissionResult(
         flagged=response.flagged,
         score=float(score),
-        omitted_facts=[finding.statement for finding in response.findings],
-        disclaimer=response.metadata.disclaimer,
+        omitted_facts=omitted_facts,
+        disclaimer=disclaimer,
     )
 
 

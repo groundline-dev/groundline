@@ -14,7 +14,7 @@ from typing import Any, Literal
 import groundline_client as sdk
 import pytest
 from deepeval import evaluate  # pyright: ignore[reportUnknownVariableType]
-from deepeval.evaluate import CacheConfig
+from deepeval.evaluate import CacheConfig, ErrorConfig
 from deepeval.evaluate.types import EvaluationResult
 from deepeval.metrics import ExactMatchMetric
 from deepeval.test_case import LLMTestCase
@@ -289,6 +289,29 @@ def test_a_cached_rerun_reuses_the_result_without_calling_the_api(
     assert len(fake_groundline.requests) == 1
     assert (second.score, second.success, second.error) == (0.25, False, None)
     assert (first.score, first.success) == (second.score, second.success)
+
+
+def test_a_malformed_answer_is_recorded_as_an_error_after_one_paid_call(
+    fake_groundline: FakeGroundline,
+):
+    # With ignore_errors=True, a bad answer should cost one evaluation and
+    # show as an error on its test case. When the metric raised a TypeError
+    # instead, DeepEval called it a second time (a second paid evaluation),
+    # and the second TypeError stopped the run.
+    reply = omission_reply(flagged=True, score=0.25, missing=["Fact A."])
+    reply["findings"][0]["statement"] = None
+    fake_groundline.reply(reply)
+
+    evaluation = evaluate(
+        [make_test_case()],
+        [make_metric(fake_groundline)],
+        error_config=ErrorConfig(ignore_errors=True),
+    )
+
+    assert len(fake_groundline.requests) == 1
+    result = results_by_case(evaluation)["case"]["Groundline Omission"]
+    assert result.success is False
+    assert result.error is not None and "statement" in result.error, result.error
 
 
 def test_the_api_key_stays_out_of_the_metric_and_the_report(
