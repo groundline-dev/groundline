@@ -15,7 +15,9 @@ from groundline_core.profiles import load_builtin_profile
 from tests.disclaimer_helpers import clinical_disclaimer, one_line
 
 ROOT = Path(__file__).resolve().parents[1]
-READMES = [ROOT / "README.md", ROOT / "packages" / "groundline-client" / "README.md"]
+# Every package's README repeats the disclaimer. The tests find each one in
+# packages/, so a new package's README is checked as soon as it's added.
+READMES = [ROOT / "README.md", *sorted((ROOT / "packages").glob("*/README.md"))]
 
 
 def finance(sentence: str) -> DomainProfile:
@@ -65,7 +67,7 @@ def test_a_disclaimer_sentence_is_one_line_ending_in_punctuation(
     )
 
 
-def test_both_readmes_carry_the_core_and_the_clinical_sentence():
+def test_every_readme_carries_the_core_and_the_clinical_sentence():
     clinical = load_builtin_profile("clinical").disclaimer_sentence
     for readme in READMES:
         text = one_line(readme.read_text())
