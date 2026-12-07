@@ -216,7 +216,11 @@ def test_evaluate_reports_the_metric_the_way_it_reports_a_built_in_one(
     fake_groundline.reply(omission_reply(flagged=True, score=0.25, missing=["Fact A."]))
     case = make_test_case(summary="Same.", expected_output="Same.")
 
-    evaluation = evaluate([case], [make_metric(fake_groundline), ExactMatchMetric()])
+    # Our metric fills verbose_logs on every evaluation, as SummarizationMetric
+    # does. ExactMatchMetric fills it only with verbose_mode on, so it's on here.
+    evaluation = evaluate(
+        [case], [make_metric(fake_groundline), ExactMatchMetric(verbose_mode=True)]
+    )
 
     row = results_by_case(evaluation)["case"]
     ours, built_in = row["Groundline Omission"], row["Exact Match"]
@@ -304,6 +308,20 @@ def test_a_cached_rerun_reuses_the_result_without_calling_the_api(
     assert len(fake_groundline.requests) == 1
     assert (second.score, second.success, second.error) == (0.25, False, None)
     assert (first.score, first.success) == (second.score, second.success)
+
+
+def test_every_result_evaluate_returns_carries_the_disclaimer(
+    fake_groundline: FakeGroundline,
+):
+    # DeepEval returns, saves and uploads each metric's verbose_logs, but not
+    # the metric's own disclaimer attribute. Without verbose_mode the console
+    # doesn't show the disclaimer, so a reader of the saved results would see
+    # it only here.
+    evaluation = evaluate([make_test_case()], [make_metric(fake_groundline)])
+
+    logs = results_by_case(evaluation)["case"]["Groundline Omission"].verbose_logs
+    assert logs is not None and DISCLAIMER in logs, logs
+    assert "Source read from: context" in logs, logs
 
 
 @pytest.mark.parametrize("run_async", [True, False], ids=["async", "sync"])

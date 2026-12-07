@@ -169,13 +169,18 @@ let you make those stricter or looser.
 
 ## The disclaimer
 
-DeepEval's report has no column for the disclaimer. To see it, create the metric
-with `verbose_mode=True`: each evaluation then prints the disclaimer, along with the
-field the source came from, the score and the reason.
+Each result's `verbose_logs` holds the disclaimer and the field the source was
+read from. DeepEval saves `verbose_logs` in `.deepeval/` and uploads it to
+Confident AI, which shows it in the "Verbose logs" panel. In the results that
+`evaluate()` returns, it's at `result.test_results[i].metrics_data[j].verbose_logs`.
 
-If you call `measure()` yourself, the metric's `disclaimer` attribute also holds
-it. `evaluate()` runs each evaluation on a copy of the metric, so under `evaluate()`
-use `verbose_mode=True` instead.
+DeepEval doesn't print `verbose_logs` in the terminal, and its HTML and Markdown
+reports leave it out. To see the disclaimer in the terminal, create the metric
+with `verbose_mode=True`. Each evaluation then prints the disclaimer, the source
+field, the score and the reason.
+
+When you call `measure()` yourself, the metric's `disclaimer` attribute also
+holds the disclaimer.
 
 ## Errors
 

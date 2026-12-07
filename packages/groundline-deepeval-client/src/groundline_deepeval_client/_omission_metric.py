@@ -142,6 +142,7 @@ class GroundlineOmissionMetric(BaseMetric):
         self.reason = None
         self.error = None
         self.disclaimer = None
+        self.verbose_logs = None
 
     def _record(self, source: ChosenSource, result: OmissionResult) -> float:
         outcome = outcome_from(result)
@@ -149,10 +150,18 @@ class GroundlineOmissionMetric(BaseMetric):
         self.success = outcome.success
         self.reason = outcome.reason
         self.disclaimer = result.disclaimer
+        # DeepEval saves `verbose_logs` with each result in `.deepeval/`,
+        # returns it from `evaluate()` and uploads it to Confident AI, but
+        # leaves out the `disclaimer` attribute. Setting it on every evaluation
+        # keeps the disclaimer with each stored result. DeepEval's own metrics
+        # separate their log entries with a line holding a single space.
+        self.verbose_logs = (
+            f"Disclaimer: {result.disclaimer}\n \nSource read from: {source.field}"
+        )
         if self.verbose_mode:
-            # Printed to standard output, where DeepEval's own metrics print
-            # theirs. DeepEval's runner never prints `verbose_logs`, so setting
-            # that attribute would show nothing.
+            # DeepEval's runner never prints `verbose_logs`, so this print is
+            # the only way the console shows them. It goes to standard output,
+            # where DeepEval's own metrics print theirs.
             print(
                 f"{self.__name__}\n"
                 f"Source read from: {source.field}\n"
