@@ -5,9 +5,11 @@ purpose, except the `RuntimeError` for using a closed client, which is a mistake
 in the calling code. The subclasses say what the caller can do: fix the key
 (`AuthenticationError`), wait (`RateLimitError`), fix the request
 (`InvalidRequestError`, `RequestTooLargeError`), or try again later
-(`ServerUnavailableError`, `GroundlineTimeoutError`). A plain `GroundlineError`
-means an answer the SDK doesn't recognize. `GroundlineSetupError` is raised
-when a client is created with a missing or unusable setting.
+(`ServerUnavailableError`, `GroundlineTimeoutError`; not when
+`should_retry_forbidden` is True, which means the server's setup needs fixing
+first). A plain `GroundlineError` means an answer the SDK doesn't recognize.
+`GroundlineSetupError` is raised when a client is created with a missing or
+unusable setting.
 
 Every message is fixed wording plus a status code, so it is safe to log or show
 to anyone: it never holds the source, the summary, the API key or the server's
@@ -61,6 +63,7 @@ class GroundlineError(Exception):
         *,
         status_code: int | None = None,
         detail: str | None = None,
+        should_retry_forbidden: bool = False,
     ) -> None:
         # Redacted here, so `str`, `repr` and `args` are all clean.
         super().__init__(redact_keys(message))
@@ -69,6 +72,10 @@ class GroundlineError(Exception):
         self.detail = None if detail is None else _safe_detail(detail)
         """The server's own explanation, when it sent one in the documented
         shape, redacted and cut to 250 characters; otherwise None."""
+        self.should_retry_forbidden = should_retry_forbidden
+        """Whether the answer said `X-Should-Retry: false`, which the API sends
+        with a setup error: trying again won't help until the server's setup is
+        fixed."""
 
 
 class AuthenticationError(GroundlineError):
@@ -89,9 +96,15 @@ class RateLimitError(GroundlineError):
         *,
         status_code: int | None = None,
         detail: str | None = None,
+        should_retry_forbidden: bool = False,
         retry_after: float | None = None,
     ) -> None:
-        super().__init__(message, status_code=status_code, detail=detail)
+        super().__init__(
+            message,
+            status_code=status_code,
+            detail=detail,
+            should_retry_forbidden=should_retry_forbidden,
+        )
         self.retry_after = retry_after
         """The seconds the last answer's `Retry-After` header asked you to wait,
         or None when it was missing or unreadable."""
@@ -108,8 +121,8 @@ class RequestTooLargeError(GroundlineError):
 
 class ServerUnavailableError(GroundlineError):
     """The API couldn't answer (a 500, 502 or 503), or couldn't be reached.
-    Trying again later may work, except after a setup error, which `detail`
-    describes."""
+    Trying again later may work, unless `should_retry_forbidden` is True: then
+    it was a setup error, which `detail` describes."""
 
 
 class GroundlineTimeoutError(GroundlineError):

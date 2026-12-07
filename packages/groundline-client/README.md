@@ -242,16 +242,15 @@ asyncio.run(main())
 
 A check that raises `ServerUnavailableError` means the API couldn't run it. The
 error also covers a 500, a 502 and a server that can't be reached, so look at
-`error.status_code`. A 503 has two usual causes, and `error.detail` says which.
-"Authentication is unavailable" means the API can't reach its API-key storage (the
-database). The SDK retries it, so the error can arrive after up to
-`max_retry_seconds` (180 by default; see
-[Retries and time limits](#retries-and-time-limits)). A setup error, such as a
-missing or rejected Anthropic API key, comes with its own message and is raised
-on the first answer, because trying again won't help.
-If there's no detail, call `ready()`, since it checks the database and `health()`
-doesn't. If `ready()` works, look at the Anthropic API key. Only the person who
-runs the API can fix either.
+`error.status_code`. A 503 with `error.should_retry_forbidden` set to `True` is
+a setup error, such as a missing or rejected Anthropic API key. It is raised on
+the first answer, because trying again won't help, and `error.detail` says what
+to fix. When it is `False`, read `error.detail`. "Authentication is unavailable"
+means the API can't reach its API-key storage (the database). The SDK retries
+it, so the error can arrive after up to `max_retry_seconds` (180 by default; see
+[Retries and time limits](#retries-and-time-limits)). If there's no detail, call
+`ready()`, since it checks the database and `health()` doesn't. Only the person
+who runs the API can fix a setup error or the database.
 
 A check can take up to two minutes, because it makes several model calls. Read
 `flagged`, `score` and `findings` from the result, and show `metadata.disclaimer`
@@ -326,7 +325,7 @@ handle all of the others, or catch a subclass to decide what to do:
 | `RateLimitError` | a 429 | Wait `error.retry_after` seconds (`None` if the answer gave none). |
 | `InvalidRequestError` | a 400 or 422 | Fix the request; `error.detail` says where. |
 | `RequestTooLargeError` | a 413 | Send less text. |
-| `ServerUnavailableError` | a 500, 502 or 503, or the server couldn't be reached | Try again later. If `detail` describes a setup error, the person who runs the API has to fix it first. |
+| `ServerUnavailableError` | a 500, 502 or 503, or the server couldn't be reached | Try again later. If `error.should_retry_forbidden` is `True`, it was a setup error: the person who runs the API has to fix it first. |
 | `GroundlineTimeoutError` | a 504 or 408, or the call ran out of its time limits | Try again later, or raise the limits. |
 | `GroundlineError` itself | Anything else: a redirect, a 404, a status the API doesn't document, or an answer the SDK can't read | Check the URL. |
 
@@ -367,9 +366,10 @@ except GroundlineError as error:
     print(error, error.status_code, error.detail)
 ```
 
-Each error has `status_code` (`None` when there was no answer) and `detail`, the
-server's own explanation when it sent one in the documented shape (`None`
-otherwise, such as for a proxy's HTML page). `GroundlineError` here is a
+Each error has `should_retry_forbidden` (`True` only when the answer said
+`X-Should-Retry: false`), `status_code` (`None` when there was no answer) and
+`detail`, the server's own explanation when it sent one in the documented shape
+(`None` otherwise, such as for a proxy's HTML page). `GroundlineError` here is a
 different class from `groundline_core`'s, so catch the one from the package you
 call.
 

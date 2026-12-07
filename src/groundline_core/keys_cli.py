@@ -137,7 +137,7 @@ def _list() -> None:
         typer.echo("No API keys found.")
         return
     now = datetime.now(UTC)
-    rows = [["ID", "Name", "Prefix", "Status", "Expires (UTC)"]]
+    rows = [["ID", "Name", "Prefix", "Status", "Created (UTC)", "Expires (UTC)"]]
     for info in keys:
         status: str = info.status
         if (
@@ -146,8 +146,9 @@ def _list() -> None:
             and info.expires_at <= now
         ):
             status = "expired"
+        created = _utc(info.created_at)
         expiry = _expiry(info)
-        rows.append([str(info.id), info.name, info.prefix, status, expiry])
+        rows.append([str(info.id), info.name, info.prefix, status, created, expiry])
     widths = [max(_column_width(cell) for cell in column) for column in zip(*rows)]
     lines = [
         "  ".join(
@@ -159,9 +160,14 @@ def _list() -> None:
     typer.echo("\n".join(lines))
 
 
+def _utc(moment: datetime) -> str:
+    """A timestamp in UTC, in ISO 8601."""
+    return moment.astimezone(UTC).isoformat()
+
+
 def _expiry(info: APIKeyInfo) -> str:
     """The expiry in UTC, or "never"."""
-    return info.expires_at.astimezone(UTC).isoformat() if info.expires_at else "never"
+    return _utc(info.expires_at) if info.expires_at else "never"
 
 
 def _column_width(value: str) -> int:
