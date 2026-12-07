@@ -17,7 +17,7 @@ wizard_profile=groundline-deploy
 # account ID, in this folder.
 workspaces_dir=infra/terraform.tfstate.d
 
-# Colour and bold only where the output goes to a terminal, not to a file or a
+# Color and bold only where the output goes to a terminal, not to a file or a
 # log, and not when NO_COLOR is set (https://no-color.org) or the terminal can't
 # show it (TERM=dumb).
 plain_terminal() { [ -n "${NO_COLOR:-}" ] || [ "${TERM:-}" = dumb ]; }
@@ -39,7 +39,7 @@ case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
 esac
 
 # output_width FD: the columns to wrap at: the terminal's width (COLUMNS, if it's
-# set, as most tools honour it), but never more than 78, which keeps lines easy
+# set, as most tools honor it), but never more than 78, which keeps lines easy
 # to read; 78 when FD isn't a terminal. Worked out once, when this file is
 # sourced, so every line of a run wraps the same way.
 output_width() {
@@ -93,9 +93,9 @@ wrap_text() {
 
 # say WIDTH HANG FIRST TEXT [STYLE]: print TEXT wrapped at WIDTH columns. The
 # first line starts with FIRST, such as "  ok: ", which is HANG columns wide
-# without its colour codes; the lines after it are indented HANG spaces, so
+# without its color codes; the lines after it are indented HANG spaces, so
 # they line up under the text. STYLE, such as $bold, applies to the text of
-# each line, after wrapping, so colour codes never count towards the width.
+# each line, after wrapping, so color codes never count toward the width.
 say() {
   local width="$1" hang="$2" first="$3" text="$4" style="${5:-}" end="" pad index
   [ -z "$style" ] || end="$reset"
@@ -402,7 +402,7 @@ file_link() {
 # ACCOUNT, with their logs. The time comes first in each name, so they sort in
 # order.
 prune_runs() {
-  local records=() record_file index
+  local LC_ALL=C records=() record_file index
   for record_file in "$runs_dir"/*_"$1"_"$2"_*.json; do
     [ -e "$record_file" ] && records+=("$record_file")
   done
@@ -1244,7 +1244,7 @@ commit_count() { git rev-list --count "$1..$2" 2>/dev/null || true; }
 # kept_since NAME: the day make aws-destroy kept deployment NAME's data, such
 # as 2026-11-12, from its run record; nothing if there's no record of it.
 kept_since() {
-  local path latest=""
+  local LC_ALL=C path latest=""
   for path in "$runs_dir"/*_"${account:-}"_"$1"_destroy*.json; do
     [ -f "$path" ] && latest="$path"
   done
@@ -1297,8 +1297,8 @@ deployed_access_mode() {
 
 # store_pending_key: store the Anthropic API key make aws-up handed this script
 # on file descriptor 3, once. aws-deploy calls it once the server's plan is
-# approved, before Terraform applies it, so cancelling stores nothing, and
-# cancelling a run that would replace a key keeps the old one. With nothing to
+# approved, before Terraform applies it, so canceling stores nothing, and
+# canceling a run that would replace a key keeps the old one. With nothing to
 # approve, it's stored after the apply. The key goes from the pipe to the AWS
 # CLI's stdin: never in an argument, an environment variable or a file.
 store_pending_key() {
@@ -1311,7 +1311,7 @@ store_pending_key() {
   # printf is a shell builtin, so the key isn't in any process's arguments.
   printf '%s' "$key" | aws ssm put-parameter --region "$region" --name "$anthropic_parameter" \
     --type SecureString --value file:///dev/stdin ${GROUNDLINE_KEY_OVERWRITE:+--overwrite} >/dev/null \
-    || fail "couldn't store your Anthropic API key in $anthropic_parameter, so nothing was changed"
+    || fail "couldn't store your Anthropic API key in $anthropic_parameter, so the server wasn't changed"
   unset key
   if [ "$lifetime" = lasting ]; then
     check_ok "stored it in $(project_label)'s Parameter Store; make aws-destroy DATA=delete deletes it"
@@ -1589,7 +1589,7 @@ describe_deadline() {
   fi
 }
 
-# describe_commit PLAN_JSON: the commit an update of the server moves it to,
+# describe_commit PLAN_JSON: the commit an upgrade of the server moves it to,
 # from its groundline-git-ref tag, and whether that's older than the one it
 # runs, which is a rollback.
 describe_commit() {
@@ -1607,7 +1607,7 @@ describe_commit() {
   fi
 }
 
-# describe_settings PLAN_JSON: the app settings an update of the server
+# describe_settings PLAN_JSON: the app settings an upgrade of the server
 # changes, one a line, from its groundline-setting-<NAME> tags.
 describe_settings() {
   local change
@@ -1645,7 +1645,7 @@ join_names() {
 }
 
 # plan_changes: a jq filter for the resources a plan's JSON changes, as an
-# array. What counts as a change decides what's described, labelled and, in
+# array. What counts as a change decides what's described, labeled and, in
 # make_plan, approved in advance, so it's written once.
 plan_changes='[.resource_changes[]? | select(.mode == "managed" and .change.actions != ["no-op"])]'
 
@@ -1707,7 +1707,7 @@ describe_plan() {
         describe_limit
         ;;
       aws_instance:update)
-        bullet "update your server ($id) in place. It keeps its data."
+        bullet "upgrade your server ($id) in place. It keeps its data."
         describe_commit "$1"
         describe_settings "$1"
         ;;
@@ -1726,7 +1726,7 @@ describe_plan() {
   # Everything here except the server, the data volume and the address is free;
   # update this if that changes.
   [ -z "$created" ] || bullet "create its $(printf %s "$created" | join_names), which are free."
-  [ -z "$updated" ] || bullet "update its $(printf %s "$updated" | join_names)."
+  [ -z "$updated" ] || bullet "change its $(printf %s "$updated" | join_names)."
   [ -z "$deleted" ] || bullet "delete its $(printf %s "$deleted" | join_names)."
 }
 
@@ -1749,7 +1749,7 @@ show_plan() {
 
 # run_before_apply: run the function named in before_apply, if a caller set it
 # (as before_apply=NAME plan_and_apply ...), once a plan's changes are
-# approved and before they're made, so cancelling a plan skips it.
+# approved and before they're made, so canceling a plan skips it.
 run_before_apply() {
   if [ -n "${before_apply:-}" ]; then
     "$before_apply"
@@ -1794,7 +1794,7 @@ make_plan() {
   if [ "${allow_data_deletion:-}" != yes ] && jq -e '[.resource_changes[]?
     | select(.mode == "managed" and (.type == "aws_ebs_volume" or .type == "aws_eip")
       and (.change.actions | index("delete")))] | length > 0' <<<"$plan_json" >/dev/null; then
-    fail "this plan would delete the deployment's data volume or address, so nothing was changed. FULL_PLAN=1 shows Terraform's whole plan."
+    fail "this plan would delete the deployment's data volume or address, so it wasn't applied. FULL_PLAN=1 shows Terraform's whole plan."
   fi
   if jq -e "$plan_changes"' | all(.change.actions == ["create"])' <<<"$plan_json" >/dev/null; then
     planned_only_creates=yes

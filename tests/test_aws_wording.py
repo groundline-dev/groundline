@@ -1,4 +1,4 @@
-"""The wording from the first user test and the PR #48 review.
+"""Wording of the AWS scripts' messages, as the person running them reads it.
 
 Budgets accept $1,000 and say what the alerts will do in dollars; the access
 choices say who can reach the server; changing the AWS project asks first,

@@ -257,7 +257,7 @@ else
   fi
   if [ -n "$key" ]; then
     # Kept in this shell until step 2, which stores it once you approve the
-    # plan (store_pending_key), so cancelling stores nothing.
+    # plan (store_pending_key), so canceling stores nothing.
     pending_key=yes
     answer_ok "your Anthropic API key is stored once you approve the plan in step 2"
     # Only what happens to the key: the key itself never goes in the record.
@@ -336,7 +336,7 @@ case "$want" in
   commit)
     target_commit "$upgrade_to"
     # Callers rely on a lasting deployment, so code that isn't on main goes to
-    # it only once its name is typed (U6).
+    # it only once its name is typed.
     [ -n "$on_main_branch" ] || [ "$lifetime" != lasting ] || lasting_branch_guard "$name" "$upgrade_to" running
     ;;
 esac
@@ -359,7 +359,7 @@ if [ "$state" = running ]; then
   saved_settings="$(saved_app_settings)"
   [ -n "$saved_settings" ] && [ "$saved_settings" = "$(deployed_app_settings)" ] || differs=yes
   [ -z "${pending_key:-}" ] || differs=yes
-  # Restricted access allows one IP, so a new IP needs it updated.
+  # Restricted access allows one IP, so a new IP needs it changed.
   if [ "$access_mode" = restricted ] && [ -z "$differs" ]; then
     # Assigned first, so failing to find the IP stops here.
     current_ip="$(public_ipv4)"
@@ -395,11 +395,7 @@ esac
 
 if [ "$kind" = same ]; then
   echo
-  if [ "$want" = commit ]; then
-    ok "Already up to date: $name runs ${REF:0:7}, and infra/terraform.tfvars matches the server."
-  else
-    ok "Already up to date: $name runs $target_words, and infra/terraform.tfvars matches the server."
-  fi
+  ok "Already up to date: $name runs $target_words, and infra/terraform.tfvars matches the server."
 elif [ "$kind" = upgraded ]; then
   answer_ok "step 1 done: upgrading $name in $project to ${REF:0:7}${REF_NAME:+ ($REF_NAME)}"
   lead="$name runs ${running_ref:0:7}."

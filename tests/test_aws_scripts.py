@@ -655,7 +655,7 @@ def test_a_passing_smoke_test_ends_with_what_next(app: FakeApp, tmp_path: Path):
 
     assert result.returncode == 0, result.output
     assert_ends_with_what_next(result.output)
-    # Each check says what it confirms (U1 in ignore/ALL-133-pr48-ux-notes.md).
+    # Each check says what it confirms.
     assert "ok: the server answers (GET /health returned 200)" in result.output
     assert "ok: an unknown API key is turned away (401)" in result.output
     assert (

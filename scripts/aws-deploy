@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Create (or update) your AWS test deployment with Terraform: the Compose stack
+# Create (or upgrade) your AWS test deployment with Terraform: the Compose stack
 # at a given commit, on an EC2 instance reachable only from this computer's
 # public IP. See docs/deploying-to-aws.md.
 #
@@ -94,9 +94,9 @@ if ! errors="$(aws ssm get-parameter --region "$region" --name "$anthropic_param
   esac
 fi
 init_roots
-# Tells a new server from an updated one below, since only a new one gets a new deadline.
+# Tells a new server from an upgraded one below, since only a new one gets a new deadline.
 previous_instance="$(optional_output instance_id)"
-# What exists, so cancelling says what it leaves (U8).
+# What exists, so canceling says what it leaves.
 existing="$(deployment_state)"
 # A data volume from an earlier run may hold data, even with no server, after
 # make aws-destroy kept it; one made by this run holds none yet.
@@ -249,7 +249,7 @@ delete_unfinished_snapshots() {
   done
 }
 
-# Cancelling the server's plan leaves the volume and address made above, and
+# Canceling the server's plan leaves the volume and address made above, and
 # they cost money, so it says so. (The server's plan can't come first: the
 # server finds them by their tags.)
 canceled="$(canceled_message "$name" "$existing")"

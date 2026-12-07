@@ -3,7 +3,7 @@
 aws-up keeps the key in its shell and hands it to aws-deploy on a pipe, file
 descriptor 3: not in an argument, an environment variable or a file. aws-deploy
 stores it once the server's plan is approved, before Terraform applies it, so
-cancelling stores nothing, and a cancelled run that would replace a key keeps
+canceling stores nothing, and a canceled run that would replace a key keeps
 the old one. With nothing to approve, it's stored after the apply.
 """
 
@@ -50,7 +50,7 @@ def calls_named(world: dict[str, Any], *names: str) -> list[int]:
     ]
 
 
-def test_cancelling_the_plan_stores_nothing(checkout: Path):
+def test_canceling_the_plan_stores_nothing(checkout: Path):
     settings(checkout, "restricted")
     world = aws_fakes.new_world(
         plan=CREATE_SERVER, data_outputs={}, parameter_exists=False

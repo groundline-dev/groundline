@@ -3,7 +3,7 @@
 Messages have values filled in at run time, such as a project name or a path, so
 lines wrapped by hand ran long. Each helper now wraps at the terminal's width or
 78 columns, whichever is smaller, with later lines indented to line up with the
-text, and never breaks a word, so a path or URL stays whole. Colour is added
+text, and never breaks a word, so a path or URL stays whole. Color is added
 after wrapping, and NO_COLOR or TERM=dumb turns it off.
 
 These run the helpers with the bash on PATH, and with macOS's /bin/bash 3.2 too
@@ -88,7 +88,7 @@ def run(shell: str, body: str, **env: str) -> str:
 
 
 def run_in_terminal(shell: str, body: str, **env: str) -> str:
-    """Like run, but with stdout and stderr on a pseudo-terminal, so colour is on."""
+    """Like run, but with stdout and stderr on a pseudo-terminal, so color is on."""
     return terminal(shell, body, False, env)
 
 
@@ -224,11 +224,11 @@ def test_a_token_that_fits_on_its_own_line_moves_to_the_next_line(shell: str):
 
 
 @pytest.mark.parametrize("shell", shells())
-def test_colour_is_added_after_wrapping(shell: str):
+def test_color_is_added_after_wrapping(shell: str):
     output = run_in_terminal(
         shell, f'ok "{LONG}"; warn "{LONG}"; step "{LONG}"', COLUMNS="40"
     )
-    assert ANSI.search(output), "colour should be on in a terminal"
+    assert ANSI.search(output), "color should be on in a terminal"
     for line in printed_lines(output):
         plain = ANSI.sub("", line)
         assert len(plain) <= 40 or " " not in plain.strip(), line

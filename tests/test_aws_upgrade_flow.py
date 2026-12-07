@@ -7,7 +7,7 @@ and needs TO=. If an upgrade of a lasting deployment that took a snapshot fails,
 it goes back to the commit that ran before without asking, and exits with 1;
 not for a 403 from restricted access, not for a disposable deployment, and only
 once. A lasting deployment whose data was kept gets a new server from that
-data. Cancelling says what exists.
+data. Canceling says what exists.
 """
 
 import json
@@ -337,7 +337,7 @@ def test_kept_data_gets_a_new_server_with_the_saved_settings(checkout: Path):
     assert (checkout / "aws-deploy-called").exists()
 
 
-# --- Cancelling says what exists ---
+# --- Canceling says what exists ---
 
 
 @pytest.mark.parametrize(
@@ -355,7 +355,7 @@ def test_kept_data_gets_a_new_server_with_the_saved_settings(checkout: Path):
     ],
     ids=["running", "kept data", "nothing"],
 )
-def test_cancelling_the_plan_says_what_exists(
+def test_canceling_the_plan_says_what_exists(
     checkout: Path, fields: dict[str, Any], says: str
 ):
     lasting(checkout)
@@ -368,7 +368,7 @@ def test_cancelling_the_plan_says_what_exists(
     assert not any("apply" in call for call in world["calls"])
 
 
-def test_cancelling_after_a_disposable_server_expired_says_none_was_started(
+def test_canceling_after_a_disposable_server_expired_says_none_was_started(
     checkout: Path,
 ):
     # Its server terminated itself at its time limit, and its data volume went

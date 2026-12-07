@@ -522,7 +522,7 @@ def test_a_new_server_on_kept_data_gets_a_snapshot_before_terraform_makes_it(
     assert not any("server/apply" in c["script"] for c in world["commands"])
 
 
-def test_cancelling_the_server_plan_takes_no_snapshot(checkout: Path):
+def test_canceling_the_server_plan_takes_no_snapshot(checkout: Path):
     lasting(checkout)
     world = aws_fakes.new_world(
         outputs=RUNNING,
@@ -1154,7 +1154,7 @@ def test_status_says_a_kept_lasting_deployment_has_its_data(checkout: Path):
 def test_status_reports_a_disposable_deploys_leftover_volume_and_address(
     checkout: Path,
 ):
-    # A first deploy cancelled at the server's plan leaves them.
+    # A first deploy canceled at the server's plan leaves them.
     lasting(checkout, name="alice", lifetime="disposable")
     world = aws_fakes.new_world(
         data_outputs={
@@ -1172,7 +1172,7 @@ def test_status_reports_a_disposable_deploys_leftover_volume_and_address(
     assert "make aws-destroy deletes them" in aws_fakes.flat(result.stderr)
 
 
-def test_cancelling_a_first_deploys_server_says_what_stays(checkout: Path):
+def test_canceling_a_first_deploys_server_says_what_stays(checkout: Path):
     lasting(checkout, name="alice", lifetime="disposable")
     world = aws_fakes.new_world(
         plan={

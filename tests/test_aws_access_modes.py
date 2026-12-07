@@ -269,7 +269,7 @@ def test_cancelling_deployment_does_not_apply(checkout: Path):
                 }
             ],
         },
-        # With a data volume, cancelling says it stays (test_aws_lasting).
+        # With a data volume, canceling says it stays (test_aws_lasting).
         data_outputs={},
     )
     result, world = invoke(checkout, "aws-deploy", world, "3\n")
@@ -409,7 +409,7 @@ def test_a_changed_ip_is_applied_and_an_unknown_one_stops(checkout: Path, allowe
         assert "couldn't find" in result.stderr
         assert not (checkout / "aws-deploy-called").exists()
     else:
-        # The server allows only its old IP, so it's updated in place.
+        # The server allows only its old IP, so it's upgraded in place.
         assert result.returncode == 0, result.stdout + result.stderr
         assert (checkout / "aws-deploy-called").exists()
         assert (checkout / "aws-smoke-test-called").exists()
@@ -685,7 +685,7 @@ def test_a_settings_change_is_described_and_the_settings_are_listed(checkout: Pa
         "GROUNDLINE_EXPECTED_SETTINGS='GROUNDLINE_CHECK_TIMEOUT_SECONDS=180' "
         "infra/server/apply" in upgrade
     )
-    assert "update your server (i-test) in place" in result.stdout
+    assert "upgrade your server (i-test) in place" in result.stdout
     assert (
         "Its GROUNDLINE_CHECK_TIMEOUT_SECONDS becomes 180 (it was the default)."
         in result.stdout
