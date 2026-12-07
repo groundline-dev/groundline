@@ -136,26 +136,50 @@ def test_already_up_to_date_asks_nothing_and_only_checks(checkout: Path):
     assert (checkout / "aws-smoke-test-called").exists()
 
 
-@pytest.mark.parametrize("running_ref", [NEW, OLD], ids=["up to date", "upgrade"])
-def test_dirty_branch_only_asks_when_deploying(checkout: Path, running_ref: str):
+UNCOMMITTED = "You have uncommitted changes."
+UNPUSHED = "isn't pushed yet"
+
+
+@pytest.mark.parametrize(
+    ("running_ref", "answers"),
+    [(NEW, ""), (OLD, "n\n"), (OLD, "\n\n")],
+    ids=["up to date", "no to uncommitted changes", "yes to both"],
+)
+def test_a_dirty_unpushed_branch_is_asked_about_only_when_deploying(
+    checkout: Path, running_ref: str, answers: str
+):
+    """Uncommitted changes come first, then the push, and only when the run
+    deploys: an up-to-date run asks nothing, and no to the first pushes
+    nothing."""
     lasting(checkout, name="alice", lifetime="disposable")
     stub_children(checkout)
-    world = running_world(branch="topic", uncommitted_changes=True)
+    world = running_world(branch="topic", uncommitted_changes=True, unpushed=True)
     world["outputs"].update(git_ref=running_ref, lifetime="disposable")
 
-    result, _ = invoke(checkout, "aws-up", world, "" if running_ref == NEW else "n\n")
+    result, _ = invoke(checkout, "aws-up", world, answers)
 
     shown = aws_fakes.flat(result.stdout + result.stderr)
+    pushes = checkout / "git-pushes"
     if running_ref == NEW:
         assert result.returncode == 0, shown
         assert "Already up to date" in shown
-        assert "You have uncommitted changes." not in shown
+        assert UNCOMMITTED not in shown
+        assert UNPUSHED not in shown
+        assert not pushes.exists()
+        assert not (checkout / "aws-deploy-called").exists()
         assert (checkout / "aws-smoke-test-called").exists()
-    else:
+    elif answers == "n\n":
         assert result.returncode != 0, shown
-        assert "You have uncommitted changes." in shown
+        assert UNCOMMITTED in shown
         assert "commit your changes, then run make aws-up again" in shown
-    assert not (checkout / "aws-deploy-called").exists()
+        assert UNPUSHED not in shown
+        assert not pushes.exists()
+        assert not (checkout / "aws-deploy-called").exists()
+    else:
+        assert result.returncode == 0, shown
+        assert shown.index(UNCOMMITTED) < shown.index(UNPUSHED)
+        assert pushes.read_text() == "push --set-upstream origin topic\n"
+        assert (checkout / "aws-deploy-called").exists()
 
 
 def test_an_upgrade_lists_the_commits_it_adds(checkout: Path):

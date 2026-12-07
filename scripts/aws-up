@@ -306,23 +306,27 @@ confirm_dirty_branch() {
   fi
 }
 
-# target_branch: your branch's last commit, pushed first if it isn't yet. The
-# server clones it from whichever GitHub remote has it, such as your fork, so
-# nobody needs to push to groundline-dev/groundline.
+# target_branch: your branch's last commit. push_branch pushes it, if it isn't
+# on GitHub yet, once the run knows there's something to deploy.
 target_branch() {
-  git fetch --quiet --all --prune
-  if ! remote_with HEAD >/dev/null; then
-    remote="$(git config "branch.$branch.remote" || echo origin)"
-    echo
-    explain "The server gets its code from GitHub, but your last commit, $(git rev-parse --short HEAD), isn't pushed yet."
-    bullet "Pushing sends $branch to $remote: $(git remote get-url "$remote")"
-    bullet "If $branch has an open pull request, its new commits show up there."
-    confirm "Push $branch to $remote, so the server can clone it?" \
-      || fail "push $branch to a public GitHub repository, such as your fork, then run this again"
-    git push --set-upstream "$remote" "$branch"
-  fi
   REF="$(git rev-parse HEAD)" REF_NAME="$branch"
   unset REPOSITORY_URL
+}
+
+# push_branch: push your branch's last commit if no GitHub remote has it yet.
+# The server clones it from whichever GitHub remote has it, such as your fork,
+# so nobody needs to push to groundline-dev/groundline.
+push_branch() {
+  git fetch --quiet --all --prune
+  remote_with HEAD >/dev/null && return
+  remote="$(git config "branch.$branch.remote" || echo origin)"
+  echo
+  explain "The server gets its code from GitHub, but your last commit, $(git rev-parse --short HEAD), isn't pushed yet."
+  bullet "Pushing sends $branch to $remote: $(git remote get-url "$remote")"
+  bullet "If $branch has an open pull request, its new commits show up there."
+  confirm "Push $branch to $remote, so the server can clone it?" \
+    || fail "push $branch to a public GitHub repository, such as your fork, then run this again"
+  git push --set-upstream "$remote" "$branch"
 }
 
 # target_commit COMMIT: the commit make aws-upgrade TO= names. It's cloned
@@ -381,8 +385,12 @@ if [ "$state" = running ]; then
   fi
   [ -n "$differs" ] || kind=same
 fi
+# Only a run that deploys your branch asks about it: first whether to leave
+# out your uncommitted changes, then whether to push, so stopping at the first
+# question pushes nothing.
 if [ "$want" = branch ] && [ "$kind" != same ]; then
   confirm_dirty_branch
+  push_branch
 fi
 
 # target_words: the commit this run deploys, in words, for what it says.

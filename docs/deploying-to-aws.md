@@ -49,7 +49,7 @@ make aws-destroy   # when you're done
 2. If you aren't signed in to an AWS project, it asks you to sign in to one in the AWS Management Console, then for its Region, and opens your browser, where you choose the project's session. When your sign-in has expired, it names the project's account ID and asks whether to sign in again to that project, which only opens your browser.
 3. It shows one summary of settings, guessed from your AWS sign-in, your git settings and your branch ([The summary](#the-summary)). Change a row by typing its number, or press Enter to keep them all. Nothing is saved until you do.
 4. It asks for your Anthropic API key, unless one is already stored for this deployment ([step 4](#4-store-your-anthropic-api-key)).
-5. For your branch, it offers to push it if no GitHub remote has it yet, and warns you about uncommitted changes, because the server runs your last commit without them.
+5. For your branch, when there's something to deploy, it warns you about uncommitted changes, because the server runs your last commit without them, then offers to push the branch if no GitHub remote has it yet.
 6. It says in plain words what it will create, and asks once. Then it creates the server and checks it, which takes about 5 to 10 minutes.
 
 **Every later run** upgrades the deployment, asking nothing before the plan ([Upgrading](#upgrading)). What it does depends on what exists in the AWS project you're signed in to:

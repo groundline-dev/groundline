@@ -64,6 +64,15 @@ esac
                 'case "$*" in\n  status*) echo " M README.md" ;;',
                 1,
             )
+        if name == "git" and world.get("unpushed"):
+            # No remote has the last commit; a push is logged in git-pushes.
+            source = source.replace(
+                "  for-each-ref*) echo refs/remotes/origin/topic ;;",
+                "  for-each-ref*) ;;\n"
+                "  'config branch.'*) echo origin ;;\n"
+                '  push*) echo "$*" >>git-pushes ;;',
+                1,
+            )
         if name == "git" and world.get("newer_commit"):
             source = source.replace(
                 "case", 'if [ "$1" = merge-base ]; then exit 1; fi\ncase', 1
