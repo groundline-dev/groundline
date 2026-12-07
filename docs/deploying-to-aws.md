@@ -90,7 +90,7 @@ The guesses follow your branch:
 | Access | unrestricted | restricted |
 | Branch | `main` | your branch |
 
-**On `main`, the guess is now a lasting deployment.** It used to be disposable on every branch. To try a commit instead, change the Lifetime row to disposable, or run `make aws-up` from another branch.
+On `main`, the guess is a lasting deployment. To try a commit instead, change the Lifetime row to disposable, or run `make aws-up` from another branch.
 
 - Changing the lifetime guesses again the rows you haven't changed: the name, budget, access and branch. The summary marks the ones that change. Rows you changed stay as you set them.
 - A name already in use in the project, by a running server or by data `make aws-destroy` kept, isn't guessed: `production` becomes `production-2`, with a note saying why. If you type one, it's refused, so a new deployment can't pick up another one's data.
@@ -118,7 +118,7 @@ make aws-destroy                   # delete it, then check that everything is go
 make aws-destroy DATA=delete       # also delete a lasting deployment's data, address and snapshot
 ```
 
-The commands wrap what they print to your terminal's width, up to 78 columns. `NO_COLOR=1` turns colour off.
+The commands wrap what they print to your terminal's width, up to 78 columns. `NO_COLOR=1` turns color off.
 
 ### Run records
 
@@ -196,7 +196,7 @@ To make model calls, your server needs your Anthropic API key in Parameter Store
 
 `make aws-up` stores it for you. If a key is already stored for this deployment, it uses that one without asking. Otherwise it offers `AWS_ANTHROPIC_API_KEY` from your `.env`, then `ANTHROPIC_API_KEY`, showing each key's last 4 characters, and if you accept neither, asks you to paste one. Set `AWS_ANTHROPIC_API_KEY` to use a separate key for deployments alongside your everyday one.
 
-It stores the key only once you approve the plan, so cancelling stores nothing, and a canceled run that would replace a key keeps the old one. Until then the key stays in the script's memory, and it never goes in a file, an environment variable or a command's arguments.
+It stores the key only once you approve the plan, so canceling stores nothing, and a canceled run that would replace a key keeps the old one. Until then the key stays in the script's memory, and it never goes in a file, an environment variable or a command's arguments.
 
 To replace a stored key, run `make aws-up REPLACE_KEY=1`. It asks for a new key as above, and overwrites the stored one once you approve the plan. The server reads the key when it starts and on every upgrade, so it switches to the new key in the same run.
 
@@ -270,7 +270,7 @@ To change anything else, edit `infra/terraform.tfvars`. `make aws-up` notices a 
 | `REPLACE_KEY` | Unset, so a stored Anthropic API key is reused | `make aws-up REPLACE_KEY=1` |
 | `DATA` | Unset, so `make aws-destroy` keeps a lasting deployment's data | `make aws-destroy DATA=delete` |
 
-`infra/terraform.tfvars.example` lists the `terraform.tfvars` settings, and `.env.example` lists `AWS_ANTHROPIC_API_KEY` next to the local settings. `make aws-deploy` fills in the rest of Terraform's variables: the Region, the selected mode, the developer's public IP only for restricted mode, and the commit. Missing settings are saved as restricted HTTPS. For an unrecognized saved value, `make aws-up` presents the two supported modes and saves your selection; cancellation or EOF preserves the setting. `make aws-deploy` and `make aws-settings` stop with instructions to choose through `make aws-up` or correct the file. Deployment scripts pass the supported mode explicitly, so environment or auto-tfvars overrides cannot silently broaden access. This corrects local settings; it does not change a running server until deployment changes are approved and applied. Calling Terraform directly requires valid input values.
+`infra/terraform.tfvars.example` lists the `terraform.tfvars` settings, and `.env.example` lists `AWS_ANTHROPIC_API_KEY` next to the local settings. `make aws-deploy` fills in the rest of Terraform's variables: the Region, the selected mode, the developer's public IP only for restricted mode, and the commit. Missing settings are saved as restricted HTTPS. For an unrecognized saved value, `make aws-up` presents the two supported modes and saves your selection; cancellation or EOF preserves the setting. `make aws-deploy` and `make aws-settings` stop with instructions to choose through `make aws-up` or correct the file. The deployment scripts pass the mode to Terraform themselves, so an environment variable or an auto-tfvars file can't open up access without you knowing. This corrects local settings; it does not change a running server until deployment changes are approved and applied. Calling Terraform directly requires valid input values.
 
 ### App settings
 
@@ -285,7 +285,7 @@ app_settings = {
 
 A setting left out uses the app's default: a 120-second check timeout, up to three attempts per model call, a 5 MiB request body and 200,000 characters each for source and summary. [Request size limits](../DEVELOPMENT.md#request-size-limits) describes each one. Terraform rejects a name it doesn't know, a value of 0 or less, and a fraction where the app needs a whole number, before anything changes.
 
-To change a setting, edit `app_settings` and run `make aws-up` or `make aws-deploy`. The plan says which settings change, and the server is updated in place in seconds; it keeps its data. Every deploy ends by listing the settings the server runs with. The settings are the same for disposable and lasting deployments.
+To change a setting, edit `app_settings` and run `make aws-up` or `make aws-deploy`. The plan says which settings change, and the server is upgraded in place in seconds; it keeps its data. Every deploy ends by listing the settings the server runs with. The settings are the same for disposable and lasting deployments.
 
 To check a running deployment's limits, open its base URL with `/docs` appended (or `/api`, which shows the same documentation). The 413 response description shows the body limit in bytes. Expand the `OmissionsRequest` schema to see `maxLength` for `source` and `summary`.
 
@@ -359,11 +359,11 @@ Terminating removes the server, its data and its address. Its security group, IA
 
 ## Selecting and switching HTTPS access
 
-The first `make aws-up` guesses unrestricted on `main` and restricted on any other branch, and the summary's Access row changes it. To switch a running deployment, run `make aws-settings` and change Access, then review the plan. Switching updates the server in place; it keeps its database, API keys and address. A missing `access_mode` means `restricted`, and an unrecognized one makes `make aws-up` ask which to use. Choose unrestricted if callers use other public IPs.
+The first `make aws-up` guesses unrestricted on `main` and restricted on any other branch, and the summary's Access row changes it. To switch a running deployment, run `make aws-settings` and change Access, then review the plan. Switching upgrades the server in place; it keeps its database, API keys and address. A missing `access_mode` means `restricted`, and an unrecognized one makes `make aws-up` ask which to use. Choose unrestricted if callers use other public IPs.
 
 HTTPS ingress opens during Terraform apply, before the smoke checks run. Wait for those checks to pass before giving callers the endpoint and API keys; the checks do not gate network access.
 
-When your public IP changes, a restricted deployment turns your requests away with 403. Run `make aws-up` again: it notices that the allowed IP differs and updates it, along with any upgrade it would make anyway. To update only the IP, run `REF=<the commit it runs> make aws-deploy` (`make aws-status` shows the commit). Either way, it updates the allowed-IP tag and upgrades the server in place, which reloads Caddy, while preserving the server, database, API keys and certificate. It retries metadata reconciliation within a bounded window and reports failure if the approved access configuration cannot be loaded. Do not consider that deployment successful until a retry and smoke checks pass.
+When your public IP changes, a restricted deployment turns your requests away with 403. Run `make aws-up` again: it notices that the allowed IP differs and changes it, along with any upgrade it would make anyway. To change only the IP, run `REF=<the commit it runs> make aws-deploy` (`make aws-status` shows the commit). Either way, it changes the allowed-IP tag and upgrades the server in place, which reloads Caddy, while preserving the server, database, API keys and certificate. If it can't load the new access settings after retrying for a while, it says so. Don't treat the deployment as working until a rerun and the smoke checks pass.
 
 ## HTTPS and certificate lifecycle
 
@@ -472,7 +472,7 @@ A server costs about $0.025 an hour, with its data volume and address, so a disp
 ## Troubleshooting
 
 - **`make aws-smoke` times out:** it prints the end of the server's startup log (`/var/log/groundline-bootstrap.log`) and the containers' status and logs. A failed startup also leaves `/var/lib/groundline/bootstrap-failed`. A new server waits for its Elastic IP and its data volume before it downloads anything; the log says if either never arrived.
-- **Restricted HTTPS returns 403 from a new network:** smoke checks report the access denial immediately. Your public IP may have changed. Run `make aws-up` again, or `REF=<the commit it runs> make aws-deploy` to keep the code as it is, and review the allowed-IP update ([Selecting and switching HTTPS access](#selecting-and-switching-https-access)). The server and data are preserved.
+- **Restricted HTTPS returns 403 from a new network:** smoke checks report the access denial immediately. Your public IP may have changed. Run `make aws-up` again, or `REF=<the commit it runs> make aws-deploy` to keep the code as it is, and review the allowed-IP change ([Selecting and switching HTTPS access](#selecting-and-switching-https-access)). The server and data are preserved.
 - **`make aws-deploy` fails because a role or budget already exists:** something in the AWS project still uses the same `deployment_name`, such as what's left of a terminated server. Run `make aws-destroy`, or pick another name in `infra/terraform.tfvars`.
 - **`make aws-deploy` says your server was made before deployments kept their data on a data volume:** its database is on its own disk, which a data volume can't adopt. Run `make aws-destroy`, then `make aws-up` for a new one.
 - **`make aws-up` says this folder manages a lasting deployment:** the folder deploys only that one. Use another clone or worktree ([Lasting deployments](#lasting-deployments)).
