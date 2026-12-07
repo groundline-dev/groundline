@@ -11,3 +11,4 @@ A brief hiccup in the API shouldn't make every caller write retry code, so the S
 
 - The SDK README warns that a retry can repeat paid work, and how to turn retries off.
 - Reversing this later (retrying less) changes what callers see, so it needs a new decision.
+- [ADR 0024](0024-the-sdk-obeys-x-should-retry-false.md) narrows this: an answer with `X-Should-Retry: false` isn't retried.

@@ -20,7 +20,7 @@ from ._generated.models import (
     OmissionsResponse,
 )
 from ._http import AsyncErrorRaisingClient, ErrorRaisingClient, Limits
-from .errors import GroundlineError, GroundlineSetupError
+from .errors import ClientClosedError, GroundlineError, GroundlineSetupError
 
 # Retries and time limits (see the README). An attempt may take 150 s because the
 # server allows a check 120 s; the whole call, retries included, 180 s.
@@ -55,14 +55,18 @@ def _is_usable_url(url: str) -> bool:
 
 
 def _choose(
-    argument: str | None, variable: str, name: str, problems: list[str]
+    argument: object, variable: str, name: str, problems: list[str]
 ) -> str | None:
     """The argument, else the environment variable, else None.
 
-    A blank argument is a problem, not a reason to use the variable: it usually
-    means a secret that didn't load. A blank variable counts as not set.
+    An argument that isn't a string is a problem, and is not decoded. A blank
+    argument is a problem too, not a reason to use the variable: it usually means
+    a secret that didn't load. A blank variable counts as not set.
     """
     if argument is not None:
+        if not isinstance(argument, str):
+            problems.append(f"{name}= must be a string.")
+            return None
         if argument.strip():
             return argument.strip()
         problems.append(
@@ -166,7 +170,7 @@ def _option_problems(
 
 
 def _resolve_url_and_api_key(
-    base_url: str | None, api_key: str | None, problems: list[str]
+    api_url: str | None, api_key: str | None, problems: list[str]
 ) -> tuple[str, str] | GroundlineSetupError:
     """The URL and API key to use, or the error to raise, saying which is wrong.
 
@@ -174,16 +178,16 @@ def _resolve_url_and_api_key(
     too. The error is returned, not raised, so the API key is no longer a local
     variable of any frame in its traceback.
     """
-    chosen_url = _choose(base_url, URL_VARIABLE, "base_url", problems)
+    chosen_url = _choose(api_url, URL_VARIABLE, "api_url", problems)
     chosen_api_key = _choose(api_key, API_KEY_VARIABLE, "api_key", problems)
     if chosen_url is None:
-        if base_url is None:
-            problems.append(f"No API URL: pass base_url= or set {URL_VARIABLE}.")
+        if api_url is None:
+            problems.append(f"No API URL: pass api_url= or set {URL_VARIABLE}.")
     elif not _is_usable_url(chosen_url):
         problems.append(
             "The API URL must be an http:// or https:// address with a valid host "
             "and no user name, password, query or fragment "
-            f"(from base_url= or {URL_VARIABLE})."
+            f"(from api_url= or {URL_VARIABLE})."
         )
     if chosen_api_key is None:
         if api_key is None:
@@ -202,6 +206,9 @@ def _resolve_url_and_api_key(
 class _ApiKeyHidingClient(AuthenticatedClient):
     """The generated client, with retries and time limits and a `repr` hiding the key.
 
+    Its sync and async sides can each be closed for good, whether or not a
+    connection was ever made.
+
     The generated client builds a plain `httpx2` client on first use; this one
     builds the retrying ones from `_http.py` instead, with the same arguments.
     Its `repr` would otherwise print the API key twice: as `token`, and in its
@@ -216,6 +223,18 @@ class _ApiKeyHidingClient(AuthenticatedClient):
     def __init__(self, *, limits: Limits, **arguments: Any) -> None:
         super().__init__(**arguments)
         self._limits = limits
+        self._is_sync_closed = False
+        self._is_async_closed = False
+
+    def close_sync(self) -> None:
+        self._is_sync_closed = True
+        if self._client is not None:
+            self._client.close()
+
+    async def close_async(self) -> None:
+        self._is_async_closed = True
+        if self._async_client is not None:
+            await self._async_client.aclose()
 
     def __repr__(self) -> str:
         return f"AuthenticatedClient(base_url={self._base_url!r}, token=<hidden>)"
@@ -237,6 +256,8 @@ class _ApiKeyHidingClient(AuthenticatedClient):
         }
 
     def get_httpx_client(self) -> httpx2.Client:
+        if self._is_sync_closed:
+            raise ClientClosedError()
         if self._client is None:
             self._client = ErrorRaisingClient(
                 limits=self._limits, **self._httpx_arguments()
@@ -244,6 +265,8 @@ class _ApiKeyHidingClient(AuthenticatedClient):
         return self._client
 
     def get_async_httpx_client(self) -> httpx2.AsyncClient:
+        if self._is_async_closed:
+            raise ClientClosedError()
         if self._async_client is None:
             self._async_client = AsyncErrorRaisingClient(
                 limits=self._limits, **self._httpx_arguments()
@@ -261,16 +284,20 @@ class GroundlineClient:
 
     A temporary failure (a 408, 429, 502, 503 or 504 answer, a timeout or a
     connection error) is retried with a growing, randomized wait, honoring a
-    `Retry-After` header. `max_attempts` counts the first request, so 1 turns
-    retries off. `max_retry_seconds` limits the whole call, retries included, and
-    `timeout_seconds` one attempt; `connect_timeout_seconds` limits setting up the
-    connection. Async calls are cut off at those limits. In a sync call each step
-    (waiting for a connection, connecting, sending, and each wait for reply data)
-    is limited separately, so an attempt can take longer than `timeout_seconds`.
-    Retrying a check can repeat paid model work.
+    `Retry-After` header. An answer with `X-Should-Retry: false`, which the API
+    sends with a setup error, is not retried. `max_attempts` counts the first
+    request, so 1 turns retries off. `max_retry_seconds` limits the whole call,
+    retries included, and `timeout_seconds` one attempt;
+    `connect_timeout_seconds` limits setting up the connection. Async calls are
+    cut off at those limits. In a sync call each step (waiting for a connection,
+    connecting, sending, and each wait for reply data) is limited separately, so
+    an attempt can take longer than `timeout_seconds`. Retrying a check can
+    repeat paid model work.
 
     Each operation has a sync method and an `_async` one. Use the client in a
-    `with` block (or `async with`) to close its connections when you are done.
+    `with` block (or `async with`) to close its connections when you are done, or
+    call `close()` or `aclose()`. Either way the side that was closed stays closed,
+    and using it raises `ClientClosedError`.
     A method returns the parsed result, and raises a `GroundlineError` (or one of
     its subclasses, see `errors.py`) for an error answer, a timeout, a
     connection failure, or an answer it can't read. A flagged summary is a
@@ -279,7 +306,7 @@ class GroundlineClient:
 
     def __init__(
         self,
-        base_url: str | None = None,
+        api_url: str | None = None,
         api_key: str | None = None,
         *,
         max_attempts: int = DEFAULT_MAX_ATTEMPTS,
@@ -290,15 +317,16 @@ class GroundlineClient:
         problems = _option_problems(
             max_attempts, max_retry_seconds, connect_timeout_seconds, timeout_seconds
         )
-        outcome = _resolve_url_and_api_key(base_url, api_key, problems)
+        outcome = _resolve_url_and_api_key(api_url, api_key, problems)
         # Tools that print a traceback's local variables would show the API key
-        # in this frame, so drop the argument before raising.
-        del api_key
+        # in this frame, so drop both arguments before raising: with the two
+        # swapped, the key is in `api_url`.
+        del api_url, api_key
         if isinstance(outcome, GroundlineSetupError):
             raise outcome
-        self._base_url, resolved_api_key = outcome
+        self._api_url, resolved_api_key = outcome
         self._client = _ApiKeyHidingClient(
-            base_url=self._base_url,
+            base_url=self._api_url,
             token=resolved_api_key,
             limits=Limits(
                 max_attempts=max_attempts,
@@ -309,7 +337,24 @@ class GroundlineClient:
         )
 
     def __repr__(self) -> str:
-        return f"GroundlineClient(base_url={self._base_url!r})"
+        return f"GroundlineClient(api_url={self._api_url!r})"
+
+    def close(self) -> None:
+        """Close the sync connections. Later sync calls raise `ClientClosedError`.
+
+        Async connections stay open: use `aclose()` if you made async calls.
+        """
+        self._client.close_sync()
+
+    async def aclose(self) -> None:
+        """Close the sync and async connections. Later calls raise `ClientClosedError`.
+
+        Await it in the same event loop as your async calls.
+        """
+        try:
+            await self._client.close_async()
+        finally:
+            self._client.close_sync()
 
     def __enter__(self) -> Self:
         self._client.__enter__()
@@ -329,7 +374,7 @@ class GroundlineClient:
                 RuntimeWarning,
                 stacklevel=2,
             )
-        self._client.__exit__(exc_type, exc, traceback)
+        self.close()
 
     async def __aenter__(self) -> Self:
         await self._client.__aenter__()
@@ -341,13 +386,7 @@ class GroundlineClient:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        # Close the sync connection too, if a sync call made one: closing a
-        # client that was never used would build one just to throw it away.
-        try:
-            await self._client.__aexit__(exc_type, exc, traceback)
-        finally:
-            if self._client._client is not None:  # pyright: ignore[reportPrivateUsage]
-                self._client.__exit__(exc_type, exc, traceback)
+        await self.aclose()
 
     def evaluate_omissions(self, body: OmissionsRequest) -> OmissionsResponse:
         """Find the facts a summary leaves out (`POST /v1/omissions`)."""

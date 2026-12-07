@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from tests import aws_fakes
+from tests.test_deploy_lock import FAKE_FLOCK
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,9 +19,11 @@ ROOT = Path(__file__).resolve().parents[1]
 def checkout(tmp_path: Path) -> Path:
     shutil.copytree(ROOT / "scripts", tmp_path / "scripts")
     (tmp_path / "infra" / "server").mkdir(parents=True)
+    (tmp_path / "infra" / "https").mkdir()
     shutil.copy2(ROOT / "infra/terraform.tfvars.example", tmp_path / "infra")
-    # Sent over SSM at the start of an in-place upgrade.
+    # Sent over SSM at the start and at the end of an in-place upgrade.
     shutil.copy2(ROOT / "infra/server/deploy-lock.sh", tmp_path / "infra/server")
+    shutil.copy2(ROOT / "infra/https/reload-caddy.sh", tmp_path / "infra/https")
     return tmp_path
 
 
@@ -136,7 +139,7 @@ def test_deploy_defaults_saves_and_discovers_only_the_restricted_tester(
     assert result.returncode == 0, result.stderr
     assert "Saved the IP-restricted" not in result.stderr
     command = world["commands"][0]["script"]
-    assert "infra/https/reload-caddy" in command
+    assert "caddy reload --config /etc/caddy/Caddyfile" in command
     assert f"refresh-address '{effective}'" in command
 
 
@@ -282,7 +285,7 @@ def test_failed_access_reload_is_not_success(checkout: Path):
     settings(checkout, "restricted")
     world = aws_fakes.new_world(
         outputs={"instance_id": "i-test", "auto_terminate_hours": "0"},
-        ssm_replies=[{"when": "infra/https/reload-caddy", "status": "Failed"}],
+        ssm_replies=[{"when": "caddy reload --config", "status": "Failed"}],
     )
     result, _ = invoke(checkout, "aws-deploy", world)
     assert result.returncode != 0
@@ -599,10 +602,77 @@ def test_a_running_server_is_upgraded_in_place(checkout: Path, hours: str):
         )
         < steps.index(f"git checkout --quiet --detach '{commit}'")
         < steps.index("infra/server/apply")
-        < steps.index("infra/https/reload-caddy")
+        < steps.index("caddy reload --config")
     )
+    # Sent from here, so it's there whichever commit was checked out.
+    assert steps.endswith((ROOT / "infra/https/reload-caddy.sh").read_text().rstrip())
     # A disposable server's time limit starts again, as a new server's would.
     assert ("3600)) >/var/lib/groundline/terminate-at.new" in steps) == (hours != "0")
+
+
+def test_rolling_back_to_a_commit_without_the_caddy_reload_still_reloads_it(
+    checkout: Path, tmp_path: Path
+):
+    # The upgrade's own command, run with sh on a stand-in server whose checkout
+    # loses infra/https/reload-caddy when it checks out an older commit, as
+    # going back to one from before that helper does.
+    settings(checkout, "unrestricted")
+    world = aws_fakes.new_world(
+        outputs={"instance_id": "i-test", "auto_terminate_hours": "0"}
+    )
+    result, world = invoke(checkout, "aws-deploy", world)
+    assert result.returncode == 0, result.stdout + result.stderr
+    [upgrade] = [
+        c["script"] for c in world["commands"] if "server/apply" in c["script"]
+    ]
+    steps = json.loads(upgrade)["commands"][0]
+
+    server = tmp_path / "server"
+    (server / "infra" / "https").mkdir(parents=True)
+    (server / "infra" / "server").mkdir()
+    (server / "markers").mkdir()
+    (server / "markers" / "bootstrap-done").touch()
+    fakes = {
+        "infra/https/refresh-address": "#!/bin/sh\n",
+        "infra/https/reload-caddy": '#!/bin/sh\necho "old helper" >>"$CALLS"\n',
+        "infra/server/apply": '#!/bin/sh\necho "groundline: running $(cat .commit)"\n',
+        "bin/git": """#!/bin/sh
+case "$1" in
+  checkout) rm -f infra/https/reload-caddy; echo "$4" >.commit ;;
+esac
+""",
+        "bin/docker": '#!/bin/sh\necho "docker $*" >>"$CALLS"\n',
+        "bin/flock": FAKE_FLOCK,
+    }
+    for name, source in fakes.items():
+        path = server / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source)
+        path.chmod(0o755)
+    calls = server / "calls"
+    calls.touch()
+
+    ran = subprocess.run(
+        ["sh", "-c", steps.replace("cd /opt/groundline", f"cd '{server}'")],
+        env={
+            **os.environ,
+            "PATH": f"{server / 'bin'}:{os.environ['PATH']}",
+            "CALLS": str(calls),
+            "GROUNDLINE_MARKER_DIR": str(server / "markers"),
+            "GROUNDLINE_DEPLOY_LOCK": str(server / "deploy-lock"),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert f"groundline: running {'a' * 40}" in ran.stdout
+    assert "Caddy loaded the current configuration" in ran.stdout
+    assert calls.read_text().splitlines() == [
+        "docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile"
+        " --adapter caddyfile"
+    ]
 
 
 def test_an_upgrade_that_reports_another_commit_is_not_success(checkout: Path):

@@ -19,7 +19,7 @@ from groundline_core._settings import ModelSettings
 from groundline_core.api import common, errors
 from groundline_core.api.errors import safe_traceback
 from groundline_core.app import app
-from tests.anthropic_helpers import api_error
+from tests.anthropic_helpers import api_error, fake_anthropic
 from tests.async_helpers import finish_before_watchdog
 from tests.auth_helpers import SECRET as API_KEY
 from tests.auth_helpers import Endpoint, FakeKeys
@@ -138,12 +138,39 @@ def test_a_rejected_anthropic_key_is_a_503_without_the_servers_env_path(
     response = http.post(route, json={"source": "a", "summary": "b"})
 
     assert response.status_code == 503
+    assert response.headers.get("x-should-retry") == "false"
     detail: Any = response.json()["detail"]
     assert detail.startswith("ANTHROPIC_API_KEY ")
     assert str(tmp_path) not in detail
     assert "Key from" not in detail
     # The server's own log names the file in full, as the CLI does.
     assert f"\n  File: {env_file.absolute()} (not found)" in caplog.text
+
+
+@pytest.mark.parametrize("route", ["/v1/omissions", "/v1/commissions"])
+@pytest.mark.parametrize("cause", ["missing key", "unreadable settings", "no model"])
+def test_every_other_setup_error_says_not_to_retry(
+    route: str, cause: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.chdir(tmp_path)  # Never read the developer's .env.
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    if cause == "unreadable settings":
+        (tmp_path / ".env").write_bytes(b"ANTHROPIC_API_KEY=\xff\xfe")
+    if cause == "no model":
+        not_found = httpx2.Response(404, json=api_error("not_found_error", "model"))
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-not-a-real-key")
+        fake_anthropic(monkeypatch, lambda prompt: not_found)
+    expected = {
+        "missing key": "ANTHROPIC_API_KEY is not set",
+        "unreadable settings": "can't read the settings",
+        "no model": "the Anthropic API has no model",
+    }
+
+    response = http.post(route, json={"source": "a", "summary": "b"})
+
+    assert response.status_code == 503
+    assert response.json()["detail"].startswith(expected[cause])
+    assert response.headers.get("x-should-retry") == "false"
 
 
 def test_an_error_outside_a_route_is_a_structured_500(

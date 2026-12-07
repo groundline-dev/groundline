@@ -178,6 +178,14 @@ def test_a_401_documents_its_bearer_challenge():
     assert "WWW-Authenticate" in responses["401"]["headers"]
 
 
+@pytest.mark.parametrize("path", CHECKS)
+def test_a_checks_503_documents_the_header_that_stops_retries(path: str):
+    response = schema["paths"][path]["post"]["responses"]["503"]
+
+    assert "X-Should-Retry" in response.get("headers", {})
+    assert "X-Should-Retry" in response["description"]
+
+
 @pytest.mark.parametrize(
     ("path", "preset"),
     [

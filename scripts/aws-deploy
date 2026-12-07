@@ -117,6 +117,10 @@ fi
 # wait for.
 deploy_lock="$(cat infra/server/deploy-lock.sh)" \
   || fail "couldn't read infra/server/deploy-lock.sh, so nothing was changed"
+# The end of the upgrade's command, sent like deploy-lock.sh: the commit it
+# checks out may be older than infra/https/reload-caddy.sh.
+reload_caddy="$(cat infra/https/reload-caddy.sh)" \
+  || fail "couldn't read infra/https/reload-caddy.sh, so nothing was changed"
 if [ -n "$previous_instance" ]; then
   instance="$previous_instance"
   if ! state="$(aws ec2 describe-instances --region "$region" --instance-ids "$instance" \
@@ -177,7 +181,7 @@ snapshot_done=""
 # upgrade; only the first call does anything. The server is changed only once
 # a completed snapshot holds the data from before this commit.
 snapshot_before_upgrade() {
-  local kind snapshot before volume old
+  local kind snapshot before volume
   if [ -n "$snapshot_done" ] || [ -z "$snapshot_action" ]; then
     return
   fi
@@ -188,12 +192,13 @@ snapshot_before_upgrade() {
   case "$kind" in
     same | older)
       if [ "$kind" = same ]; then
-        check_ok "no new snapshot: ${commit:0:7} has already run on this data. Kept $snapshot, taken before upgrading to $before."
+        check_ok "no new snapshot: kept $snapshot, which holds the data from before ${commit:0:7}."
       else
         check_ok "no new snapshot: ${commit:0:7} is older than $before, which has already run on this data. Kept $snapshot, taken before upgrading to $before; restoring it brings back the data from before $before."
       fi
       delete_unfinished_snapshots
       record_result snapshot "$snapshot"
+      delete_other_snapshots "$snapshot"
       return
       ;;
     resume)
@@ -222,8 +227,19 @@ snapshot_before_upgrade() {
     check_ok "took $snapshot of $volume"
   fi
   record_result snapshot "$snapshot"
+  delete_other_snapshots "$snapshot"
+}
+
+# delete_other_snapshots KEPT: delete every pre-upgrade snapshot but KEPT, the
+# one that holds the data from before this commit, so only it is kept. A run
+# that keeps one deletes the others too: one an earlier run started may have
+# completed after that run stopped waiting for it. One that can't be deleted
+# is only reported: KEPT is the newest completed snapshot, so no other one
+# changes what a later deploy does.
+delete_other_snapshots() {
+  local old
   for old in $(pre_upgrade_snapshots "$name"); do
-    if [ "$old" = "$snapshot" ]; then
+    if [ "$old" = "$1" ]; then
       continue
     fi
     if aws ec2 delete-snapshot --region "$region" --snapshot-id "$old"; then
@@ -301,8 +317,8 @@ aws ec2 modify-instance-attribute --region "$region" --instance-id "$instance" \
 # tags to show this run's access settings, checks out the commit, and runs the
 # new commit's infra/server/apply, which rewrites .env (reading the Anthropic
 # API key again), rebuilds the image and restarts what changed. Then
-# infra/https/reload-caddy makes Caddy load its address and access settings,
-# waiting for a Caddy that just started. A disposable server's time limit starts
+# infra/https/reload-caddy.sh, read above, makes Caddy load its address and
+# access settings, waiting for a Caddy that just started. A disposable server's time limit starts
 # again, as a new server's would. Run every time, so a run that was
 # interrupted, or one that changes nothing in Terraform, still leaves the server
 # on this commit.
@@ -334,7 +350,7 @@ git fetch --quiet '$repository_url' '$commit'
 git checkout --quiet --detach '$commit'
 ${reset_deadline}
 GROUNDLINE_EXPECTED_SETTINGS='$expected_settings' infra/server/apply
-infra/https/reload-caddy" 5400)" \
+$reload_caddy" 5400)" \
     || fail "couldn't upgrade the server to ${commit:0:7}$([ "${GROUNDLINE_ROLLS_BACK:-}" = yes ] || echo ". If this stopped watching an upgrade that is still running, the server finishes it, and a retry waits for it. Retry make aws-deploy, or run REF=<the previous commit> make aws-deploy to go back")."
   if [ -n "$saved_trap" ]; then eval "$saved_trap"; else trap - INT; fi
   grep --quiet "groundline: running $commit" <<<"$upgraded" \

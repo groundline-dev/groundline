@@ -205,7 +205,7 @@ def test_a_lasting_upgrade_checks_an_earlier_runs_snapshot_was_finished(
         ),
         (
             {"snapshots_after": [], "rollback": True, "lasting": True},
-            "but the pre-upgrade snapshots changed",
+            "should have kept only snap-1, the pre-upgrade snapshot for restoring",
         ),
     ],
 )

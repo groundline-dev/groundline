@@ -391,6 +391,54 @@ def test_a_server_that_isnt_running_isnt_checked(checkout: Path, state: str):
     assert not any(is_check(" ".join(call)) for call in world["calls"])
 
 
+def test_a_snapshot_that_completes_after_its_run_stopped_is_the_only_one_kept(
+    checkout: Path,
+):
+    # The first run stops waiting for its snapshot, which AWS then finishes: a
+    # retry keeps that one, and the older one goes, as after any upgrade.
+    lasting(checkout)
+    world = aws_fakes.new_world(
+        outputs=RUNNING, snapshots=["snap-old"], newer_commit=True, snapshot_fails=True
+    )
+    result, world = invoke(checkout, "aws-deploy", world)
+    assert result.returncode != 0
+    started = "snap-00000000000000002"
+    world["snapshot_states"][started] = "completed"
+    world["snapshot_fails"] = False
+
+    result, world = invoke(checkout, "aws-deploy", world)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    shown = aws_fakes.flat(result.stdout)
+    assert f"kept {started}, which holds the data from before aaaaaaa" in shown
+    assert "deleted the older snapshot snap-old" in shown
+    assert world["snapshots"] == [started]
+    assert len(calls(world, "ec2", "create-snapshot")) == 1
+    assert any("server/apply" in c["script"] for c in world["commands"])
+
+
+@pytest.mark.parametrize("kind", ["same", "older"])
+def test_a_snapshot_that_cant_be_deleted_when_one_is_kept_is_reported(
+    checkout: Path, kind: str
+):
+    # A completed one changes no later plan, so the upgrade goes ahead.
+    lasting(checkout)
+    kept = {"same": "aaaaaaa", "older": "bbbbbbb"}[kind]
+    world = aws_fakes.new_world(
+        outputs=RUNNING,
+        snapshots=["snap-older", "snap-kept"],
+        snapshot_commits={"snap-older": "ccccccc", "snap-kept": kept},
+        snapshot_delete_errors=["snap-older"],
+    )
+
+    result, world = invoke(checkout, "aws-deploy", world)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "couldn't delete the older snapshot snap-older" in result.stderr
+    assert world["snapshots"] == ["snap-older", "snap-kept"]
+    assert any("server/apply" in c["script"] for c in world["commands"])
+
+
 @pytest.mark.parametrize(
     "snapshots", [["snap-old", "snap-bad"], ["snap-bad"]], ids=["older", "only"]
 )
@@ -434,10 +482,9 @@ def test_a_run_that_keeps_the_snapshot_deletes_an_unfinished_one(
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert not calls(world, "ec2", "create-snapshot")
-    assert "Kept snap-old" in result.stdout
-    assert "deleted snap-left, an unfinished snapshot an earlier run left" in (
-        result.stdout
-    )
+    shown = aws_fakes.flat(result.stdout)
+    assert "kept snap-old, which holds the data from before aaaaaaa" in shown
+    assert "deleted snap-left, an unfinished snapshot an earlier run left" in shown
     assert world["snapshots"] == ["snap-old"]
     assert any("server/apply" in c["script"] for c in world["commands"])
 
@@ -584,8 +631,7 @@ def test_kept_data_with_no_snapshot_yet_gets_one(checkout: Path):
         # one to restore, whatever commit the server runs now.
         (
             "aaaaaaa",
-            "no new snapshot: aaaaaaa has already run on this data. Kept snap-old, "
-            "taken before upgrading to aaaaaaa.",
+            "no new snapshot: kept snap-old, which holds the data from before aaaaaaa.",
         ),
         # A rollback: the fake git says aaaaaaa is older than bbbbbbb.
         (
@@ -699,9 +745,9 @@ def test_a_snapshot_lookup_that_fails_changes_nothing(checkout: Path):
             True,
             "",
             [
-                "aaaaaaa has already run on its data, so it keeps the snapshot from "
-                "before aaaaaaa, snap-old, rather than take a new one. If the check "
-                "fails afterwards, it goes back to bbbbbbb automatically.",
+                "It takes no new snapshot: it keeps snap-old, which holds its data "
+                "from before aaaaaaa. If the check fails afterwards, it goes back to "
+                "bbbbbbb automatically.",
             ],
         ),
         # make aws-destroy kept the data; Enter keeps the settings.
@@ -713,8 +759,8 @@ def test_a_snapshot_lookup_that_fails_changes_nothing(checkout: Path):
             [
                 "This creates a new server for staging and reattaches its kept data "
                 "and address.",
-                "aaaaaaa has already run on its data, so it keeps the snapshot from "
-                "before aaaaaaa, snap-old, rather than take a new one.",
+                "It takes no new snapshot: it keeps snap-old, which holds its data "
+                "from before aaaaaaa.",
             ],
         ),
     ],

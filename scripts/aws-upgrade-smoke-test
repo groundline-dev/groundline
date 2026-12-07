@@ -33,11 +33,9 @@ commit="$(git rev-parse --verify --quiet "$REF^{commit}")" || fail "$REF isn't a
 require_running
 
 before_snapshots=""
-before_completed=""
 snapshot=""
 if [ "$lifetime" = lasting ]; then
   before_snapshots="$(pre_upgrade_snapshots "$(deployment_name)")"
-  before_completed="$(pre_upgrade_snapshots "$(deployment_name)" completed)"
   # Whether the upgrade should take a snapshot, as scripts/aws-deploy decides.
   snapshot="$(snapshot_plan "$(deployment_name)" "$commit")" \
     || fail "couldn't check the pre-upgrade snapshots"
@@ -136,9 +134,11 @@ if [ "$lifetime" = lasting ]; then
       || fail "the upgrade should have finished ${snapshot#resume }, an earlier run's snapshot, and kept only it, but there are: ${after_snapshots//$'\n'/ }"
     check_ok "it finished the pre-upgrade snapshot an earlier run started ($after_snapshots)"
   elif [ "$snapshot" != take ]; then
-    # An unfinished snapshot an earlier run left goes; the completed ones stay.
-    [ "$after_snapshots" = "$before_completed" ] \
-      || fail "${commit:0:7} has already run on this data, or is older than what has, but the pre-upgrade snapshots changed (${before_snapshots//$'\n'/ } before, ${after_snapshots//$'\n'/ } after), so the one for restoring may be gone"
+    # It keeps the snapshot that holds the data from before this commit, or
+    # from before the newer one a rollback leaves, and deletes any other.
+    kept="$(cut -d ' ' -f 2 <<<"$snapshot")"
+    [ "$after_snapshots" = "$kept" ] \
+      || fail "the upgrade should have kept only $kept, the pre-upgrade snapshot for restoring, but there are: ${after_snapshots//$'\n'/ } (before: ${before_snapshots//$'\n'/ })"
     check_ok "it kept the pre-upgrade snapshot (${after_snapshots:-none})"
   else
     [ "$(grep -c . <<<"$after_snapshots")" = 1 ] && ! grep -qx "$after_snapshots" <<<"$before_snapshots" \

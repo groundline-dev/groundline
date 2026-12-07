@@ -26,6 +26,7 @@ import httpx2
 
 from ._error_mapping import error_for_failure, error_for_status
 from ._retry import (
+    forbids_retry,
     is_retryable_error,
     is_retryable_status,
     next_wait,
@@ -106,7 +107,9 @@ class _RetryBudget:
         )
 
     def wait_after_status(self, response: httpx2.Response) -> float | None:
-        if not is_retryable_status(response.status_code):
+        if not is_retryable_status(response.status_code) or forbids_retry(
+            response.headers
+        ):
             return None
         retry_after = retry_after_of(response.headers, now=time.time())
         return self.wait_before_retry(retry_after)

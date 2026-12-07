@@ -18,6 +18,7 @@ If a file, symbol or test named here no longer exists, find what replaced it (gr
 | Labeled example for every error status | `api/common.py` `error_response` | `test_each_check_has_a_valid_example_for_every_error` |
 | Own 422 body, never echoing input | `FAILURE_RESPONSES`, `api/errors.py` | `test_a_real_422_has_the_documented_shape` |
 | 401 with `WWW-Authenticate: Bearer` | `PROTECTED_RESPONSES` | `test_a_401_documents_its_bearer_challenge` |
+| `X-Should-Retry: false` documented on each check's 503 (ADR 0024) | `check_responses`, `check_failures` | `test_a_checks_503_documents_the_header_that_stops_retries` |
 | 502/503 examples derived from the route's pipeline | `check_responses` | the 502/503 tests |
 | Success examples keep their nulls (FastAPI strips them from the schema it builds) | `app.py` `_openapi`, `_RESPONSE_MODELS` | `test_the_served_examples_keep_the_nulls_a_real_response_has` |
 | Request and success examples validate | `CheckRequest`, response models | `test_each_check_has_a_valid_example_request_and_response` (the docs' own copy must validate) |

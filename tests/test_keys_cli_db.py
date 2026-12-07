@@ -2,7 +2,7 @@
 
 import hashlib
 import re
-from datetime import timedelta
+from datetime import UTC, timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -52,6 +52,12 @@ def test_list_shows_prefixes_and_states_without_credentials_or_hashes(
     assert [row[3] for row in rows] == ["active", "expired", "revoked"]
     with db_engine.connect() as connection:
         stored = connection.execute(select(api_keys)).mappings().all()
+    created = {str(row["id"]): row["created_at"] for row in stored}
+    assert [row[4] for row in rows] == [
+        created[row[0]].astimezone(UTC).isoformat() for row in rows
+    ]
+    times = [created[row[0]] for row in rows]
+    assert times == sorted(times, reverse=True)
     for row in stored:
         assert str(row["id"]) in listed.stdout
         assert row["prefix"] in listed.stdout
