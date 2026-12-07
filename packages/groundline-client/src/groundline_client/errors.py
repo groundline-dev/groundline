@@ -138,7 +138,9 @@ class GroundlineSetupError(GroundlineError, ValueError):
 
 
 class ClientClosedError(GroundlineError, RuntimeError):
-    """A call, or entering a `with` block, on a closed client. Create a new one."""
+    """The client was used after it was closed, by a call or a new `with` block.
+    Create a new client.
+    """
 
     def __init__(self) -> None:
         super().__init__("This client is closed. Create a new one.")
