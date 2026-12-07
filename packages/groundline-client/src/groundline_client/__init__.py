@@ -18,6 +18,7 @@ from ._generated.models import (
 from .client import GroundlineClient
 from .errors import (
     AuthenticationError,
+    ClientClosedError,
     GroundlineError,
     GroundlineSetupError,
     GroundlineTimeoutError,
@@ -29,6 +30,7 @@ from .errors import (
 
 __all__ = [
     "AuthenticationError",
+    "ClientClosedError",
     "CommissionsRequest",
     "CommissionsResponse",
     "ErrorBody",

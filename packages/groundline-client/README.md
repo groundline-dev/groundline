@@ -273,16 +273,15 @@ asyncio.run(main())
 
 A check that raises `ServerUnavailableError` means the API couldn't run it. The
 error also covers a 500, a 502 and a server that can't be reached, so look at
-`error.status_code`. A 503 has two usual causes, and `error.detail` says which.
-"Authentication is unavailable" means the API can't reach its API-key storage (the
-database). The SDK retries it, so the error can arrive after up to
-`max_retry_seconds` (180 by default; see
-[Retries and time limits](#retries-and-time-limits)). A setup error, such as a
-missing or rejected Anthropic API key, comes with its own message and is raised
-on the first answer, because trying again won't help.
-If there's no detail, call `ready()`, since it checks the database and `health()`
-doesn't. If `ready()` works, look at the Anthropic API key. Only the person who
-runs the API can fix either.
+`error.status_code`. A 503 with `error.should_retry_forbidden` set to `True` is
+a setup error, such as a missing or rejected Anthropic API key. It is raised on
+the first answer, because trying again won't help, and `error.detail` says what
+to fix. When it is `False`, read `error.detail`. "Authentication is unavailable"
+means the API can't reach its API-key storage (the database). The SDK retries
+it, so the error can arrive after up to `max_retry_seconds` (180 by default; see
+[Retries and time limits](#retries-and-time-limits)). If there's no detail, call
+`ready()`, since it checks the database and `health()` doesn't. Only the person
+who runs the API can fix a setup error or the database.
 
 A check can take up to two minutes, because it makes several model calls. Read
 `flagged`, `score` and `findings` from the result, and show `metadata.disclaimer`
@@ -293,8 +292,9 @@ next to them.
 Each method has an `_async` twin (`await client.health_async()`). Use `async with`
 if you call them: it closes both the sync and the async connections. A plain
 `with` can only close the sync ones, and warns if an async connection is left
-open. A client can't be used in a `with` block after it has made a call, or after
-its block has ended, so make the calls inside the block.
+open. A client can't enter a `with` block after it has made a call, so make the
+calls inside the block. Leaving a `with` block closes the client as `close()`
+does, and leaving an `async with` block closes it as `aclose()` does.
 
 For a client that lives as long as your app, close it yourself when the app shuts
 down. If you only make sync calls, use `close()`:
@@ -334,7 +334,7 @@ ended it can raise `RuntimeError: Event loop is closed`. `close()` leaves async
 connections open, without a warning, and async calls keep working after it.
 
 A closed client stays closed: a later call on a closed side raises
-`RuntimeError`, so create a new client. Calling either method twice is fine.
+`ClientClosedError`, so create a new client. Calling either method twice is fine.
 Don't close a client while one of its calls is still running.
 
 `health()` and `ready()` send the API key too, though those two routes are public
@@ -345,10 +345,8 @@ A method returns the parsed response model, or raises an error (see
 
 ## Errors
 
-Every error the SDK raises on purpose is a `GroundlineError`, except the
-`RuntimeError` for using a closed client (see
-[Methods and connections](#methods-and-connections)). Catch `GroundlineError` to
-handle all of the others, or catch a subclass to decide what to do:
+Every error the SDK raises on purpose is a `GroundlineError`. Catch that to
+handle all of them, or catch a subclass to decide what to do:
 
 | Error | Raised for | What you can do |
 | --- | --- | --- |
@@ -357,13 +355,14 @@ handle all of the others, or catch a subclass to decide what to do:
 | `RateLimitError` | a 429 | Wait `error.retry_after` seconds (`None` if the answer gave none). |
 | `InvalidRequestError` | a 400 or 422 | Fix the request; `error.detail` says where. |
 | `RequestTooLargeError` | a 413 | Send less text. |
-| `ServerUnavailableError` | a 500, 502 or 503, or the server couldn't be reached | Try again later. If `detail` describes a setup error, the person who runs the API has to fix it first. |
+| `ServerUnavailableError` | a 500, 502 or 503, or the server couldn't be reached | Try again later. If `error.should_retry_forbidden` is `True`, it was a setup error: the person who runs the API has to fix it first. |
 | `GroundlineTimeoutError` | a 504 or 408, or the call ran out of its time limits | Try again later, or raise the limits. |
 | `GroundlineError` itself | A redirect (any 3xx). The SDK never follows one, so your API key only goes to the URL you gave | Change the URL to the address the API is really at. |
 | `GroundlineError` itself | Anything else: a 404, a status the API doesn't document, or an answer the SDK can't read | Check the URL. |
 
 `GroundlineSetupError` (a bad URL, key or option when you create the client) is
-a `GroundlineError` too, and still a `ValueError`. An error that doesn't come
+a `GroundlineError` too, and still a `ValueError`. `ClientClosedError` (using a
+closed client) is also a `RuntimeError`. An error that doesn't come
 from the HTTP layer, such as one in your own code, passes through as it is.
 
 ### Handling a 429
@@ -399,9 +398,10 @@ except GroundlineError as error:
     print(error, error.status_code, error.detail)
 ```
 
-Each error has `status_code` (`None` when there was no answer) and `detail`, the
-server's own explanation when it sent one in the documented shape (`None`
-otherwise, such as for a proxy's HTML page). `GroundlineError` here is a
+Each error has `should_retry_forbidden` (`True` only when the answer said
+`X-Should-Retry: false`), `status_code` (`None` when there was no answer) and
+`detail`, the server's own explanation when it sent one in the documented shape
+(`None` otherwise, such as for a proxy's HTML page). `GroundlineError` here is a
 different class from `groundline_core`'s, so catch the one from the package you
 call.
 

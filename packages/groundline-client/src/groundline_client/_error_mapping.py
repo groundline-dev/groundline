@@ -13,7 +13,7 @@ from typing import Any, cast
 import httpx2
 
 from ._generated.models import ErrorBody, InvalidRequestBody
-from ._retry import retry_after_of
+from ._retry import forbids_retry, retry_after_of
 from .errors import (
     AuthenticationError,
     GroundlineError,
@@ -151,6 +151,7 @@ def error_for_status(
         f"{start_of_message} (status {status}).",
         status_code=status,
         detail=_without_credential(_detail_from_body(content), credential),
+        should_retry_forbidden=forbids_retry(headers),
         **extra,
     )
 

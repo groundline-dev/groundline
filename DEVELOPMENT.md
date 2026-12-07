@@ -171,8 +171,9 @@ memory to process requests, and several requests can arrive at once, so its tota
 memory use can exceed this limit.
 
 The running server's `/docs` (also `/api`) shows its current limits: body bytes
-in the 413 response description, and character limits in the `CheckRequest` schema.
-For AWS restrictions, see [deployment limits](docs/deploying-to-aws.md#request-size-limits).
+in the 413 response description, and character limits in the `OmissionsRequest` and
+`CommissionsRequest` schemas. To set them on AWS, see
+[app settings](docs/deploying-to-aws.md#app-settings).
 
 ## Running the whole stack in Docker
 
@@ -196,7 +197,7 @@ If you run the image with your own `docker run`, publish the port on `127.0.0.1`
 
 ## Deploying to AWS
 
-See the [deployment guide](docs/deploying-to-aws.md) for access modes, prerequisites and the disposable deployment lifecycle.
+See the [deployment guide](docs/deploying-to-aws.md) for access modes, prerequisites, and disposable and lasting deployments.
 
 **1. Once, before your first deployment:** get everything [Before you start](docs/deploying-to-aws.md#before-you-start) lists. The wizard can't do these for you:
 
@@ -337,7 +338,7 @@ It writes the API's description to `packages/groundline-client/openapi.json`, cl
 
 CI guards the SDK with two jobs and with tests. `make sdk-check` regenerates the SDK into a temporary folder and fails if the result differs from the files on disk. It changes nothing in your working tree, so you can run it any time. `make sdk-install-check` builds the wheel and the sdist, fails if either holds anything but the package (a `.env`, tests, caches, backup copies or other local files), installs the wheel into clean environments with pip and with uv pip, and fails if it pulls in `groundline-core`'s packages (the pipelines, the Anthropic SDK or the server). The release workflow runs the same script on its built files and on the wheel it downloads back from TestPyPI. `tests/test_sdk_spec.py` checks that `openapi.json` is what the export writes from the app (the API's description with the default limits and without request-field defaults, so `/docs` shows defaults that the file doesn't), and the tests in `packages/groundline-client/tests/` check that every endpoint has a generated function and models. `tests/test_sdk_contract.py` runs the real app under uvicorn on a loopback port, with the model and the API-key storage faked, and calls it with the real `GroundlineClient` for both check endpoints, sync and async, so an API change that breaks the SDK fails there. It lives in `tests/` because the SDK package can't depend on `groundline-core`. `packages/groundline-client/tests/test_readme_examples.py` runs every Python block in the SDK README as written, against the SDK's fake server. That server speaks plain HTTP, so the test switches `allow_insecure_http` on, except in a block that makes no call. A comment on the line above a block changes that: `<!-- not run: why -->` shows the block without running it (every block that isn't Python needs one), and `<!-- fake: 429 -->` makes the fake answer every check with a 429, so the example's `except RateLimitError` branch runs, and `<!-- run: makes no call -->` runs a block that only creates a client and checks that it calls nothing, so a renamed argument still fails it. When you add an example to the README, make it complete (imports and sample text included) so it runs as written.
 
-The hand-written layer is `GroundlineClient` in `client.py` (the Client in `CONTEXT.md`). It reads the URL and API key from its arguments or from `GROUNDLINE_API_URL` and `GROUNDLINE_API_KEY`, and has a sync and an `_async` method for each operation. It also retries temporary failures and limits how long a call takes: the rules are in `_retry.py`, and `_http.py` holds the two `httpx2` clients (sync and async) that apply them by overriding `send`, which keeps proxies from the environment working. Only local `http://` URLs ignore them (ADR 0025). Its options and their defaults are in the SDK README. Two subclasses of those clients (`ErrorRaisingClient` and its async twin) turn every answer that isn't a success, and every failure to get one, into the SDK's own errors (`errors.py`, with the status mapping in `_error_mapping.py`), so the generated parsing only ever sees a 2xx. `client.py` turns anything the generated code can't parse into a plain `GroundlineError`. The errors never chain the `httpx2` error, because its request holds the API key. Keep it that way, and extend `tests/test_error_secrecy.py` when you add a path that raises. To add an operation:
+The hand-written layer is `GroundlineClient` in `client.py` (the Client in `CONTEXT.md`). It reads the URL and API key from its arguments or from `GROUNDLINE_API_URL` and `GROUNDLINE_API_KEY`, and has a sync and an `_async` method for each operation. It also retries temporary failures and limits how long a call takes: the rules are in `_retry.py`, and `_http.py` holds the two `httpx2` clients (sync and async) that apply them by overriding `send`, which keeps proxies from the environment working. Only local `http://` URLs ignore them (ADR 0026). Its options and their defaults are in the SDK README. Two subclasses of those clients (`ErrorRaisingClient` and its async twin) turn every answer that isn't a success, and every failure to get one, into the SDK's own errors (`errors.py`, with the status mapping in `_error_mapping.py`), so the generated parsing only ever sees a 2xx. `client.py` turns anything the generated code can't parse into a plain `GroundlineError`. The errors never chain the `httpx2` error, because its request holds the API key. Keep it that way, and extend `tests/test_error_secrecy.py` when you add a path that raises. To add an operation:
 
 To try the SDK against your dev server, start it with `make dev` (see [Getting started](#getting-started)) and run this in another terminal. `/health` is public, so any placeholder key works and nothing costs money. Use `127.0.0.1` or `localhost`: `make dev` doesn't listen on `[::1]`.
 
@@ -424,6 +425,8 @@ A PyPI account holder and a repository admin do this once, before a package's fi
 .github/workflows/         ci.yml, the checks on every pull request, and release.yml and
                            release-sdk.yml, which publish groundline-core and groundline-client
                            (see Releasing)
+.github/PULL_REQUEST_TEMPLATE.md
+                           the sections GitHub fills in for every new pull request
 Dockerfile                 the app image
 docs/                      the library guide (library.md), the AWS guide, decision records (adr/)
 compose.yaml               the stack: Postgres, the setup service and the app
@@ -448,13 +451,14 @@ src/groundline_core/       a leading underscore marks the library's internals (A
   cli.py, keys_cli.py      the groundline-core command and its keys subgroup
   extras.py                what to say when the server or cli extra isn't installed
   api/, app.py             the API's endpoints and the FastAPI app
-infra/                     Terraform for AWS test deployments, the startup script, and their tests
+infra/                     Terraform for AWS deployments (infra/data/: their data volume and
+                           address), the startup script, the server's apply script, and tests
 packages/groundline-client/  the SDK: its pyproject.toml, openapi.json, src/ (the generated code is
                            in _generated/) and tests/
 scripts/                   db-setup, the stack check behind make docker-smoke, the install check
                            behind make core-check, make generate-sdk and the SDK install check, the
                            releases' version check, and the AWS scripts behind make aws-deploy,
-                           aws-smoke, aws-smoke-live and aws-destroy
+                           aws-smoke, aws-smoke-live, aws-upgrade-smoke and aws-destroy
 tests/                     the tests
 ```
 

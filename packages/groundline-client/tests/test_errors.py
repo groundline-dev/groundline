@@ -253,6 +253,29 @@ def test_a_credential_too_short_to_be_a_key_is_left_alone():
     assert error.detail == "a key x here"
 
 
+@pytest.mark.parametrize("status", [408, 429, 500, 503, 504])
+@pytest.mark.parametrize("name", ["x-should-retry", "X-Should-Retry"])
+def test_an_answer_that_forbids_a_retry_is_marked_on_its_error(status: int, name: str):
+    error = error_for_status(status, httpx2.Headers({name: "False"}), b"")
+    assert error.should_retry_forbidden is True
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{}, {"x-should-retry": "true"}, {"x-should-retry": "no"}],
+    ids=["absent", "true", "other"],
+)
+def test_any_other_answer_is_not_marked(headers: dict[str, str]):
+    error = error_for_status(503, httpx2.Headers(headers), b"")
+    assert error.should_retry_forbidden is False
+
+
+def test_an_error_with_no_answer_is_not_marked():
+    error = error_for_failure(httpx2.ConnectError("refused"))
+    assert error is not None
+    assert error.should_retry_forbidden is False
+
+
 def test_only_a_rate_limit_error_has_a_wait_time():
     error = error_for_status(503, {"retry-after": "7"}, b"{}")
     assert not hasattr(error, "retry_after")

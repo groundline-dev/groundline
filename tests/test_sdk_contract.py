@@ -289,6 +289,7 @@ def test_a_setup_error_is_raised_on_the_first_answer(
         call_through_client(api_url, "evaluate_omissions", request, is_async=is_async)
 
     assert raised.value.status_code == 503
+    assert raised.value.should_retry_forbidden is True
     # The app authenticates each request it receives, so this counts attempts.
     assert len(keys.calls) == 1
 
@@ -308,4 +309,5 @@ def test_unreachable_api_key_storage_is_still_retried(
         call_through_client(api_url, "evaluate_omissions", request, is_async=is_async)
 
     assert raised.value.status_code == 503
+    assert raised.value.should_retry_forbidden is False
     assert len(keys.calls) == 3

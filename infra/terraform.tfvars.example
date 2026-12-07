@@ -1,4 +1,5 @@
-# Copy to terraform.tfvars (git-ignored) and fill in your name and email address.
+# Copy to terraform.tfvars (git-ignored), fill in the required values and add
+# any optional overrides. Inputs left out use the defaults in variables.tf.
 # scripts/aws-deploy fills in region, tester_cidr and git_ref.
 
 # Names your server's resources, so everyone sharing the AWS project can have
@@ -11,7 +12,7 @@ budget_alert_email = "you@example.com"
 # restricted: only this computer's public IP may access application routes.
 # unrestricted: any caller IP may access them; protected routes need API keys.
 # TCP/TLS 443 stays public for certificate validation in both modes.
-# Switching modes replaces the server, deleting its database and API keys.
+# Switching modes updates the server in place; it keeps its data and address.
 access_mode = "restricted"
 
 # Optional: hours after its first boot until the server terminates itself,
@@ -21,3 +22,15 @@ access_mode = "restricted"
 
 # Optional: a bigger Graviton (arm64) server.
 # instance_type = "t4g.medium"
+
+# Optional overrides for the AWS app's check time limit, model-call attempts
+# and request size limits: GROUNDLINE_CHECK_TIMEOUT_SECONDS,
+# GROUNDLINE_MODEL_MAX_ATTEMPTS, GROUNDLINE_MAX_BODY_BYTES,
+# GROUNDLINE_MAX_SOURCE_CHARS and GROUNDLINE_MAX_SUMMARY_CHARS. They use the
+# same names as .env.example, but the values come from this file, not your
+# local .env. Omitted settings use the app's defaults. Run make aws-up to apply
+# changes without replacing the server or its data. For example, to allow
+# checks up to 180 seconds:
+# app_settings = {
+#   GROUNDLINE_CHECK_TIMEOUT_SECONDS = 180
+# }

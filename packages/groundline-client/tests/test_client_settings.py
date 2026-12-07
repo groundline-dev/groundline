@@ -16,6 +16,7 @@ PUBLIC_NAMES = [
     "RequestTooLargeError",
     "ServerUnavailableError",
     "GroundlineTimeoutError",
+    "ClientClosedError",
     "OmissionsRequest",
     "OmissionsResponse",
     "CommissionsRequest",
