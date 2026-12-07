@@ -14,7 +14,7 @@ from typing import Any, Literal
 import groundline_client as sdk
 import pytest
 from deepeval import evaluate  # pyright: ignore[reportUnknownVariableType]
-from deepeval.evaluate import CacheConfig, ErrorConfig
+from deepeval.evaluate import AsyncConfig, CacheConfig, ErrorConfig
 from deepeval.evaluate.types import EvaluationResult
 from deepeval.metrics import ExactMatchMetric
 from deepeval.test_case import LLMTestCase
@@ -289,6 +289,24 @@ def test_a_cached_rerun_reuses_the_result_without_calling_the_api(
     assert len(fake_groundline.requests) == 1
     assert (second.score, second.success, second.error) == (0.25, False, None)
     assert (first.score, first.success) == (second.score, second.success)
+
+
+@pytest.mark.parametrize("run_async", [True, False], ids=["async", "sync"])
+def test_a_test_case_without_a_summary_is_skipped_when_asked(
+    fake_groundline: FakeGroundline, run_async: bool
+):
+    # With skip_on_missing_params=True, DeepEval's own metrics skip a test
+    # case that lacks a field they need. When this metric raised a plain
+    # ValueError instead, the run stopped.
+    evaluation = evaluate(
+        [make_test_case(summary="")],
+        [make_metric(fake_groundline)],
+        async_config=AsyncConfig(run_async=run_async),
+        error_config=ErrorConfig(skip_on_missing_params=True),
+    )
+
+    assert fake_groundline.requests == []
+    assert "Groundline Omission" not in results_by_case(evaluation).get("case", {})
 
 
 def test_a_malformed_answer_is_recorded_as_an_error_after_one_paid_call(

@@ -4,6 +4,7 @@ groundline's result into DeepEval's pass or fail, score and reason."""
 from dataclasses import dataclass
 from typing import Literal, cast, get_args
 
+from deepeval.errors import MissingTestCaseParamsError
 from deepeval.test_case import LLMTestCase
 
 from ._adapter import OmissionResult
@@ -15,6 +16,16 @@ SourceField = Literal["retrieval_context", "context", "input"]
 # work unchanged. `input` is last because test cases for FaithfulnessMetric and
 # HallucinationMetric keep a prompt there.
 SOURCE_FIELDS: tuple[SourceField, ...] = get_args(SourceField)
+
+
+class MissingTextError(MissingTestCaseParamsError, ValueError):
+    """Raised when a test case has no summary or no source to check.
+
+    With `ErrorConfig(skip_on_missing_params=True)`, DeepEval skips a test case
+    only when a metric raises `MissingTestCaseParamsError`, as its own metrics
+    do. Any other error stops the run. The class also inherits `ValueError`, so
+    code that catches `ValueError` still catches it.
+    """
 
 
 @dataclass(frozen=True)
@@ -61,13 +72,13 @@ def choose_source(test_case: LLMTestCase, field: str | None = None) -> ChosenSou
     """Return the source to check the summary against, and its field.
 
     With `field`, reads only that field. Without it, reads the first of
-    `SOURCE_FIELDS` that has text. Raises `ValueError` when there's no
+    `SOURCE_FIELDS` that has text. Raises `MissingTextError` when there's no
     source.
     """
     if field is not None:
         text = _field_text(test_case, field)
         if not text:
-            raise ValueError(
+            raise MissingTextError(
                 f"The test case's {field} is empty, and the metric was created "
                 f'with source_field="{field}", so it reads the source only from '
                 f"{field}."
@@ -77,7 +88,7 @@ def choose_source(test_case: LLMTestCase, field: str | None = None) -> ChosenSou
         text = _field_text(test_case, default_field)
         if text:
             return ChosenSource(field=default_field, text=text)
-    raise ValueError(
+    raise MissingTextError(
         "The test case has no source text to check the summary against: "
         "retrieval_context, context and input are all empty. Put the source "
         "in one of them."
@@ -85,10 +96,13 @@ def choose_source(test_case: LLMTestCase, field: str | None = None) -> ChosenSou
 
 
 def choose_summary(test_case: LLMTestCase) -> str:
-    """Return the test case's `actual_output`, or raise `ValueError` if it's empty."""
+    """Return the test case's `actual_output`.
+
+    Raises `MissingTextError` when it's empty.
+    """
     summary = test_case.actual_output
     if summary is None or not summary.strip():
-        raise ValueError(
+        raise MissingTextError(
             "The test case has no summary to check: actual_output is empty."
         )
     return summary
