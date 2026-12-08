@@ -109,8 +109,8 @@ The metric doesn't let you change the SDK's retry settings yet.
 `evaluate()` runs up to 20 test cases at once by default. To run fewer at a
 time, for example to stay under your deployment's rate limit, pass
 `async_config=AsyncConfig(max_concurrent=5)`, with `AsyncConfig` imported from
-`deepeval.evaluate`. Fewer at a time means more rounds, so check that the run
-still fits in DeepEval's [time limits](#time-limits).
+`deepeval.evaluate`. With fewer at a time, the run takes longer, so check
+that it still fits in DeepEval's [time limits](#time-limits).
 
 DeepEval keeps copies of your test cases and results in these places:
 
@@ -207,15 +207,18 @@ divided by `max_concurrent`, rounded up. For example, 100 test cases run 20 at
 a time take 5 rounds. At 60 seconds per evaluation that's 300 seconds, so the
 run stops partway.
 
-To give a run more time, set DeepEval's limit to at least the rounds times the
-time per evaluation, in seconds:
+To give a run more time, set DeepEval's limit for one test case to at least
+the number of rounds times the time per evaluation, in seconds. For the
+100 test cases above, that's 5 × 60 = 300:
 
 <!-- not run: sets your own value -->
 ```sh
 export DEEPEVAL_PER_TASK_TIMEOUT_SECONDS_OVERRIDE=300
 ```
 
-This raises both limits, because the run's limit is this value plus a buffer.
+Each test case then gets 300 seconds, and the whole run gets 345: the
+300 seconds plus a 45-second buffer, which is 15% of 300.
+
 To turn DeepEval's time limits off instead, set `DEEPEVAL_DISABLE_TIMEOUTS=1`.
 The SDK still stops each evaluation after 180 seconds (see
 [Retries and time limits](../groundline-client/README.md#retries-and-time-limits)).
