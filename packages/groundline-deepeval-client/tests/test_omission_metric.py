@@ -42,10 +42,13 @@ def make_metric(
     source_field: Literal["retrieval_context", "context", "input"] | None = None,
     verbose_mode: bool = False,
 ) -> GroundlineOmissionMetric:
+    # The fake server uses http:// on this machine, which the SDK accepts only
+    # with allow_insecure_http=True.
     return GroundlineOmissionMetric(
         api_url=fake.url,
         api_key=SECRET_KEY,
         source_field=source_field,
+        allow_insecure_http=True,
         verbose_mode=verbose_mode,
     )
 
@@ -82,10 +85,21 @@ def test_the_url_and_key_can_come_from_environment_variables(
     monkeypatch.setenv(URL_VARIABLE, fake_groundline.url)
     monkeypatch.setenv(API_KEY_VARIABLE, SECRET_KEY)
 
-    GroundlineOmissionMetric().measure(make_test_case())
+    GroundlineOmissionMetric(allow_insecure_http=True).measure(make_test_case())
 
     [request] = fake_groundline.requests
     assert request.headers["authorization"] == f"Bearer {SECRET_KEY}"
+
+
+def test_an_http_url_fails_when_the_metric_is_created_without_the_opt_in(
+    fake_groundline: FakeGroundline,
+):
+    # The SDK sends the API key over http:// only when the code says so, and
+    # the metric passes that choice on without turning it on itself.
+    with pytest.raises(sdk.GroundlineSetupError) as raised:
+        GroundlineOmissionMetric(api_url=fake_groundline.url, api_key=SECRET_KEY)
+    assert "allow_insecure_http=True" in str(raised.value), str(raised.value)
+    assert fake_groundline.requests == []
 
 
 def test_measuring_sends_the_test_case_and_sets_the_result_quietly(
@@ -279,7 +293,8 @@ def test_every_copy_evaluate_makes_reads_the_named_source_field(
     fake_groundline: FakeGroundline,
 ):
     # evaluate() builds each copy from the arguments the metric was created
-    # with, so a copy that lost source_field would read retrieval_context.
+    # with, so a copy that lost source_field would read retrieval_context, and
+    # one that lost allow_insecure_http would refuse the fake's http:// URL.
     case = make_test_case(retrieval_context=["Retrieved."], context=["The note."])
 
     evaluation = evaluate(

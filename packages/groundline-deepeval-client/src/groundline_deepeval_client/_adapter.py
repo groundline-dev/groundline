@@ -79,38 +79,55 @@ def _omission_result_from(response: OmissionsResponse) -> OmissionResult:
     )
 
 
-def require_url_and_key(api_url: str | None, api_key: Secret | None) -> None:
+def _client(
+    api_url: str | None, api_key: Secret | None, allow_insecure_http: bool
+) -> GroundlineClient:
+    return GroundlineClient(
+        api_url=api_url,
+        api_key=None if api_key is None else api_key.reveal(),
+        allow_insecure_http=allow_insecure_http,
+    )
+
+
+def require_url_and_key(
+    api_url: str | None, api_key: Secret | None, allow_insecure_http: bool
+) -> None:
     """Raise the SDK's `GroundlineSetupError` if the URL or key is missing or unusable.
 
     Creating a client is how the SDK checks them. It doesn't connect, so there's
     nothing to close.
     """
-    GroundlineClient(
-        api_url=api_url, api_key=None if api_key is None else api_key.reveal()
-    )
+    _client(api_url, api_key, allow_insecure_http)
 
 
 def detect_omissions(
-    *, api_url: str | None, api_key: Secret | None, source: str, summary: str
+    *,
+    api_url: str | None,
+    api_key: Secret | None,
+    allow_insecure_http: bool,
+    source: str,
+    summary: str,
 ) -> OmissionResult:
     """Run the omission evaluator on `source` and `summary`, and return what it found.
 
     When `api_url` or `api_key` is `None`, the SDK reads it from its
-    environment variable.
+    environment variable. The SDK accepts an `http://` URL only for this
+    machine, and only when `allow_insecure_http` is true.
     """
     request = OmissionsRequest(source=source, summary=summary)
-    with GroundlineClient(
-        api_url=api_url, api_key=None if api_key is None else api_key.reveal()
-    ) as client:
+    with _client(api_url, api_key, allow_insecure_http) as client:
         return _omission_result_from(client.evaluate_omissions(request))
 
 
 async def detect_omissions_async(
-    *, api_url: str | None, api_key: Secret | None, source: str, summary: str
+    *,
+    api_url: str | None,
+    api_key: Secret | None,
+    allow_insecure_http: bool,
+    source: str,
+    summary: str,
 ) -> OmissionResult:
     """Async version of `detect_omissions`."""
     request = OmissionsRequest(source=source, summary=summary)
-    async with GroundlineClient(
-        api_url=api_url, api_key=None if api_key is None else api_key.reveal()
-    ) as client:
+    async with _client(api_url, api_key, allow_insecure_http) as client:
         return _omission_result_from(await client.evaluate_omissions_async(request))

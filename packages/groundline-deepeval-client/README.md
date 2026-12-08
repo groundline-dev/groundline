@@ -71,6 +71,27 @@ pass it to the job as `GROUNDLINE_API_KEY` from your CI's secret store. The
 metric never shows the key in DeepEval's report, saved results or error
 messages.
 
+### A server on your machine
+
+To use a groundline server running on your own machine over `http://`, create
+the metric with `allow_insecure_http=True`:
+
+<!-- not run: needs a groundline server on your machine -->
+```python
+GroundlineOmissionMetric(allow_insecure_http=True)
+```
+
+The metric then accepts an `http://` URL whose host is `localhost`, `127.0.0.1`
+or `[::1]`. Without the argument, creating the metric with an `http://` URL
+raises `GroundlineSetupError`. No environment variable can turn this on, so
+anyone reading your code can see the choice.
+
+`http://` sends your API key unencrypted, so a server on any other host needs
+`https://`, even with the argument. That includes `host.docker.internal`, so
+DeepEval running in a container can't reach a server on its host over
+`http://`. The SDK guide has the details:
+[HTTP for a server on your machine](../groundline-client/README.md#http-for-a-server-on-your-machine).
+
 ## Run an evaluation
 
 <!-- not run: needs a groundline deployment -->

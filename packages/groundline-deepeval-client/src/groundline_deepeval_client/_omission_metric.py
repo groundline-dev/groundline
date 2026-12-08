@@ -30,8 +30,10 @@ class GroundlineOmissionMetric(BaseMetric):
     The source is the first of `retrieval_context`, `context` and `input` that
     has text, or the field named by `source_field`. The URL and API key come
     from `api_url` and `api_key`, or from the `GROUNDLINE_API_URL` and
-    `GROUNDLINE_API_KEY` environment variables. A test case passes when
-    groundline doesn't flag its summary. The package README has the details.
+    `GROUNDLINE_API_KEY` environment variables. An `http://` URL works only for
+    a server on this machine, with `allow_insecure_http=True`. A test case
+    passes when groundline doesn't flag its summary. The package README has
+    the details.
     """
 
     def __init__(
@@ -40,6 +42,7 @@ class GroundlineOmissionMetric(BaseMetric):
         api_key: str | Secret | None = None,
         *,
         source_field: SourceField | None = None,
+        allow_insecure_http: bool = False,
         verbose_mode: bool = False,
     ) -> None:
         # A tool that prints a traceback's local variables would show the plain
@@ -54,7 +57,7 @@ class GroundlineOmissionMetric(BaseMetric):
                 + ", ".join(f'"{field}"' for field in SOURCE_FIELDS)
                 + f", not {source_field!r}."
             )
-        require_url_and_key(api_url, secret)
+        require_url_and_key(api_url, secret, allow_insecure_http)
 
         # evaluate() copies the metric by passing each attribute whose name
         # matches an __init__ argument, so each argument is stored under its own
@@ -63,6 +66,7 @@ class GroundlineOmissionMetric(BaseMetric):
         self.api_url = api_url
         self.api_key = secret
         self.source_field: SourceField | None = source_field
+        self.allow_insecure_http = allow_insecure_http
         self.verbose_mode = verbose_mode
 
         self.async_mode = True
@@ -107,6 +111,7 @@ class GroundlineOmissionMetric(BaseMetric):
         result = detect_omissions(
             api_url=self.api_url,
             api_key=self.api_key,
+            allow_insecure_http=self.allow_insecure_http,
             source=source.text,
             summary=choose_summary(test_case),
         )
@@ -120,6 +125,7 @@ class GroundlineOmissionMetric(BaseMetric):
         result = await detect_omissions_async(
             api_url=self.api_url,
             api_key=self.api_key,
+            allow_insecure_http=self.allow_insecure_http,
             source=source.text,
             summary=choose_summary(test_case),
         )

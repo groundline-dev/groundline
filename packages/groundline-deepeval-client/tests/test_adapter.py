@@ -30,11 +30,19 @@ def run_check(fake: FakeGroundline, *, is_async: bool) -> OmissionResult:
     if is_async:
         return asyncio.run(
             detect_omissions_async(
-                api_url=fake.url, api_key=api_key, source=source, summary=summary
+                api_url=fake.url,
+                api_key=api_key,
+                allow_insecure_http=True,
+                source=source,
+                summary=summary,
             )
         )
     return detect_omissions(
-        api_url=fake.url, api_key=api_key, source=source, summary=summary
+        api_url=fake.url,
+        api_key=api_key,
+        allow_insecure_http=True,
+        source=source,
+        summary=summary,
     )
 
 
