@@ -68,6 +68,8 @@ broken = json.loads(os.environ['BROKEN'])
 w['outputs']['git_ref'] = subprocess.check_output(
     ['git', 'rev-parse', os.environ['REF']], text=True).strip()
 w['outputs'].update(broken.get('outputs', {}))
+# What the server says afterwards, when it isn't what Terraform recorded.
+w['ssm_replies'][:0] = broken.get('server_says', [])
 # A lasting upgrade to a newer commit replaces the pre-upgrade snapshot; a
 # rollback keeps it.
 if not broken.get('rollback'):
@@ -230,6 +232,16 @@ def test_the_settings_limit_is_the_one_in_app_settings(tmp_path: Path):
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "(50000 characters)" in result.stdout
+
+
+def test_an_upgrade_the_server_didnt_finish_fails(tmp_path: Path):
+    unfinished = f"unfinished {COMMIT} {RUNNING}\n"
+    server_says = [{"when": aws_fakes.COMMIT_PROBE, "stdout": unfinished}]
+    result, world = run(tmp_path, server_says=server_says)
+
+    assert result.returncode != 0
+    assert "doesn't say it finished upgrading to aaaaaaa" in result.stderr
+    assert revoked(world)
 
 
 def test_the_commit_has_to_differ_from_the_running_one(tmp_path: Path):
