@@ -9,10 +9,9 @@
     }
   ],
   "expected": {
-    "alarm": {
-      "score": 0.92,
-      "level": "default",
-      "threshold": 0.85,
+    "flagging": {
+      "highest_critical_confidence": 0.92,
+      "threshold_for_flagging": 0.85,
       "flagged": true
     },
     "commissions": [

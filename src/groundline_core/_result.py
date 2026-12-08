@@ -5,7 +5,7 @@ with the same ones, so the library and the API report a check the same way. Kept
 apart from `evaluate` so that the evaluators' reports can use them without
 importing the module that imports the evaluators.
 
-The parts the API shares (`Finding`, `Counts`, `Alarm` and `Usage`) say "null"
+The parts the API shares (`Finding`, `Counts`, `Flagging` and `Usage`) say "null"
 where the API's JSON has `null`; in Python that is `None`.
 """
 
@@ -30,18 +30,17 @@ class ResultModel(BaseModel):
     )
 
 
-class Alarm(ResultModel):
-    """The flag decision: the alarm score, and the threshold it was compared with.
-    The summary is flagged when the alarm score reaches the threshold."""
+class Flagging(ResultModel):
+    """The flag decision: the highest critical confidence, and the threshold for
+    flagging it was compared with. The summary is flagged when the highest critical
+    confidence reaches the threshold."""
 
-    score: float
-    """The highest confidence among the summary's critical problems (for the
+    highest_critical_confidence: float
+    """The highest confidence among the summary's critical findings (for the
     omission check, with partly recorded facts at half weight); 0 if there are
     none."""
-    threshold: float
-    """The alarm score at or above which the summary is flagged."""
-    level: str
-    """The threshold level used, such as strict."""
+    threshold_for_flagging: float
+    """The highest critical confidence at or above which the summary is flagged."""
 
 
 class Usage(ResultModel):
@@ -124,25 +123,25 @@ class EvaluationResult:
     """The name of the domain profile whose wording the pipeline used, such as
     `clinical`; None if it used none."""
     validated_preset: str | None
-    """The built-in preset this run matched exactly (ignoring selectable
-    settings), or None if anything that affects the check was changed. A
-    profile's name and its disclaimer sentence don't affect the check."""
+    """The built-in preset this run matched exactly, or None if anything that
+    affects the check was changed. A profile's name and its disclaimer sentence
+    don't affect the check."""
     evaluation_type: EvaluationType
     """Which check ran: `omissions` or `commissions`."""
     flagged: bool
-    """Whether the alarm score reached the threshold."""
+    """Whether the highest critical confidence reached the threshold for flagging."""
     score: float
     """From 0 to 1. Higher is better. A score below 0.5 means the summary is
-    flagged, and a summary passes at 0.5 or above; the flag is exactly the
-    alarm's."""
+    flagged, and a summary passes at 0.5 or above; the flag is exactly
+    `flagging`'s."""
     findings: list[Finding]
     """What the check found, most important first."""
     counts: Counts | None
     """How many of the source's facts the summary records, fully, partly or not at
     all. None for a check that doesn't count facts, such as the commission check."""
-    alarm: Alarm
-    """The alarm score, the threshold it was compared with, and the threshold
-    level."""
+    flagging: Flagging
+    """The highest critical confidence, and the threshold for flagging it was
+    compared with."""
     usage: Usage
     """The model calls the check made, and what they cost."""
     run: RunResult
@@ -150,8 +149,8 @@ class EvaluationResult:
     only: its shape follows the pipeline's internal stages and may change without
     notice."""
     warnings: list[str] = field(default_factory=list[str])
-    """Things to know about this run, such as alarm thresholds copied from a
-    preset the pipeline no longer matches."""
+    """Things to know about this run, such as a threshold for flagging
+    copied from a preset the pipeline no longer matches."""
     disclaimer: str = full_disclaimer(None)
     """What a person relying on this result should know: it helps them review
     the summary, and a summary that isn't flagged can still leave out or misstate

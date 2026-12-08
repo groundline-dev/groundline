@@ -162,13 +162,10 @@ class Implementation(BaseModel, ABC):
     """Inputs this stage reads: "source", "summary" or both."""
     can_disable: ClassVar[bool] = False
     """Whether a pipeline may switch this stage off (it then uses `passthrough`)."""
-    selectable_settings: ClassVar[tuple[str, ...]] = ()
-    """Settings a user may change per run without departing from a validated
-    configuration, such as which pre-registered alarm threshold to use."""
     calibrated_settings: ClassVar[tuple[str, ...]] = ()
-    """Settings calibrated for one whole pipeline, such as alarm thresholds.
-    Reusing them in a pipeline that differs from the one they were calibrated
-    on produces a warning."""
+    """Settings calibrated for one whole pipeline, such as a threshold for
+    flagging. Reusing them in a pipeline that differs from the one they were
+    calibrated on produces a warning."""
 
     def models(self) -> tuple[str, ...]:
         """The models this stage calls, if any. Used to check before a run that

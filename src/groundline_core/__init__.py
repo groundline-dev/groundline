@@ -37,11 +37,11 @@ from groundline_core._evaluate import (
 )
 from groundline_core._evaluators.models import Severity
 from groundline_core._result import (
-    Alarm,
     Counts,
     EvaluationResult,
     EvaluationType,
     Finding,
+    Flagging,
     Usage,
 )
 from groundline_core._settings import MissingAPIKeyError, SettingsError
@@ -60,7 +60,7 @@ __all__ = [
     "SpecError",
     "DEFAULT_COMMISSIONS_PRESET",
     "DEFAULT_PRESET",
-    "Alarm",
+    "Flagging",
     "CommissionPreset",
     "Counts",
     "EvaluationResult",

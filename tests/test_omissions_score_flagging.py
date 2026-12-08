@@ -1,20 +1,22 @@
 import json
 
 import pytest
+from groundline_core._evaluators.omissions.stages.flagging import (
+    highest_critical_confidence,
+)
 
 from groundline_core._core import SpecError
-from groundline_core._evaluators.models import AlarmOutput, Severity
+from groundline_core._evaluators.models import FlaggingOutput, Severity
 from groundline_core._evaluators.omissions.models import (
     RankedFact,
     ScoreOutput,
     Verdict,
 )
-from groundline_core._evaluators.omissions.stages.alarm import alarm_score
 from groundline_core._evaluators.omissions.stages.score import score_verdicts
 from tests.omission_helpers import (
-    ALARM,
     ALL_STAGES,
     EXTRACTED,
+    FLAGGING,
     RANKED,
     Script,
     check_reply,
@@ -106,10 +108,10 @@ def test_no_facts_scores_zero():
     assert (s.total, s.missing_ratio, s.weighted_missing_ratio) == (0, 0.0, 0.0)
 
 
-# --- alarm ----------------------------------------------------------------------
+# --- flagging ----------------------------------------------------------------------
 
 
-def test_alarm_score_uses_critical_facts_only():
+def test_highest_critical_confidence_uses_critical_facts_only():
     facts = [
         fact("f1", "critical", 1),
         fact("f2", "critical", 2),
@@ -120,68 +122,79 @@ def test_alarm_score_uses_critical_facts_only():
         Verdict(fact_id="f2", label="present", score=0.1),
         Verdict(fact_id="f3", label="absent", score=0.99),
     ]
-    assert alarm_score(facts, verdicts) == pytest.approx(0.4)  # partial: half weight
+    assert highest_critical_confidence(facts, verdicts) == pytest.approx(
+        0.4
+    )  # partial: half weight
 
     verdicts[1] = Verdict(fact_id="f2", label="absent", score=0.7)
-    assert alarm_score(facts, verdicts) == pytest.approx(0.7)
+    assert highest_critical_confidence(facts, verdicts) == pytest.approx(0.7)
 
     only_supporting = [Verdict(fact_id="f3", label="absent", score=1.0)]
-    assert alarm_score(facts, only_supporting) == 0.0
+    assert highest_critical_confidence(facts, only_supporting) == 0.0
 
 
 # --- the whole pipeline ------------------------------------------------------------
 
 
 def run_all(
-    check: str, refute: str | None = None, level: str | None = None
-) -> tuple[ScoreOutput, AlarmOutput]:
+    check: str, refute: str | None = None
+) -> tuple[ScoreOutput, FlaggingOutput]:
     script = Script(
         extract=EXTRACTED,
         rank=RANKED,
         check=check,
         refute=refute or refute_reply(("f1", "no", None), ("f2", "no", None)),
     )
-    stages = ALL_STAGES[:-1] + [
-        {**ALARM, "settings": {"level": level} if level else {}}
-    ]
-    result, _ = run(stages, script)
-    return result.output("score", ScoreOutput), result.output("alarm", AlarmOutput)
+    result, _ = run(ALL_STAGES, script)
+    return result.output("score", ScoreOutput), result.output(
+        "flagging", FlaggingOutput
+    )
 
 
 def test_pipeline_flags_a_confidently_missing_critical_fact():
     # f3 is the critical fact. The check says it's absent at 95% confidence and
-    # refute doesn't find it, so the alarm reaches the strict threshold of 0.90.
+    # refute doesn't find it, so it reaches the omission check's threshold of 0.90.
     check = json.loads(check_reply({"f3": 95}))
     check["facts"][0].update(verdict="absent", quote=None)
     refute = refute_reply(("f3", "no", None), ("f1", "no", None), ("f2", "no", None))
 
-    score, alarm = run_all(json.dumps(check), refute)
+    score, flagging = run_all(json.dumps(check), refute)
 
     assert (score.total, score.absent) == (3, 2)
-    assert (alarm.score, alarm.level, alarm.threshold, alarm.flagged) == (
+    assert (
+        flagging.highest_critical_confidence,
+        flagging.threshold_for_flagging,
+        flagging.flagged,
+    ) == (
         0.95,
-        "strict",
         0.90,
         True,
     )
 
 
 def test_pipeline_does_not_flag_when_critical_facts_are_present():
-    _, alarm = run_all(check_reply())
+    _, flagging = run_all(check_reply())
 
-    assert (alarm.score, alarm.flagged) == (0.0, False)
+    assert (flagging.highest_critical_confidence, flagging.flagged) == (0.0, False)
 
 
 def test_a_source_with_no_facts_finishes_without_further_model_calls():
     result, _ = run(ALL_STAGES, Script(extract=json.dumps({"facts": []})))
 
     score = result.output("score", ScoreOutput)
-    alarm = result.output("alarm", AlarmOutput)
+    flagging = result.output("flagging", FlaggingOutput)
     assert (score.total, score.missing_facts) == (0, [])
-    assert (alarm.score, alarm.flagged, alarm.rescaled_score) == (0.0, False, 1.0)
+    assert (flagging.highest_critical_confidence, flagging.flagged, flagging.score) == (
+        0.0,
+        False,
+        1.0,
+    )
     assert [c.step for c in result.calls] == ["extract"]
 
 
-def test_an_unknown_level_is_a_spec_error():
-    with pytest.raises(SpecError, match="level 'extreme' is not one of the thresholds"):
-        run_all(check_reply(), level="extreme")
+@pytest.mark.parametrize("setting", [{"level": "strict"}, {"thresholds": {}}])
+def test_the_old_threshold_level_settings_are_rejected(setting: dict[str, object]):
+    stages = ALL_STAGES[:-1] + [{**FLAGGING, "settings": setting}]
+
+    with pytest.raises(SpecError, match=next(iter(setting))):
+        run(stages, Script())

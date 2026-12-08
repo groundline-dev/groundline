@@ -1,0 +1,161 @@
+import json
+
+import pytest
+from groundline_core._evaluators.commissions.stages.flagging import (
+    highest_critical_confidence,
+)
+
+from groundline_core._core import SpecError
+from groundline_core._evaluators.commissions.models import Commission
+from groundline_core._evaluators.models import FlaggingOutput
+from tests.commissions_helpers import (
+    ALL_STAGES,
+    CHECK,
+    DOSE,
+    EXAM_ISSUE,
+    FLAGGING,
+    ISSUES,
+    REFUTE,
+    Script,
+    issue,
+    issues_reply,
+    run,
+    support_reply,
+)
+
+
+def found(id: str, severity: str, confidence: float) -> Commission:
+    return Commission.model_validate(
+        {
+            "id": id,
+            "quote": "q",
+            "support_verdict": "unsupported",
+            "unsupported_confidence": confidence,
+            "severity": severity,
+        }
+    )
+
+
+def flag(check: str) -> FlaggingOutput:
+    result, _ = run(ALL_STAGES, Script(commissions_check=check))
+    return result.output("flagging", FlaggingOutput)
+
+
+# --- the score ---------------------------------------------------------------------
+
+
+def test_the_score_is_the_highest_confidence_among_critical_commissions():
+    commissions = [
+        found("q1", "critical", 0.6),
+        found("q2", "critical", 0.9),
+        found("q3", "supporting", 0.99),
+    ]
+
+    assert highest_critical_confidence(commissions) == 0.9
+
+
+def test_only_critical_commissions_count():
+    assert highest_critical_confidence([found("q1", "supporting", 1.0)]) == 0.0
+    assert highest_critical_confidence([found("q1", "peripheral", 1.0)]) == 0.0
+
+
+def test_no_commissions_scores_zero():
+    assert highest_critical_confidence([]) == 0.0
+
+
+def test_a_contradicted_claim_counts_the_same_as_an_unsupported_one():
+    contradicted = found("q1", "critical", 0.8).model_copy(
+        update={"support_verdict": "contradicted"}
+    )
+
+    assert highest_critical_confidence([contradicted]) == highest_critical_confidence(
+        [found("q1", "critical", 0.8)]
+    )
+
+
+# --- the threshold -------------------------------------------------------------------
+
+
+def test_the_preset_flags_at_0_85():
+    out = flag(ISSUES)
+
+    assert (
+        out.highest_critical_confidence,
+        out.threshold_for_flagging,
+        out.flagged,
+    ) == (
+        0.95,
+        0.85,
+        True,
+    )
+
+
+def test_a_summary_with_only_a_non_critical_commission_is_not_flagged():
+    out = flag(issues_reply(EXAM_ISSUE))
+
+    assert (out.highest_critical_confidence, out.flagged) == (0.0, False)
+
+
+def test_a_summary_with_no_commissions_is_not_flagged():
+    assert flag(issues_reply()).flagged is False
+
+
+@pytest.mark.parametrize("confidence,flagged", [(84, False), (85, True), (86, True)])
+def test_the_summary_is_flagged_at_the_threshold_and_above(
+    confidence: int, flagged: bool
+):
+    out = flag(issues_reply(issue(DOSE, "unsupported", confidence, "critical")))
+
+    assert out.flagged is flagged
+
+
+def test_a_cleared_critical_commission_no_longer_flags_the_summary():
+    script = Script(
+        commissions_check=ISSUES,
+        commissions_refute=support_reply(
+            ("q1", True, "take motrin 600 mg every 6 hours")
+        ),
+    )
+    result, _ = run([CHECK, REFUTE, FLAGGING], script)
+
+    out = result.output("flagging", FlaggingOutput)
+    assert (out.highest_critical_confidence, out.flagged) == (0.0, False)
+
+
+def test_a_flag_refute_cannot_clear_still_flags_the_summary():
+    script = Script(
+        commissions_check=ISSUES,
+        commissions_refute=support_reply(("q1", False, None)),
+    )
+    result, _ = run([CHECK, REFUTE, FLAGGING], script)
+
+    assert result.output("flagging", FlaggingOutput).flagged is True
+
+
+def test_the_threshold_for_flagging_can_be_changed():
+    settings = {"threshold_for_flagging": 0.99}
+    result, _ = run(
+        ALL_STAGES[:-1] + [{**FLAGGING, "settings": settings}],
+        Script(commissions_check=ISSUES),
+    )
+
+    out = result.output("flagging", FlaggingOutput)
+    assert (out.threshold_for_flagging, out.flagged) == (0.99, False)
+
+
+def test_the_old_alarm_step_name_is_rejected_before_any_call():
+    old = {"step": "alarm", "implementation": "alarm.critical_unsupported_max"}
+
+    with pytest.raises(SpecError, match="alarm"):
+        run(ALL_STAGES[:-1] + [old], Script())
+
+
+def test_the_flagging_step_needs_the_refute_step_before_it():
+    with pytest.raises(SpecError, match="reads 'commissions_refute'"):
+        run([CHECK, FLAGGING], Script(commissions_check=ISSUES))
+
+
+def test_the_flagging_output_survives_json():
+    out = flag(ISSUES)
+
+    assert FlaggingOutput.model_validate(json.loads(out.model_dump_json())) == out

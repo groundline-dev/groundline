@@ -32,10 +32,10 @@ from groundline_core._disclaimer import full_disclaimer
 from groundline_core._evaluate import default_registry, model_users
 from groundline_core._evaluators.report import usage_text
 from groundline_core._result import (
-    Alarm,
     Counts,
     EvaluationResult,
     Finding,
+    Flagging,
     Usage,
 )
 from groundline_core._settings import ENV_FILE, missing_key_error, read_settings
@@ -284,16 +284,17 @@ class CheckRequest(ApiModel):
         return value
 
 
-class Metadata[A: Alarm](ApiModel):
-    """How the check ran and how it decided: what ran, the alarm behind the flag,
-    and what it cost."""
+class Metadata[F: Flagging](ApiModel):
+    """How the check ran and how it decided: what ran, the flagging behind the
+    flag, and what it cost."""
 
     pipeline: str
     """The pipeline that ran. It is a validated preset, whose measured results
     apply to this run."""
-    alarm: A
-    """The alarm score, the threshold it was compared with, and the threshold
-    level. The summary is flagged when the alarm score reaches the threshold."""
+    flagging: F
+    """The highest critical confidence, and the threshold for flagging it was
+    compared with. The summary is flagged when the highest critical confidence
+    reaches the threshold."""
     usage: Usage
     """The model calls the check made, and what they cost."""
     disclaimer: str
@@ -317,18 +318,18 @@ class CheckResponse[E: str, M: ApiModel](ApiModel):
     evaluation_type: E
     """Which check made this response: `omissions` or `commissions`."""
     flagged: bool
-    """Whether the alarm score reached the threshold."""
+    """Whether the highest critical confidence reached the threshold for flagging."""
     score: float
     """From 0 to 1. Higher is better. A score below 0.5 means the summary is
-    flagged, and a summary passes at 0.5 or above; the flag is exactly the
-    alarm's."""
+    flagged, and a summary passes at 0.5 or above; the flag is exactly
+    `metadata.flagging`'s."""
     findings: list[Finding]
     """What the check found, most important first."""
     counts: Counts | None
     """How many of the source's facts the summary records, fully, partly or not at
     all. Null for a check that doesn't count facts, such as the commission check."""
     metadata: M
-    """How the check ran: the pipeline, the alarm behind the flag, and the usage."""
+    """How the check ran: the pipeline, the flagging, and the usage."""
 
 
 async def begin_check() -> AsyncGenerator[None]:
@@ -348,12 +349,14 @@ def build_check_response[R: CheckResponse[Any, Any]](
     result: EvaluationResult, response_model: type[R]
 ) -> R:
     """A finished check's result as the endpoint's own response."""
-    # The response model's fields name its metadata and alarm models, so a
+    # The response model's fields name its metadata and flagging models, so a
     # caller can't pair it with another check's.
     metadata_model = cast(
         type[Metadata[Any]], response_model.model_fields["metadata"].annotation
     )
-    alarm_model = cast(type[Alarm], metadata_model.model_fields["alarm"].annotation)
+    flagging_model = cast(
+        type[Flagging], metadata_model.model_fields["flagging"].annotation
+    )
     return response_model(
         evaluation_type=result.evaluation_type,
         flagged=result.flagged,
@@ -362,11 +365,7 @@ def build_check_response[R: CheckResponse[Any, Any]](
         counts=result.counts,
         metadata=metadata_model(
             pipeline=result.pipeline,
-            alarm=alarm_model(
-                score=result.alarm.score,
-                threshold=result.alarm.threshold,
-                level=result.alarm.level,
-            ),
+            flagging=flagging_model(**result.flagging.model_dump()),
             usage=result.usage,
             disclaimer=result.disclaimer,
         ),

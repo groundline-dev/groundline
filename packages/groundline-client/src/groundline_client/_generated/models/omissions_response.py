@@ -25,13 +25,13 @@ class OmissionsResponse:
     """
     Attributes:
         evaluation_type (Literal['omissions']): Which check made this response: `omissions` or `commissions`.
-        flagged (bool): Whether the alarm score reached the threshold.
+        flagged (bool): Whether the highest critical confidence reached the threshold for flagging.
         score (float): From 0 to 1. Higher is better. A score below 0.5 means the summary is
-            flagged, and a summary passes at 0.5 or above; the flag is exactly the
-            alarm's. The score is the alarm score turned around and rescaled around the
-            alarm's threshold. It shows whether a critical omission was found, not how
-            good the summary is overall. A source with no facts scores 1: nothing
-            critical was found, and `counts.total` is 0.
+            flagged, and a summary passes at 0.5 or above; the flag is exactly
+            `metadata.flagging`'s. The score is the highest critical confidence turned
+            around and rescaled around the threshold for flagging. It shows whether a
+            critical omission was found, not how good the summary is overall. A source with
+            no facts scores 1: nothing critical was found, and `counts.total` is 0.
         findings (list[Finding]): The facts not fully recorded, most important first.
         counts (Counts | None): How many of the source's facts the summary records, fully, partly or not at
             all. Null for a check that doesn't count facts, such as the commission check.

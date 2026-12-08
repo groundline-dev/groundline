@@ -5,7 +5,7 @@ For each claim the model gives a label (supported, unsupported or contradicted),
 0-100 confidence that the source does NOT support it, and how much it would
 matter if it were wrong. The claims the source doesn't support become the
 commissions; supported claims are dropped. not_supported_confidence / 100 is the
-unsupported confidence the alarm thresholds apply to.
+unsupported confidence the threshold for flagging applies to.
 
 Lean, as omission-pipeline measured it: only a contradicted claim needs a quote
 from the source, and that quote must be in the source word for word, or the model

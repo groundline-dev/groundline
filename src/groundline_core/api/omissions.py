@@ -18,7 +18,7 @@ from groundline_core._core import ModelClient
 from groundline_core._evaluate import DEFAULT_PRESET, evaluate
 from groundline_core._evaluators.report import cost_line, result_line
 from groundline_core._findings import EXPLANATIONS
-from groundline_core._result import Alarm, Finding
+from groundline_core._result import Finding, Flagging
 from groundline_core._settings import ENV_FILE
 from groundline_core.api.common import (
     CheckRequest,
@@ -43,13 +43,13 @@ class OmissionsRequest(CheckRequest):
     pass
 
 
-class OmissionsAlarm(Alarm):
-    score: float
+class OmissionsFlagging(Flagging):
+    highest_critical_confidence: float
     """The highest missing confidence among critical facts still flagged, with
     partials at half weight; 0 if there are none."""
 
 
-class OmissionsMetadata(Metadata[OmissionsAlarm]):
+class OmissionsMetadata(Metadata[OmissionsFlagging]):
     pass
 
 
@@ -94,7 +94,10 @@ class OmissionsResponse(CheckResponse[Literal["omissions"], OmissionsMetadata]):
                     "counts": {"total": 4, "present": 2, "partial": 2, "absent": 0},
                     "metadata": {
                         "pipeline": "omission_all_opus",
-                        "alarm": {"score": 0.46, "threshold": 0.9, "level": "strict"},
+                        "flagging": {
+                            "highest_critical_confidence": 0.46,
+                            "threshold_for_flagging": 0.9,
+                        },
                         "usage": {
                             "calls": 4,
                             "input_tokens": 3519,
@@ -110,11 +113,11 @@ class OmissionsResponse(CheckResponse[Literal["omissions"], OmissionsMetadata]):
 
     score: float
     """From 0 to 1. Higher is better. A score below 0.5 means the summary is
-    flagged, and a summary passes at 0.5 or above; the flag is exactly the
-    alarm's. The score is the alarm score turned around and rescaled around the
-    alarm's threshold. It shows whether a critical omission was found, not how
-    good the summary is overall. A source with no facts scores 1: nothing
-    critical was found, and `counts.total` is 0."""
+    flagged, and a summary passes at 0.5 or above; the flag is exactly
+    `metadata.flagging`'s. The score is the highest critical confidence turned
+    around and rescaled around the threshold for flagging. It shows whether a
+    critical omission was found, not how good the summary is overall. A source with
+    no facts scores 1: nothing critical was found, and `counts.total` is 0."""
     findings: list[Finding]
     """The facts not fully recorded, most important first."""
 

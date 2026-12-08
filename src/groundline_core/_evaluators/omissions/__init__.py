@@ -1,6 +1,6 @@
 """The omission check: which facts a summary leaves out, and how much each matters.
 
-Steps, in order: extract → rank → check → refute → score → alarm.
+Steps, in order: extract → rank → check → refute → score → flagging.
 """
 
 from pydantic import BaseModel
@@ -15,9 +15,9 @@ from groundline_core._evaluators.omissions.models import (
     ScoreOutput,
 )
 from groundline_core._evaluators.omissions.stages import (
-    AlarmCriticalMax,
     CheckLLMBatch,
     ExtractLLM,
+    FlaggingCriticalMax,
     RankLLM,
     RefuteLLM,
     ScoreBasic,
@@ -30,7 +30,7 @@ STEPS: dict[str, type[BaseModel]] = {
     "refute": RefuteOutput,
     "score": ScoreOutput,
 }
-"""The steps this check defines. `alarm` is shared with the commission check, so
+"""The steps this check defines. `flagging` is shared with the commission check, so
 `define_shared_steps` defines it."""
 
 IMPLEMENTATIONS: list[type[Implementation]] = [
@@ -39,7 +39,7 @@ IMPLEMENTATIONS: list[type[Implementation]] = [
     CheckLLMBatch,
     RefuteLLM,
     ScoreBasic,
-    AlarmCriticalMax,
+    FlaggingCriticalMax,
 ]
 
 

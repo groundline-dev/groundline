@@ -12,8 +12,8 @@ RANK = {"step": "rank", "implementation": "rank.llm"}
 CHECK = {"step": "check", "implementation": "check.llm_batch"}
 REFUTE = {"step": "refute", "implementation": "refute.llm"}
 SCORE = {"step": "score", "implementation": "score.basic"}
-ALARM = {"step": "alarm", "implementation": "alarm.critical_max"}
-ALL_STAGES = [EXTRACT, RANK, CHECK, REFUTE, SCORE, ALARM]
+FLAGGING = {"step": "flagging", "implementation": "flagging.critical_max"}
+ALL_STAGES = [EXTRACT, RANK, CHECK, REFUTE, SCORE, FLAGGING]
 
 SOURCE = (
     "[doctor] hi , ms. brooks . how are you ?\n"

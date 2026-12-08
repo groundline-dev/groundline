@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from groundline_core import evaluate_sync, load_preset
 from groundline_core._findings import EXPLANATIONS
 from groundline_core.app import app
 from tests.api_helpers import isolated as isolated
@@ -25,6 +26,7 @@ from tests.commissions_helpers import (
 from tests.commissions_helpers import SUMMARY as COMMISSION_SUMMARY
 from tests.commissions_helpers import Script as CommissionScript
 from tests.disclaimer_helpers import clinical_disclaimer
+from tests.fakes import FakeClient
 from tests.omission_helpers import (
     MISSING_DOSE,
     SOURCE,
@@ -100,6 +102,30 @@ def test_usage_is_in_the_metadata_for_both_checks():
 # --- the agreed body ------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("confidence", "flagged"),
+    [(84, False), (85, True), (86, True)],
+    ids=["just below", "at", "just above"],
+)
+def test_python_and_http_agree_around_the_threshold_for_flagging(
+    confidence: int, flagged: bool
+):
+    found = issue(EXAM, "unsupported", confidence, "critical")
+    script = CommissionScript(commissions_check=issues_reply(found))
+
+    body = commissions(found)
+    result = evaluate_sync(
+        SOURCE,
+        COMMISSION_SUMMARY,
+        spec=load_preset("commission_quick"),
+        client=FakeClient(script),
+    )
+
+    assert body["metadata"]["flagging"] == result.flagging.model_dump()
+    assert (body["flagged"], body["score"]) == (result.flagged, result.score)
+    assert result.flagged is flagged
+
+
 def test_a_flagged_omission_check_reports_its_score_findings_and_metadata():
     body = omissions()
 
@@ -108,7 +134,10 @@ def test_a_flagged_omission_check_reports_its_score_findings_and_metadata():
     assert body["counts"] == {"total": 3, "present": 0, "partial": 1, "absent": 2}
     assert without_usage(body["metadata"]) == {
         "pipeline": "omission_all_opus",
-        "alarm": {"score": 0.95, "threshold": 0.9, "level": "strict"},
+        "flagging": {
+            "highest_critical_confidence": 0.95,
+            "threshold_for_flagging": 0.9,
+        },
         "disclaimer": clinical_disclaimer(),
     }
     first, second, third = body["findings"]
@@ -130,7 +159,10 @@ def test_a_flagged_commission_check_reports_its_score_findings_and_metadata():
     assert body["counts"] is None
     assert without_usage(body["metadata"]) == {
         "pipeline": "commission_quick",
-        "alarm": {"score": 0.95, "threshold": 0.85, "level": "default"},
+        "flagging": {
+            "highest_critical_confidence": 0.95,
+            "threshold_for_flagging": 0.85,
+        },
         "disclaimer": clinical_disclaimer(),
     }
     contradicted, unsupported = body["findings"]
@@ -208,7 +240,8 @@ def test_the_flag_is_defined_in_the_docs(model: str):
 
     description = schemas[model]["properties"]["flagged"]["description"]
 
-    assert "alarm" in description and "threshold" in description
+    assert "highest critical confidence" in description
+    assert "threshold for flagging" in description
 
 
 def test_every_finding_field_is_described_in_the_docs():

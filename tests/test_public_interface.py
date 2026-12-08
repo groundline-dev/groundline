@@ -15,7 +15,7 @@ PUBLIC_ERRORS = sorted(PUBLIC_BASES)
 
 PUBLIC_NAMES = [
     *PUBLIC_ERRORS,
-    "Alarm",
+    "Flagging",
     "CommissionPreset",
     "Counts",
     "DEFAULT_COMMISSIONS_PRESET",
@@ -46,7 +46,7 @@ RESULT_FIELDS = {
         "score",
         "findings",
         "counts",
-        "alarm",
+        "flagging",
         "usage",
         "run",
         "warnings",
@@ -64,7 +64,7 @@ RESULT_FIELDS = {
         "explanation",
     ],
     "Counts": ["total", "present", "partial", "absent"],
-    "Alarm": ["score", "threshold", "level"],
+    "Flagging": ["highest_critical_confidence", "threshold_for_flagging"],
     "Usage": ["calls", "input_tokens", "output_tokens", "cost_usd"],
 }
 """The result types' fields are promised too, so removing or renaming one has to

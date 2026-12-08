@@ -7,7 +7,7 @@ or just doesn't say it, a 0-100 confidence that the source doesn't support it,
 how much it would matter if it were wrong, and, for a contradicted claim, the
 passage of the source that contradicts it, which is kept even when it isn't found
 word for word in the source, and marked. confidence / 100 is the unsupported
-confidence the alarm thresholds apply to.
+confidence the threshold for flagging applies to.
 
 The reply's own keys (`issues`, `label`, `confidence`, `importance`) are the
 prompt's words, copied unchanged from omission-pipeline.

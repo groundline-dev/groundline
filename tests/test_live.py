@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from groundline_core import DEFAULT_COMMISSIONS_PRESET, evaluate_sync, load_preset
 from groundline_core._evaluators.commissions.models import CommissionsCheckOutput
-from groundline_core._evaluators.models import AlarmOutput
+from groundline_core._evaluators.models import FlaggingOutput
 from groundline_core._evaluators.omissions.models import (
     CheckOutput,
     RankOutput,
@@ -46,7 +46,7 @@ def test_the_all_opus_preset_runs_end_to_end():
         "check": "ran",
         "refute": "ran",
         "score": "ran",
-        "alarm": "ran",
+        "flagging": "ran",
     }
     facts = result.run.output("rank", RankOutput).facts
     assert facts, "extract found no facts"
@@ -54,7 +54,11 @@ def test_the_all_opus_preset_runs_end_to_end():
     verdicts = result.run.output("check", CheckOutput).verdicts
     assert [v.fact_id for v in verdicts] == [f.id for f in facts]
     assert result.run.output("score", ScoreOutput).total == len(facts)
-    assert 0.0 <= result.run.output("alarm", AlarmOutput).score <= 1.0
+    assert (
+        0.0
+        <= result.run.output("flagging", FlaggingOutput).highest_critical_confidence
+        <= 1.0
+    )
 
     assert {c.model for c in result.run.calls} == {"claude-opus-5-5"}
     assert usage.cost_usd > 0 and not usage.unpriced_models
@@ -74,11 +78,15 @@ def test_the_quick_commission_preset_runs_end_to_end():
     assert {step: s.status for step, s in result.run.stages.items()} == {
         "commissions_check": "ran",
         "commissions_refute": "disabled",
-        "alarm": "ran",
+        "flagging": "ran",
     }
     found = result.run.output("commissions_check", CommissionsCheckOutput).commissions
     assert all(0.0 <= c.unsupported_confidence <= 1.0 for c in found)
-    assert 0.0 <= result.run.output("alarm", AlarmOutput).score <= 1.0
+    assert (
+        0.0
+        <= result.run.output("flagging", FlaggingOutput).highest_critical_confidence
+        <= 1.0
+    )
 
     assert {c.model for c in result.run.calls} == {"claude-haiku-5-5"}
     assert usage.cost_usd > 0 and not usage.unpriced_models
@@ -106,7 +114,7 @@ def test_the_omissions_endpoint_runs_end_to_end(http: TestClient):
     assert body["metadata"]["pipeline"] == "omission_all_opus"
     assert usage["calls"] >= 3 and usage["cost_usd"] > 0
     assert body["counts"]["total"] > 0
-    assert 0.0 <= body["metadata"]["alarm"]["score"] <= 1.0
+    assert 0.0 <= body["metadata"]["flagging"]["highest_critical_confidence"] <= 1.0
 
 
 def test_the_commissions_endpoint_runs_end_to_end(http: TestClient):
@@ -123,5 +131,5 @@ def test_the_commissions_endpoint_runs_end_to_end(http: TestClient):
     assert body["metadata"]["pipeline"] == "commission_quick"
     assert usage["calls"] >= 1 and usage["cost_usd"] > 0
     assert body["counts"] is None
-    assert 0.0 <= body["metadata"]["alarm"]["score"] <= 1.0
+    assert 0.0 <= body["metadata"]["flagging"]["highest_critical_confidence"] <= 1.0
     assert all(0.0 <= f["confidence"] <= 1.0 for f in body["findings"])
