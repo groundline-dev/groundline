@@ -374,15 +374,38 @@ record '.decisions.git_ref = {value: $v, name: $n, source: $s}' --arg v "$REF" -
 kind=new running_ref="" rolls_back=""
 if [ "$state" = running ]; then
   kind=upgraded
-  # Its git_ref output says which commit it runs; a server deployed before
-  # that output existed doesn't have it.
-  running_ref="$(optional_output git_ref)"
+  instance="$(optional_output instance_id)"
+  terraform_ref="$(optional_output git_ref)"
+  running_ref="$terraform_ref"
   running_repository="$(optional_output repository_url)"
-  differs=""
+  differs="" upgrade_reason=""
+  read -r server_state server_ref last_ref <<<"$(server_commit)"
+  case "$server_state" in
+    finished)
+      running_ref="$server_ref"
+      if [ -z "$terraform_ref" ]; then
+        upgrade_reason="Terraform has no commit recorded for this server."
+      elif [ "$running_ref" != "$terraform_ref" ]; then
+        upgrade_reason="The server runs ${running_ref:0:7}, but Terraform recorded ${terraform_ref:0:7}."
+      fi
+      ;;
+    unfinished)
+      running_ref="${last_ref:-$terraform_ref}"
+      upgrade_reason="The upgrade to ${server_ref:0:7} didn't finish, or is still running."
+      ;;
+    starting) upgrade_reason="The server is still starting for the first time." ;;
+    failed) upgrade_reason="The server's first start failed." ;;
+    *) warn "couldn't check which commit the server runs. Using Terraform's record." ;;
+  esac
+  [ -z "$upgrade_reason" ] || differs=yes
   [ "$REF" = "$running_ref" ] || differs=yes
   [ "$access_mode" = "$(optional_output access_mode)" ] || differs=yes
   saved_settings="$(saved_app_settings)"
   [ -n "$saved_settings" ] && [ "$saved_settings" = "$(deployed_app_settings)" ] || differs=yes
+  saved_email="$(optional_output budget_alert_email)"
+  saved_budget="$(optional_output budget_amount)"
+  [ "${saved_email:-$s_email}" = "$s_email" ] || differs=yes
+  awk -v saved="${saved_budget:-$s_budget}" -v wanted="$s_budget" 'BEGIN { exit (saved != wanted) }' || differs=yes
   [ -z "${pending_key:-}" ] || differs=yes
   # Restricted access allows one IP, so a new IP needs it changed.
   if [ "$access_mode" = restricted ] && [ -z "$differs" ]; then
@@ -427,19 +450,34 @@ esac
 
 if [ "$kind" = same ]; then
   echo
-  ok "Already up to date: $name runs $target_words, and infra/terraform.tfvars matches the server."
+  # Only what was compared: the email and budget have no outputs on a server
+  # last deployed before they existed.
+  matched="access, app settings"
+  [ -z "$saved_budget" ] || matched+=", budget"
+  [ -z "$saved_email" ] || matched+=", email alerts"
+  matched="$(sed 's/\(.*\), /\1 and /' <<<"$matched")"
+  ok "Already up to date: $name runs $target_words, with your $matched."
+  explain "Other changes to infra/terraform.tfvars, such as instance_type, wait for the next upgrade. REF=${running_ref:0:7} make aws-deploy applies them now."
 elif [ "$kind" = upgraded ]; then
   answer_ok "step 1 done: upgrading $name in $project to ${REF:0:7}${REF_NAME:+ ($REF_NAME)}"
   lead="$name runs ${running_ref:0:7}."
   [ "$lifetime" != lasting ] || lead="$name is a lasting deployment running ${running_ref:0:7}."
   echo
+  [ -z "$upgrade_reason" ] || explain "$upgrade_reason"
+  if [ "$server_state" = unfinished ] && [ -n "$last_ref" ]; then
+    lead="The last commit $name finished applying was ${running_ref:0:7}."
+  fi
   if [ -z "$running_ref" ]; then
     explain "$name doesn't say which commit it runs. Upgrading it to $target_words:"
     [ -z "$snap_words" ] || explain "$snap_words"
   else
     case "$(commit_change "$running_ref" "$REF")" in
       same)
-        explain "$lead Applying your settings to it keeps its code, data and address."
+        if [ -n "$upgrade_reason" ]; then
+          explain "Deploying $target_words keeps its data and address."
+        else
+          explain "$lead Applying your settings to it keeps its code, data and address."
+        fi
         # Data that has no completed snapshot yet gets one, whatever the run.
         case "$snap_kind" in take | resume) explain "$snap_words" ;; esac
         ;;
@@ -479,7 +517,7 @@ fi
 # of a lasting deployment, without asking, since the plan said it would, then
 # check it. It changes the code only. If that fails too, it stops there.
 roll_back() {
-  local why="$1" snapshot status=0
+  local why="$1" snapshot status=0 server_state server_ref commit_words
   snapshot="$(run_result snapshot)"
   step "Going back to ${running_ref:0:7}"
   explain "$why, so it goes back to ${running_ref:0:7}, as the plan said. Only the code changes: the data stays as it is."
@@ -491,7 +529,13 @@ roll_back() {
   fi
   if [ "$status" != 0 ]; then
     record_result rollback failed
-    fail "going back to ${running_ref:0:7} failed too, so it stopped there rather than try again. The server may run either commit: make aws-status shows which. The snapshot $snapshot from before the upgrade is kept; docs/deploying-to-aws.md, \"Rolling back\", says how to restore it."
+    read -r server_state server_ref _ <<<"$(server_commit)"
+    case "$server_state" in
+      finished) commit_words="The server runs ${server_ref:0:7}." ;;
+      unfinished) commit_words="The server is partway through an upgrade to ${server_ref:0:7}." ;;
+      *) commit_words="Couldn't tell which commit the server runs." ;;
+    esac
+    fail "going back to ${running_ref:0:7} failed too. It stopped after one try. $commit_words The snapshot $snapshot from before the upgrade is kept. See \"Rolling back\" in docs/deploying-to-aws.md to restore it."
   fi
   record_result rollback succeeded
   record '.outcome = "rolled-back"'

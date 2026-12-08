@@ -439,7 +439,8 @@ def test_a_changed_ip_is_applied_and_an_unknown_one_stops(checkout: Path, allowe
         # The command is installed by invoke; change its output at the env boundary.
         world["tester_ip"] = "unavailable"
     result, world = invoke(checkout, "aws-up", world)
-    assert not world["commands"]
+    [probe] = world["commands"]
+    assert aws_fakes.COMMIT_PROBE in probe["script"]
     if allowed == "unavailable":
         assert result.returncode != 0
         assert "couldn't find" in result.stderr
@@ -638,9 +639,46 @@ def test_a_running_server_is_upgraded_in_place(checkout: Path, hours: str):
         < steps.index("caddy reload --config")
     )
     # Sent from here, so it's there whichever commit was checked out.
-    assert steps.endswith((ROOT / "infra/https/reload-caddy.sh").read_text().rstrip())
+    assert (ROOT / "infra/https/reload-caddy.sh").read_text() in steps
     # A disposable server's time limit starts again, as a new server's would.
     assert ("3600)) >/var/lib/groundline/terminate-at.new" in steps) == (hours != "0")
+
+
+def test_an_upgrade_records_its_target_before_checkout_and_commit_after_reload(
+    checkout: Path,
+):
+    settings(checkout, "unrestricted")
+    world = aws_fakes.new_world(
+        outputs={"instance_id": "i-test", "auto_terminate_hours": "0"}
+    )
+
+    result, world = invoke(checkout, "aws-deploy", world)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    [upgrade] = [
+        c["script"] for c in world["commands"] if "server/apply" in c["script"]
+    ]
+    steps = json.loads(upgrade)["commands"][0]
+    commit = "a" * 40
+    seed = (
+        'if [ ! -e "$markers/deployed-commit" ] && [ -e "$markers/bootstrap-done" ];'
+        ' then\n  git rev-parse HEAD >"$markers/deployed-commit.new"\n'
+        '  mv "$markers/deployed-commit.new" "$markers/deployed-commit"\nfi'
+    )
+    reload = (ROOT / "infra/https/reload-caddy.sh").read_text().rstrip()
+    assert (
+        steps.index("flock --wait")
+        < steps.index(seed)
+        < steps.index('mv "$markers/upgrading-to.new" "$markers/upgrading-to"')
+        < steps.index("refresh-address '")
+        < steps.index(f"git checkout --quiet --detach '{commit}'")
+        < steps.index("infra/server/apply")
+        < steps.index(reload)
+        < steps.rindex('mv "$markers/deployed-commit.new" "$markers/deployed-commit"')
+        < steps.index('rm "$markers/upgrading-to"')
+    )
+    for marker in ("upgrading-to", "deployed-commit"):
+        assert f'''printf '%s\\n' '{commit}' >"$markers/{marker}.new"''' in steps
 
 
 def test_rolling_back_to_a_commit_without_the_caddy_reload_still_reloads_it(
@@ -672,6 +710,7 @@ def test_rolling_back_to_a_commit_without_the_caddy_reload_still_reloads_it(
         "bin/git": """#!/bin/sh
 case "$1" in
   checkout) rm -f infra/https/reload-caddy; echo "$4" >.commit ;;
+  rev-parse) printf '%040d\\n' 0 ;;
 esac
 """,
         "bin/docker": '#!/bin/sh\necho "docker $*" >>"$CALLS"\n',

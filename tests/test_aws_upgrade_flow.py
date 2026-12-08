@@ -119,16 +119,28 @@ def record(checkout: Path) -> dict[str, Any]:
 def test_already_up_to_date_asks_nothing_and_only_checks(checkout: Path):
     lasting(checkout)
     stub_children(checkout)
-    world = running_world(outputs=dict(running_world()["outputs"], git_ref=NEW))
+    world = running_world(
+        outputs=dict(
+            running_world()["outputs"],
+            git_ref=NEW,
+            budget_alert_email="alerts@example.com",
+            budget_amount="35.00",
+        ),
+        ssm_replies=[{"when": aws_fakes.COMMIT_PROBE, "stdout": f"finished {NEW}\n"}],
+    )
 
     # No input at all: a question would fail for want of an answer.
-    result, _ = invoke(checkout, "aws-up", world)
+    result, world = invoke(checkout, "aws-up", world)
 
     assert result.returncode == 0, result.stdout + result.stderr
     shown = aws_fakes.flat(result.stdout)
     assert (
-        "ok: Already up to date: staging runs the latest main, aaaaaaa, and "
-        "infra/terraform.tfvars matches the server."
+        "ok: Already up to date: staging runs the latest main, aaaaaaa, with your "
+        "access, app settings, budget and email alerts."
+    ) in shown
+    assert (
+        "Other changes to infra/terraform.tfvars, such as instance_type, wait for "
+        "the next upgrade. REF=aaaaaaa make aws-deploy applies them now."
     ) in shown
     assert "Checking the running server, without calling the model." in shown
     assert (
@@ -137,6 +149,134 @@ def test_already_up_to_date_asks_nothing_and_only_checks(checkout: Path):
     ) in shown
     assert not (checkout / "aws-deploy-called").exists()
     assert (checkout / "aws-smoke-test-called").exists()
+    [probe] = world["commands"]
+    assert aws_fakes.COMMIT_PROBE in probe["script"]
+    assert not any("plan" in call for call in world["calls"])
+
+
+@pytest.mark.parametrize(
+    ("reply", "reason"),
+    [
+        (
+            f"unfinished {NEW} {OLD}\n",
+            "The upgrade to aaaaaaa didn't finish, or is still running.",
+        ),
+        (
+            f"finished {OLD}\n",
+            "The server runs bbbbbbb, but Terraform recorded aaaaaaa.",
+        ),
+    ],
+    ids=["unfinished", "finished an older commit"],
+)
+def test_server_commit_disagreement_triggers_an_upgrade(
+    checkout: Path, reply: str, reason: str
+):
+    lasting(checkout, name="alice", lifetime="disposable")
+    stand_ins(checkout, ["ok"], ["ok"])
+    world = running_world(
+        outputs=dict(running_world()["outputs"], git_ref=NEW, lifetime="disposable"),
+        ssm_replies=[{"when": aws_fakes.COMMIT_PROBE, "stdout": reply}],
+    )
+
+    result, world = invoke(checkout, "aws-up", world)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert reason in aws_fakes.flat(result.stdout).split("Step 2 of 3")[0]
+    assert "Already up to date" not in result.stdout
+    assert deploys(checkout) == [[NEW, "approved=", "rolls_back="]]
+    assert len(world["commands"]) == 1
+
+
+def test_a_failed_commit_probe_warns_and_uses_terraform(checkout: Path):
+    lasting(checkout)
+    stub_children(checkout)
+    world = running_world(
+        outputs=dict(running_world()["outputs"], git_ref=NEW),
+        ssm_replies=[
+            {
+                "when": aws_fakes.COMMIT_PROBE,
+                "status": "Failed",
+                "stdout": f"finished {OLD}\n",
+            }
+        ],
+    )
+
+    result, _ = invoke(checkout, "aws-up", world)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        aws_fakes.flat(result.stderr).count(
+            "warning: couldn't check which commit the server runs. "
+            "Using Terraform's record."
+        )
+        == 1
+    )
+    assert "Already up to date" in result.stdout
+    assert not (checkout / "aws-deploy-called").exists()
+    assert (checkout / "aws-smoke-test-called").exists()
+
+
+@pytest.mark.parametrize(
+    ("email", "budget", "deploy"),
+    [
+        ("old@example.com", "35", True),
+        ("alerts@example.com", "40", True),
+        ("", "", False),
+    ],
+    ids=["email differs", "budget differs", "outputs are empty"],
+)
+def test_budget_and_email_outputs_are_compared_when_available(
+    checkout: Path, email: str, budget: str, deploy: bool
+):
+    lasting(checkout)
+    stub_children(checkout)
+    world = running_world(
+        outputs=dict(
+            running_world()["outputs"],
+            git_ref=NEW,
+            budget_alert_email=email,
+            budget_amount=budget,
+        ),
+    )
+
+    result, _ = invoke(checkout, "aws-up", world)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (checkout / "aws-deploy-called").exists() == deploy
+    assert ("Already up to date" in result.stdout) == (not deploy)
+
+
+@pytest.mark.parametrize("unfinished", [False, True], ids=["finished", "unfinished"])
+def test_status_reports_the_server_commit_in_the_deadline_call(
+    checkout: Path, unfinished: bool
+):
+    lasting(checkout)
+    reply = f"unfinished {NEW} {OLD}" if unfinished else f"finished {OLD}"
+    world = running_world(
+        outputs=dict(running_world()["outputs"], git_ref=NEW),
+        ssm_replies=[{"when": aws_fakes.COMMIT_PROBE, "stdout": f"{reply}\nnone\n"}],
+    )
+
+    result, world = invoke(checkout, "aws-status", world)
+
+    [probe] = world["commands"]
+    assert (
+        aws_fakes.COMMIT_PROBE in probe["script"] and "terminate-at" in probe["script"]
+    )
+    if unfinished:
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "The last commit it finished applying was bbbbbbb." in aws_fakes.flat(
+            result.stdout
+        )
+        assert (
+            "the upgrade to aaaaaaa didn't finish, or is still running. "
+            "Run make aws-up to apply the upgrade." in aws_fakes.flat(result.stderr)
+        )
+        assert result.stderr.endswith("Needs attention: see above.\n\n")
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "all good: the server is running bbbbbbb." in result.stdout
+        assert "aaaaaaa" not in result.stdout
 
 
 UNCOMMITTED = "You have uncommitted changes."
@@ -305,16 +445,45 @@ def test_a_403_from_restricted_access_doesnt_go_back(checkout: Path):
     assert record(checkout)["outcome"] == "failed"
 
 
-def test_a_failed_rollback_stops_there(checkout: Path):
+def test_a_failed_upgrade_goes_back_to_the_last_finished_commit(checkout: Path):
+    lasting(checkout)
+    stand_ins(checkout, ["snapshot fail", "ok"], ["ok"])
+    world = running_world(
+        outputs=dict(running_world()["outputs"], git_ref=NEW),
+        ssm_replies=[
+            {"when": aws_fakes.COMMIT_PROBE, "stdout": f"unfinished {NEW} {OLD}\n"}
+        ],
+    )
+
+    result, _ = invoke(checkout, "aws-up", world)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert deploys(checkout) == [
+        [NEW, "approved=", "rolls_back=yes"],
+        [OLD, "approved=yes", "rolls_back="],
+    ]
+    assert record(checkout)["result"]["rolled_back_to"] == OLD
+
+
+def test_a_failed_rollback_stops_and_names_the_server_commit(checkout: Path):
     lasting(checkout)
     stand_ins(checkout, ["snapshot", "ok", "ok"], ["fail", "fail", "fail"])
+    world = running_world(
+        outputs=dict(running_world()["outputs"], git_ref=NEW),
+        ssm_replies=[{"when": aws_fakes.COMMIT_PROBE, "stdout": f"finished {OLD}\n"}],
+    )
 
-    result, _ = invoke(checkout, "aws-up", running_world())
+    result, world = invoke(checkout, "aws-up", world)
 
     assert result.returncode == 1
     assert len(deploys(checkout)) == 2
-    assert "going back to bbbbbbb failed too, so it stopped there rather than try" in (
-        aws_fakes.flat(result.stderr)
+    assert (
+        len([c for c in world["commands"] if aws_fakes.COMMIT_PROBE in c["script"]])
+        == 2
+    )
+    assert (
+        "going back to bbbbbbb failed too. It stopped after one try. "
+        "The server runs bbbbbbb." in aws_fakes.flat(result.stderr)
     )
     run = record(checkout)
     assert run["outcome"] == "failed"

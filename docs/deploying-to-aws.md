@@ -54,7 +54,7 @@ make aws-destroy   # when you're done
 
 **Every later run** upgrades the deployment, asking nothing before the plan ([Upgrading](#upgrading)). What it does depends on what exists in the AWS project you're signed in to:
 
-- **A running server** is upgraded: a lasting deployment to the latest `main`, and a disposable one to your branch's last pushed commit, or to `main` if you're on it. If nothing differs, it says "Already up to date" and only checks the server.
+- **A running server** is upgraded: a lasting deployment to the latest `main`, and a disposable one to your branch's last pushed commit, or to `main` if you're on it. If the commit and the [settings it compares](#upgrading) match, it says "Already up to date" and only checks the server.
 - **A lasting deployment whose data `make aws-destroy` kept** gets a new server with that data, after a summary of its saved settings.
 - **No server:** it shows the summary again with your saved settings, then deploys. After a disposable deployment expires, its AWS project, deployment name and lifetime stay locked. To change them, run `make aws-destroy` to remove what's left, then `make aws-up` to start fresh.
 
@@ -244,7 +244,7 @@ The alert covers the whole AWS project, so it counts every deployment in it. A l
 
 `make aws-settings` shows a running deployment's settings as the summary does, from `infra/terraform.tfvars`. Email alerts, Budget and Access can change. The AWS project, deployment name and lifetime are shown without numbers, since they can't change once the deployment exists. It compares those settings with the deployed values, lists the changes, saves them and applies them through `make aws-deploy`, which shows its plan and asks. The server keeps the commit it runs, its data and its address, and `make aws-smoke` then checks it. If you don't approve the plan, `infra/terraform.tfvars` goes back to how it was. If the apply fails after you approve it, run `make aws-settings` again to apply the saved settings.
 
-To change anything else, edit `infra/terraform.tfvars`. `make aws-up` notices a changed `access_mode` or `app_settings` and applies it, even when there's no new commit. Other settings, such as `instance_type` or `data_volume_gib`, wait for the next upgrade. To apply them now, run `REF=<the commit it runs> make aws-deploy` (`make aws-status` shows the commit).
+To change anything else, edit `infra/terraform.tfvars`. `make aws-up` notices a changed `access_mode`, `app_settings`, budget or alert email and applies it, even when there's no new commit. Other settings, such as `instance_type` or `data_volume_gib`, wait for the next upgrade. To apply them now, run `REF=<the commit it runs> make aws-deploy` (`make aws-status` shows the commit).
 
 ### All the settings
 
@@ -311,7 +311,9 @@ A new server takes about 5 to 10 minutes to build the image and start.
 
 Running `make aws-up` again upgrades a running deployment: a lasting one to the latest `main`, and a disposable one to your branch's last pushed commit, or to `main` if you're on it. Before the plan, it says which commit the server runs and which it moves to, and lists the commits in between, up to 10. To deploy a specific commit, newer or older, run `make aws-upgrade TO=<commit>`; the commit has to be on GitHub. A commit that isn't on `main` goes to a lasting deployment only once you type the deployment's name, since its callers would get it.
 
-If the commit, the access mode, the app settings and, for restricted access, your IP all match the server, `make aws-up` says "Already up to date" and only checks the server.
+`make aws-up` says "Already up to date" and only checks the server when the last commit the server finished applying matches the target and Terraform's record, the access mode and app settings match, and there's no new Anthropic API key to store. It also checks your IP for restricted access and compares the budget amount and alert email when Terraform has those outputs. Other changes to `infra/terraform.tfvars`, such as `instance_type`, wait for the next upgrade. To apply them now, run `REF=<the commit it runs> make aws-deploy`.
+
+If the server reports an unfinished upgrade, `make aws-up` deploys the commit it chose for this run. `make aws-status` shows the last commit the server finished applying, if known, and ends with "Needs attention" while an upgrade is unfinished. If `make aws-up` can't ask the server which commit it runs, it warns you and uses Terraform's record.
 
 Deploying another commit to a running server upgrades it in place, over SSM. The server checks out the commit, rewrites its `.env` (reading the Anthropic API key again), rebuilds the image, restarts what changed, runs any database migrations and reloads Caddy. It keeps its data, API keys, address and HTTPS certificate. An upgrade takes a few minutes, during which the API may not answer; if the image doesn't build, the old version keeps running. `make aws-deploy` checks that the server reports running the new commit. One deploy changes the server at a time: if `make aws-deploy` stops watching an upgrade, such as when it's interrupted, the server finishes it, and a retry waits up to 10 minutes for it before changing anything, Terraform and the snapshot included. A deploy to a server that is still starting waits for it to start, for up to 40 minutes. A deploy that waits longer stops without changing anything.
 
@@ -326,7 +328,7 @@ It doesn't go back:
 - when restricted access turns the check away with 403, a sign that your IP changed; run `make aws-up` again to allow your new IP;
 - when you stop it with Ctrl-C.
 
-It tries going back once. If that fails too, it stops and says so, and `make aws-status` shows which commit runs.
+It tries going back once. If that fails too, it stops and reports which commit the server runs, which upgrade is unfinished, or that it couldn't tell.
 
 **Rolling back.** To go back to an earlier commit yourself, run `make aws-upgrade TO=<commit>`. The plan warns that it's older than the running commit, and the rollback keeps the pre-upgrade snapshot. If the newer commit ran a database migration the older one doesn't understand, restore that snapshot first:
 

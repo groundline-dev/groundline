@@ -1589,6 +1589,32 @@ on_server_bounded() {
   return 1
 }
 
+# server_commit [with-deadline]: print the server's commit state, and optionally
+# its deadline on a second line. Print nothing if SSM can't answer.
+server_commit() {
+  local reply command='set -e
+markers=/var/lib/groundline
+if target="$(cat "$markers/upgrading-to" 2>/dev/null)"; then
+  last="$(cat "$markers/deployed-commit" 2>/dev/null || true)"
+  printf "unfinished %s %s\n" "$target" "$last"
+elif [ -e "$markers/deployed-commit" ]; then
+  commit="$(cat "$markers/deployed-commit")"
+  echo "finished $commit"
+elif [ -e "$markers/bootstrap-done" ]; then
+  commit="$(git -C /opt/groundline rev-parse HEAD)"
+  echo "finished $commit"
+elif [ -e "$markers/bootstrap-failed" ]; then
+  echo failed
+else
+  echo starting
+fi'
+  if [ "${1:-}" = with-deadline ]; then
+    command+=$'\n'"cat $deadline_file 2>/dev/null || echo none"
+  fi
+  reply="$(on_server "$command" 15 2>/dev/null)" || return 0
+  printf '%s\n' "$reply"
+}
+
 # what_next [DEADLINE]: what you can do with your running server. Each command
 # that leaves the server running ends with it, so it's still in view after you
 # run one of them, followed by a blank line before your shell prompt. A script

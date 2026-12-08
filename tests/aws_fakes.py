@@ -22,7 +22,8 @@ They answer only the calls the scripts make, the way the real tools answer:
   and `aws ssm get-command-invocation` report it with the status, output and
   error output (`status`, `stdout`, `stderr`) of the first entry in
   `ssm_replies` whose `when` text it contains. With none, an
-  upgrade reports running the commit it checks out, as the server does.
+  upgrade reports running the commit it checks out, and the commit probe
+  reports the commit from Terraform's outputs.
 - `aws ssm get-parameter` finds the Anthropic parameter or fails with
   ParameterNotFound. With --with-decryption it fails the test run: no script
   may read the key. `aws ssm delete-parameter` deletes it, or fails with
@@ -582,6 +583,9 @@ def _reply(
             return None
 
 
+COMMIT_PROBE = "git -C /opt/groundline rev-parse HEAD"
+
+
 def _invocation(world: dict[str, Any], command_id: str | None) -> tuple[str, str]:
     commands: list[dict[str, str]] = world["commands"]
     command = next((c for c in commands if c["id"] == command_id), None)
@@ -593,6 +597,12 @@ def _invocation(world: dict[str, Any], command_id: str | None) -> tuple[str, str
     for reply in replies:
         if reply["when"] in command["script"]:
             return reply.get("status", "Success"), reply.get("stdout", "")
+    if COMMIT_PROBE in command["script"]:
+        commit = world["outputs"].get("git_ref")
+        output = f"finished {commit}\n" if commit else "starting\n"
+        if "terminate-at" in command["script"]:
+            output += "none\n"
+        return "Success", output
     # An upgrade reports the commit it checked out, as infra/server/apply does.
     upgrade = re.search(
         r"git checkout --quiet --detach '([0-9a-f]+)'", command["script"]

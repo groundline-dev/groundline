@@ -346,7 +346,15 @@ if [ "$instance" = "$previous_instance" ]; then
   # Up to 90 minutes: the waits in infra/server/deploy-lock.sh, then the upgrade.
   upgraded="$(on_server "set -eu
 $deploy_lock
-cd /opt/groundline; attempts=0
+cd /opt/groundline
+mkdir -p \"\$markers\"
+if [ ! -e \"\$markers/deployed-commit\" ] && [ -e \"\$markers/bootstrap-done\" ]; then
+  git rev-parse HEAD >\"\$markers/deployed-commit.new\"
+  mv \"\$markers/deployed-commit.new\" \"\$markers/deployed-commit\"
+fi
+printf '%s\n' '$commit' >\"\$markers/upgrading-to.new\"
+mv \"\$markers/upgrading-to.new\" \"\$markers/upgrading-to\"
+attempts=0
 until infra/https/refresh-address '$access_mode' '$allowed_cidr'; do
   attempts=\$((attempts + 1)); [ \"\$attempts\" -lt 12 ] || exit 1; sleep 5
 done
@@ -354,7 +362,10 @@ git fetch --quiet '$repository_url' '$commit'
 git checkout --quiet --detach '$commit'
 ${reset_deadline}
 GROUNDLINE_EXPECTED_SETTINGS='$expected_settings' infra/server/apply
-$reload_caddy" 5400)" \
+$reload_caddy
+printf '%s\n' '$commit' >\"\$markers/deployed-commit.new\"
+mv \"\$markers/deployed-commit.new\" \"\$markers/deployed-commit\"
+rm \"\$markers/upgrading-to\"" 5400)" \
     || fail "couldn't upgrade the server to ${commit:0:7}$([ "${GROUNDLINE_ROLLS_BACK:-}" = yes ] || echo ". If this stopped watching an upgrade that is still running, the server finishes it, and a retry waits for it. Retry make aws-deploy, or run REF=<the previous commit> make aws-deploy to go back")."
   if [ -n "$saved_trap" ]; then eval "$saved_trap"; else trap - INT; fi
   grep --quiet "groundline: running $commit" <<<"$upgraded" \

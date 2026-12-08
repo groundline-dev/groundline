@@ -8,8 +8,7 @@
 # It acts on the project make aws-up or make aws-project last chose; to reach a
 # deployment in another project, run make aws-project first.
 #
-# It reads the deadline from the server through SSM Run Command, so it shows a
-# deadline make aws-reset-deadline moved.
+# It reads the commit and deadline from the server through SSM Run Command.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/aws-common.sh
@@ -49,11 +48,22 @@ exit_actions=('other_deployments no_leading_blank' needs_attention)
 require_running
 explain "The server ($instance) is running in $(project_label) at $(terraform -chdir=infra output -raw app_url)"
 lifetime="$(deployed_lifetime)"
-running="$(optional_output git_ref)"
-explain "It's a $lifetime deployment${running:+, running ${running:0:7}}."
-
-deadline="$(on_server "cat $deadline_file 2>/dev/null || echo none" | tr -d '[:space:]')" \
-  || fail "couldn't read the deadline from the server; if it started in the last few minutes, try again shortly"
+server="$(server_commit with-deadline)"
+[ -n "$server" ] || fail "couldn't check the commit or deadline on the server. If it just started, try again shortly."
+{
+  read -r server_state running last_ref
+  read -r deadline || true
+} <<<"$server"
+case "$server_state" in
+  finished) explain "It's a $lifetime deployment, running ${running:0:7}." ;;
+  unfinished)
+    explain "It's a $lifetime deployment.${last_ref:+ The last commit it finished applying was ${last_ref:0:7}.}"
+    fail "the upgrade to ${running:0:7} didn't finish, or is still running. Run make aws-up to apply the upgrade."
+    ;;
+  starting) fail "the server is still starting for the first time. Try make aws-status again shortly." ;;
+  failed) fail "the server's first start failed. Run make aws-up to retry." ;;
+  *) fail "couldn't tell which commit the server runs. Try make aws-status again shortly." ;;
+esac
 [ "$deadline" = none ] || [[ "$deadline" =~ ^[0-9]+$ ]] \
   || fail "the server's deadline file holds '$deadline', not a time"
 # Says where your other deployments are before What next, so What next comes last.

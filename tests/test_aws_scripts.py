@@ -290,7 +290,13 @@ def deadline_world(state: str, deadline: str, **fields: Any) -> dict[str, Any]:
             "auto_terminate_hours": "8",
         },
         existing={INSTANCE: state},
-        ssm_replies=[{"when": "terminate-at", "stdout": f"{deadline}\n"}],
+        ssm_replies=[
+            {
+                "when": aws_fakes.COMMIT_PROBE,
+                "stdout": f"finished {'a' * 40}\n{deadline}\n",
+            },
+            {"when": "terminate-at", "stdout": f"{deadline}\n"},
+        ],
         **fields,
     )
 
