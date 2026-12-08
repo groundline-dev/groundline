@@ -263,19 +263,19 @@ curl -s http://127.0.0.1:8000/v1/commissions \
 {
   "evaluation_type": "commissions",
   "flagged": true,
-  "score": 0.1667,
+  "score": 0.1,
   "findings": [
-    {"type": "commission", "severity": "critical", "verdict": "contradicted", "confidence": 0.95,
-     "statement": "Motrin 800 mg every 6 hours for a week",
-     "source_evidence": "Take Motrin 600 mg every 6 hours",
+    {"type": "commission", "severity": "critical", "verdict": "contradicted", "confidence": 0.97,
+     "statement": "Motrin 800 mg every 6 hours for a week.",
+     "source_evidence": "Take Motrin 600 mg every 6 hours for a week",
      "summary_evidence": null, "evidence_found": true,
      "explanation": "The source says something different."}
   ],
   "counts": null,
   "metadata": {
     "pipeline": "commission_quick",
-    "alarm": {"score": 0.95, "threshold": 0.85, "level": "default"},
-    "usage": {"calls": 1, "input_tokens": 9800, "output_tokens": 420, "cost_usd": 0.0012},
+    "alarm": {"score": 0.97, "threshold": 0.85, "level": "default"},
+    "usage": {"calls": 1, "input_tokens": 714, "output_tokens": 174, "cost_usd": 0.0001584},
     "disclaimer": "groundline's results help a person review a summary. …"
   }
 }

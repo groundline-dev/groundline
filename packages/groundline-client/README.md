@@ -103,8 +103,9 @@ environment.
 If the URL or API key is missing, blank, or can't be used, creating the client
 fails at once with a message naming the setting. A blank argument is an error: it
 doesn't fall back to the environment variable, because a blank value usually
-means a secret that didn't load. The URL must be an `http://` or `https://`
-address with a host, and no user name, password, query string or fragment.
+means a secret that didn't load. The URL must be an `https://` address with a
+host, and no user name, password, query string or fragment. The one exception is
+[a server on your own machine](#http-for-a-server-on-your-machine).
 
 The client doesn't print the API key in its `repr`, its error messages or its
 tracebacks, including the local variables that tools such as pytest
@@ -112,10 +113,40 @@ tracebacks, including the local variables that tools such as pytest
 out of the logs of the libraries it uses. A variable of your own that holds the
 key can still show up in those tools, and that part is up to you.
 
+### HTTP for a server on your machine
+
+Every request carries your API key, and `http://` sends it unencrypted. The SDK
+accepts it only for `localhost`, `127.0.0.1` or `[::1]`, and only when you pass
+`allow_insecure_http=True`. No environment variable turns it on.
+
+<!-- run: makes no call -->
+```python
+import os
+
+from groundline_client import GroundlineClient
+
+client = GroundlineClient(
+    api_url="http://127.0.0.1:8000",
+    api_key=os.environ["GROUNDLINE_API_KEY"],
+    allow_insecure_http=True,
+)
+```
+
+Any other host needs `https://`, with or without the argument. That includes
+`host.docker.internal`, so an app in a container can't use HTTP to reach its
+host. Local HTTP requests ignore proxies set in your environment or system
+settings. `https://` requests still use them.
+
+Use a separate API key for a local server. A forwarded port can make `localhost`
+reach another machine, and on a shared machine another user's program listening
+on that port would receive the key.
+
 ## Run a check
 
 Every example below reads the URL and API key from the environment variables
-above and runs as written. Start with `health()`: it fails fast when the URL is
+above and runs as written against an `https://` URL; for
+[a local `http://` server](#http-for-a-server-on-your-machine), also pass
+`allow_insecure_http=True`. Start with `health()`: it fails fast when the URL is
 wrong, and prints `ok` when the deployment is up.
 
 ```python
@@ -261,8 +292,50 @@ next to them.
 Each method has an `_async` twin (`await client.health_async()`). Use `async with`
 if you call them: it closes both the sync and the async connections. A plain
 `with` can only close the sync ones, and warns if an async connection is left
-open. A client can't be used in a `with` block after it has made a call, or after
-its block has ended, so make the calls inside the block.
+open. A client can't enter a `with` block after it has made a call, so make the
+calls inside the block. Leaving a `with` block closes the client as `close()`
+does, and leaving an `async with` block closes it as `aclose()` does.
+
+For a client that lives as long as your app, close it yourself when the app shuts
+down. If you only make sync calls, use `close()`:
+
+```python
+from groundline_client import GroundlineClient
+
+client = GroundlineClient()
+try:
+    print(client.health()["status"])
+finally:
+    client.close()
+```
+
+If you make any async calls, await `aclose()` instead. It closes both the sync and
+the async connections:
+
+```python
+import asyncio
+
+from groundline_client import GroundlineClient
+
+
+async def main() -> None:
+    client = GroundlineClient()
+    try:
+        print((await client.health_async())["status"])
+    finally:
+        await client.aclose()
+
+
+asyncio.run(main())
+```
+
+Await `aclose()` in the same event loop as your async calls. After that loop has
+ended it can raise `RuntimeError: Event loop is closed`. `close()` leaves async
+connections open, without a warning, and async calls keep working after it.
+
+A closed client stays closed: a later call on a closed side raises
+`ClientClosedError`, so create a new client. Calling either method twice is fine.
+Don't close a client while one of its calls is still running.
 
 `health()` and `ready()` send the API key too, though those two routes are public
 and don't need it.
@@ -284,10 +357,12 @@ handle all of them, or catch a subclass to decide what to do:
 | `RequestTooLargeError` | a 413 | Send less text. |
 | `ServerUnavailableError` | a 500, 502 or 503, or the server couldn't be reached | Try again later. If `error.should_retry_forbidden` is `True`, it was a setup error: the person who runs the API has to fix it first. |
 | `GroundlineTimeoutError` | a 504 or 408, or the call ran out of its time limits | Try again later, or raise the limits. |
-| `GroundlineError` itself | Anything else: a redirect, a 404, a status the API doesn't document, or an answer the SDK can't read | Check the URL. |
+| `GroundlineError` itself | A redirect (any 3xx). The SDK never follows one, so your API key only goes to the URL you gave | Change the URL to the address the API is really at. |
+| `GroundlineError` itself | Anything else: a 404, a status the API doesn't document, or an answer the SDK can't read | Check the URL. |
 
 `GroundlineSetupError` (a bad URL, key or option when you create the client) is
-a `GroundlineError` too, and still a `ValueError`. An error that doesn't come
+a `GroundlineError` too, and still a `ValueError`. `ClientClosedError` (using a
+closed client) is also a `RuntimeError`. An error that doesn't come
 from the HTTP layer, such as one in your own code, passes through as it is.
 
 ### Handling a 429

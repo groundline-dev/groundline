@@ -136,6 +136,13 @@ def error_for_status(
     the key shapes `GroundlineError` already redacts, in case the server or a
     proxy echoes it.
     """
+    if httpx2.codes.is_redirect(status):
+        # No `detail`: the server's text could repeat the address it points to.
+        return GroundlineError(
+            f"The API answered with a redirect (status {status}). The SDK doesn't "
+            "follow redirects: check the API URL.",
+            status_code=status,
+        )
     error_class, start_of_message = _BY_STATUS.get(status, _UNEXPECTED)
     extra: dict[str, Any] = {}
     if error_class is RateLimitError:

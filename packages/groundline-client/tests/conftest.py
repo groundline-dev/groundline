@@ -138,6 +138,7 @@ class FakeServer:
 
             do_GET = _answer  # noqa: N815
             do_POST = _answer  # noqa: N815
+            do_CONNECT = _answer  # noqa: N815  (as a stand-in proxy)
 
             def log_message(self, format: str, *args: Any) -> None:
                 pass
@@ -210,7 +211,9 @@ OPERATIONS = [
 
 
 def make_client(fake_server: FakeServer, api_key: str, **options: Any) -> Any:
-    return sdk.GroundlineClient(api_url=fake_server.url, api_key=api_key, **options)
+    return sdk.GroundlineClient(
+        api_url=fake_server.url, api_key=api_key, **options, allow_insecure_http=True
+    )
 
 
 def call(client: Any, operation: str, request: Any, *, is_async: bool) -> Any:

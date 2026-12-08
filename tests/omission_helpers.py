@@ -124,6 +124,43 @@ def refute_reply(*rows: tuple[str, str, str | None]) -> str:
     )
 
 
+# --- the findings those replies lead to, as the API reports them ----------------
+
+PARTIAL_INJURY = {
+    "type": "omission",
+    "severity": "supporting",
+    "verdict": "partial",
+    "confidence": 0.6,
+    "statement": "Injured the finger skiing.",
+    "source_evidence": "i was skiing over the weekend",
+    "summary_evidence": "She was skiing and hyperextended her right index finger",
+    "evidence_found": True,
+    "explanation": "The summary only partly records this fact.",
+}
+MISSING_MOVEMENT = {
+    "type": "omission",
+    "severity": "supporting",
+    "verdict": "absent",
+    "confidence": 0.95,
+    "statement": "Pain is worse with movement.",
+    "source_evidence": "it hurts more when i move it",
+    "summary_evidence": None,
+    "evidence_found": True,
+    "explanation": "The summary does not record this fact.",
+}
+MISSING_DOSE = {
+    "type": "omission",
+    "severity": "critical",
+    "verdict": "absent",
+    "confidence": 0.95,
+    "statement": "Motrin 600 mg every 6 hours for a week.",
+    "source_evidence": "motrin 600 mg every 6 hours",
+    "summary_evidence": None,
+    "evidence_found": True,
+    "explanation": "The summary does not record this fact.",
+}
+
+
 def not_flagged_script() -> Script:
     """A full run that doesn't flag the summary: the critical fact (f3) is present."""
     return Script(
