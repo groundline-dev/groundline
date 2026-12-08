@@ -109,7 +109,8 @@ The metric doesn't let you change the SDK's retry settings yet.
 `evaluate()` runs up to 20 test cases at once by default. To run fewer at a
 time, for example to stay under your deployment's rate limit, pass
 `async_config=AsyncConfig(max_concurrent=5)`, with `AsyncConfig` imported from
-`deepeval.evaluate`.
+`deepeval.evaluate`. Fewer at a time means more rounds, so check that the run
+still fits in DeepEval's [time limits](#time-limits).
 
 DeepEval keeps copies of your test cases and results in these places:
 
@@ -184,6 +185,41 @@ field, the score and the reason.
 When you call `measure()` yourself, the metric's `disclaimer` attribute also
 holds the disclaimer.
 
+## Time limits
+
+DeepEval puts two time limits on `evaluate()`, on top of the SDK's own:
+
+- Each test case gets 180 seconds, including the SDK's retries.
+- The whole run gets about 207 seconds: the 180 seconds for one test case
+  plus a 27-second buffer. It gets no extra time for more test cases.
+  `evaluate()` runs 20 test cases at a time by default, and the rest wait
+  their turn, so a large run can stop partway even when every test case is
+  quick. DeepEval tracks this as a bug
+  ([deepeval#3380](https://github.com/confident-ai/deepeval/issues/3380)).
+
+When either limit runs out, DeepEval stops the run with its own
+`TimeoutError`, not `GroundlineTimeoutError`. The evaluations it already sent
+are still paid for.
+
+A run fits when the number of rounds times the time each evaluation takes
+stays under 207 seconds. The number of rounds is the number of test cases
+divided by `max_concurrent`, rounded up. For example, 100 test cases run 20 at
+a time take 5 rounds. At 60 seconds per evaluation that's 300 seconds, so the
+run stops partway.
+
+To give a run more time, set DeepEval's limit to at least the rounds times the
+time per evaluation, in seconds:
+
+<!-- not run: sets your own value -->
+```sh
+export DEEPEVAL_PER_TASK_TIMEOUT_SECONDS_OVERRIDE=300
+```
+
+This raises both limits, because the run's limit is this value plus a buffer.
+To turn DeepEval's time limits off instead, set `DEEPEVAL_DISABLE_TIMEOUTS=1`.
+The SDK still stops each evaluation after 180 seconds (see
+[Retries and time limits](../groundline-client/README.md#retries-and-time-limits)).
+
 ## Errors
 
 The metric raises the SDK's errors, such as `AuthenticationError` for a rejected
@@ -192,6 +228,9 @@ subclass `GroundlineError` (see the
 [SDK guide](../groundline-client/README.md#errors)). The SDK retries temporary
 failures first. An answer that doesn't make sense, such as a flagged summary
 scoring 0.5 or more, also raises a `GroundlineError`.
+
+Under `evaluate()`, DeepEval's own time limits can stop a slow run first, with
+its `TimeoutError` (see [Time limits](#time-limits)).
 
 An error stops the `evaluate()` run. To record it on that test case and carry on
 with the rest, use DeepEval's error setting:
