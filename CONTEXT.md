@@ -209,7 +209,7 @@ The part of an evaluation-framework integration that knows the framework's test 
 _Avoid_: mapper, converter
 
 **Adapter**:
-The part of an evaluation-framework integration that talks to the groundline API. It knows nothing about the framework, so another framework's integration can use it unchanged.
+The part of an evaluation-framework integration that talks to the groundline API. It knows nothing about the framework, so it could move to another framework's integration without changes.
 _Avoid_: wrapper, connector
 
 **Model client**:
