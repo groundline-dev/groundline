@@ -358,7 +358,7 @@ The code is in three modules, so that a change to DeepEval's test cases, or to t
 - `_translator.py` (the Translator in `CONTEXT.md`) is the only module that reads a DeepEval test case. It picks out the source and the summary, and turns groundline's result into DeepEval's pass or fail, score and reason.
 - `_adapter.py` (the Adapter) is the only module that reads the API's responses. It calls the API through the SDK, checks the answer, and returns its own `OmissionResult`. The adapter imports nothing from DeepEval, so another framework's integration could use the adapter unchanged. `tests/test_adapter.py` fails if another module calls the API, or if the adapter imports DeepEval.
 
-### How one test case is checked
+### How one test case is evaluated
 
 ```mermaid
 sequenceDiagram
@@ -370,7 +370,7 @@ sequenceDiagram
     D->>M: measure(test case)
     M->>T: Choose the source and summary
     T-->>M: Source text, the field it came from, summary
-    M->>A: Check the summary against the source
+    M->>A: Detect omissions in the summary
     A->>G: POST /v1/omissions
     G-->>A: 200 OK: flagged, score, findings, disclaimer
     A-->>M: OmissionResult, after checking the answer's fields

@@ -116,11 +116,11 @@ def test_a_test_case_without_a_summary_raises_an_error_naming_actual_output(
     assert "actual_output" in str(raised.value), str(raised.value)
 
 
-def result(flagged: bool, score: float, missing: list[str] | None = None):
+def result(flagged: bool, score: float, omitted_facts: list[str] | None = None):
     return OmissionResult(
         flagged=flagged,
         score=score,
-        omitted_facts=missing or [],
+        omitted_facts=omitted_facts or [],
         disclaimer="The disclaimer.",
     )
 
@@ -139,13 +139,13 @@ def test_pass_or_fail_follows_flagged(flagged: bool, score: float, success: bool
 
 def test_the_reason_lists_the_omitted_facts_without_the_disclaimer():
     outcome = outcome_from(result(True, 0.25, ["Penicillin allergy.", "Motrin dose."]))
-    assert outcome.reason.startswith("Missing:"), outcome.reason
+    assert outcome.reason.startswith("Omitted:"), outcome.reason
     assert "Penicillin allergy." in outcome.reason, outcome.reason
     assert "Motrin dose." in outcome.reason, outcome.reason
     assert "The disclaimer." not in outcome.reason, outcome.reason
 
 
-def test_the_reason_says_so_when_nothing_is_missing():
+def test_the_reason_says_so_when_there_are_no_omissions():
     assert outcome_from(result(False, 1.0)) == Outcome(
-        success=True, score=1.0, reason="No missing facts."
+        success=True, score=1.0, reason="No omissions."
     )

@@ -25,16 +25,17 @@ FLAGGED_BELOW = 0.5
 @dataclass(frozen=True)
 class OmissionResult:
     flagged: bool
-    """True when the summary leaves out a fact serious enough to flag."""
+    """True when the highest critical confidence is at or above the threshold
+    for flagging."""
     score: float
     """From 0 to 1, higher is better; a flagged result scores below 0.5."""
     omitted_facts: list[str]
-    """Each omitted fact, as one statement."""
+    """The text of each omitted fact."""
     disclaimer: str
     """What the result can and can't tell a reviewer."""
 
 
-def _checked_result(response: OmissionsResponse) -> OmissionResult:
+def _omission_result_from(response: OmissionsResponse) -> OmissionResult:
     """Return the fields the metric uses, after checking the answer is consistent.
 
     Raises `GroundlineError` when `flagged` isn't true or false, when `score`
@@ -89,7 +90,7 @@ def require_url_and_key(api_url: str | None, api_key: Secret | None) -> None:
     )
 
 
-def check_omissions(
+def detect_omissions(
     *, api_url: str | None, api_key: Secret | None, source: str, summary: str
 ) -> OmissionResult:
     """Run the omission evaluator on `source` and `summary`, and return what it found.
@@ -101,15 +102,15 @@ def check_omissions(
     with GroundlineClient(
         api_url=api_url, api_key=None if api_key is None else api_key.reveal()
     ) as client:
-        return _checked_result(client.evaluate_omissions(request))
+        return _omission_result_from(client.evaluate_omissions(request))
 
 
-async def check_omissions_async(
+async def detect_omissions_async(
     *, api_url: str | None, api_key: Secret | None, source: str, summary: str
 ) -> OmissionResult:
-    """Async version of `check_omissions`."""
+    """Async version of `detect_omissions`."""
     request = OmissionsRequest(source=source, summary=summary)
     async with GroundlineClient(
         api_url=api_url, api_key=None if api_key is None else api_key.reveal()
     ) as client:
-        return _checked_result(await client.evaluate_omissions_async(request))
+        return _omission_result_from(await client.evaluate_omissions_async(request))

@@ -1,4 +1,4 @@
-"""The adapter: calls the omission check through the SDK and checks the answer.
+"""The adapter: runs omission detection through the SDK and checks the answer.
 
 The adapter is the only module that reads the API's response fields, and it
 imports nothing from DeepEval.
@@ -15,8 +15,8 @@ import pytest
 from fake_groundline import DISCLAIMER, FakeGroundline, omission_reply
 from groundline_deepeval_client._adapter import (
     OmissionResult,
-    check_omissions,
-    check_omissions_async,
+    detect_omissions,
+    detect_omissions_async,
 )
 from groundline_deepeval_client._secret import Secret
 
@@ -29,11 +29,11 @@ def run_check(fake: FakeGroundline, *, is_async: bool) -> OmissionResult:
     source, summary = "The source text.", "The summary text."
     if is_async:
         return asyncio.run(
-            check_omissions_async(
+            detect_omissions_async(
                 api_url=fake.url, api_key=api_key, source=source, summary=summary
             )
         )
-    return check_omissions(
+    return detect_omissions(
         api_url=fake.url, api_key=api_key, source=source, summary=summary
     )
 
@@ -43,7 +43,7 @@ def test_the_adapter_sends_the_texts_and_returns_what_the_api_found(
     fake_groundline: FakeGroundline, is_async: bool
 ):
     fake_groundline.reply(
-        omission_reply(flagged=True, score=0.25, missing=["Fact A.", "Fact B."])
+        omission_reply(flagged=True, score=0.25, omitted_facts=["Fact A.", "Fact B."])
     )
 
     result = run_check(fake_groundline, is_async=is_async)
@@ -90,7 +90,7 @@ def test_an_answer_with_a_wrongly_typed_field_raises_an_error_naming_it(
     # decide the test case's pass or fail, and a statement or disclaimer that
     # isn't text would raise a TypeError, which makes DeepEval pay for the
     # evaluation a second time.
-    reply = omission_reply(missing=["Fact A."])
+    reply = omission_reply(omitted_facts=["Fact A."])
     set_in(reply, path, value)
     fake_groundline.reply(reply)
     field = str(path[-1])

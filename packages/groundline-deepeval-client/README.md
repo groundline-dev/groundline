@@ -1,9 +1,9 @@
 # groundline-deepeval-client
 
 A [DeepEval](https://github.com/confident-ai/deepeval) metric that sends each
-test case's summary and source to a groundline deployment and reports the facts
-the summary leaves out. It appears in your `evaluate()` report next to your
-other metrics.
+test case's summary and source to a groundline deployment and reports its
+omissions: facts the summary leaves out or only partly includes. It appears in
+your `evaluate()` report next to your other metrics.
 
 ## Disclaimer
 
@@ -94,7 +94,7 @@ evaluate([test_case], [GroundlineOmissionMetric()])
 ```
 
 The report shows a "Groundline Omission" row with a score, the threshold, PASS
-or FAIL, and the omitted facts, such as "Missing: The patient is allergic to
+or FAIL, and the omitted facts, such as "Omitted: The patient is allergic to
 penicillin."
 
 This test case is set up the way DeepEval's `SummarizationMetric` expects, so
@@ -167,8 +167,7 @@ A test case passes when groundline doesn't flag its summary. The score runs from
 The report's Threshold column shows 0.50 for this metric, the score that
 separates flagged summaries from the rest. You can't change it: any other value
 would pass or fail summaries differently from groundline's own decision.
-groundline decides what to flag on its own settings, and the API doesn't yet
-let you make those stricter or looser.
+groundline flags a summary using its own threshold for flagging.
 
 ## The disclaimer
 

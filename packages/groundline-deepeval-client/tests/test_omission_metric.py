@@ -91,7 +91,9 @@ def test_the_url_and_key_can_come_from_environment_variables(
 def test_measuring_sends_the_test_case_and_sets_the_result_quietly(
     fake_groundline: FakeGroundline, capsys: pytest.CaptureFixture[str]
 ):
-    fake_groundline.reply(omission_reply(flagged=True, score=0.25, missing=["Fact A."]))
+    fake_groundline.reply(
+        omission_reply(flagged=True, score=0.25, omitted_facts=["Fact A."])
+    )
     metric = make_metric(fake_groundline)
 
     score = metric.measure(
@@ -107,11 +109,11 @@ def test_measuring_sends_the_test_case_and_sets_the_result_quietly(
     assert capsys.readouterr().out == ""
 
 
-def test_a_check_that_fails_leaves_no_result_from_the_check_before_it(
+def test_an_evaluation_that_fails_leaves_no_result_from_the_one_before_it(
     fake_groundline: FakeGroundline,
 ):
-    # A metric measured by hand can be used again. If the second check
-    # raises, its result must not be the first check's pass.
+    # A metric measured by hand can be used again. If the second evaluation
+    # raises, its result must not be the first evaluation's pass.
     metric = make_metric(fake_groundline)
     metric.measure(make_test_case())
     assert metric.is_successful() is True
@@ -123,11 +125,11 @@ def test_a_check_that_fails_leaves_no_result_from_the_check_before_it(
     assert metric.is_successful() is False
 
 
-def test_an_error_left_by_an_earlier_run_doesnt_fail_a_later_check(
+def test_an_error_left_by_an_earlier_run_doesnt_fail_a_later_evaluation(
     fake_groundline: FakeGroundline,
 ):
     # A synchronous evaluate() with ignore_errors=True measures the developer's
-    # own metric, not a copy, and leaves its error on it. A later check that
+    # own metric, not a copy, and leaves its error on it. A later evaluation that
     # succeeds should report a pass, not that old error.
     metric = make_metric(fake_groundline)
     metric.error = "GroundlineError: an error from an earlier run."
@@ -195,7 +197,7 @@ def test_async_measuring_works_from_separate_event_loops(
     fake_groundline: FakeGroundline,
 ):
     # A connection kept from one event loop fails in the next with "Event loop
-    # is closed", so each check has to open and close its own.
+    # is closed", so each evaluation has to open and close its own.
     metric = make_metric(fake_groundline)
     for _ in range(2):
         asyncio.run(metric.a_measure(make_test_case()))
@@ -213,7 +215,9 @@ def results_by_case(evaluation: EvaluationResult) -> dict[str, dict[str, MetricD
 def test_evaluate_reports_the_metric_the_way_it_reports_a_built_in_one(
     fake_groundline: FakeGroundline, capsys: pytest.CaptureFixture[str]
 ):
-    fake_groundline.reply(omission_reply(flagged=True, score=0.25, missing=["Fact A."]))
+    fake_groundline.reply(
+        omission_reply(flagged=True, score=0.25, omitted_facts=["Fact A."])
+    )
     case = make_test_case(summary="Same.", expected_output="Same.")
 
     # Our metric fills verbose_logs on every evaluation, as SummarizationMetric
@@ -349,7 +353,7 @@ def test_a_malformed_answer_is_recorded_as_an_error_after_one_paid_call(
     # show as an error on its test case. When the metric raised a TypeError
     # instead, DeepEval called it a second time (a second paid evaluation),
     # and the second TypeError stopped the run.
-    reply = omission_reply(flagged=True, score=0.25, missing=["Fact A."])
+    reply = omission_reply(flagged=True, score=0.25, omitted_facts=["Fact A."])
     reply["findings"][0]["statement"] = None
     fake_groundline.reply(reply)
 

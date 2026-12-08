@@ -8,8 +8,8 @@ from deepeval.test_case import LLMTestCase
 from ._adapter import (
     FLAGGED_BELOW,
     OmissionResult,
-    check_omissions,
-    check_omissions_async,
+    detect_omissions,
+    detect_omissions_async,
     require_url_and_key,
 )
 from ._secret import Secret
@@ -104,7 +104,7 @@ class GroundlineOmissionMetric(BaseMetric):
     def measure(self, test_case: LLMTestCase, *args: Any, **kwargs: Any) -> float:
         self._clear()
         source = choose_source(test_case, self.source_field)
-        result = check_omissions(
+        result = detect_omissions(
             api_url=self.api_url,
             api_key=self.api_key,
             source=source.text,
@@ -117,7 +117,7 @@ class GroundlineOmissionMetric(BaseMetric):
     ) -> float:
         self._clear()
         source = choose_source(test_case, self.source_field)
-        result = await check_omissions_async(
+        result = await detect_omissions_async(
             api_url=self.api_url,
             api_key=self.api_key,
             source=source.text,

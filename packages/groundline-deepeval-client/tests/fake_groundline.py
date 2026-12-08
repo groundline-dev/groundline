@@ -32,7 +32,7 @@ def omission_reply(
     *,
     flagged: Any = False,
     score: Any = 0.75,
-    missing: list[str] | None = None,
+    omitted_facts: list[str] | None = None,
     disclaimer: str = DISCLAIMER,
 ) -> dict[str, Any]:
     """The API's documented example, with these values in place of its own.
@@ -44,7 +44,7 @@ def omission_reply(
     reply["flagged"] = flagged
     reply["score"] = score
     reply["findings"] = [
-        {**finding, "statement": statement} for statement in (missing or [])
+        {**finding, "statement": statement} for statement in (omitted_facts or [])
     ]
     reply["metadata"]["disclaimer"] = disclaimer
     return reply

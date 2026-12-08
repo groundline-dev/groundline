@@ -111,7 +111,7 @@ def choose_summary(test_case: LLMTestCase) -> str:
 def outcome_from(result: OmissionResult) -> Outcome:
     """Return DeepEval's pass or fail, score and reason. A flagged result fails."""
     if result.omitted_facts:
-        reason = "Missing: " + " ".join(result.omitted_facts)
+        reason = "Omitted: " + " ".join(result.omitted_facts)
     else:
-        reason = "No missing facts."
+        reason = "No omissions."
     return Outcome(success=not result.flagged, score=result.score, reason=reason)
