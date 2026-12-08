@@ -10,6 +10,7 @@ however it ends, and the last 10 of each deployment are kept.
 import json
 import re
 import stat
+import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,22 @@ __all__ = ["checkout"]  # the fixture, which pytest finds by its name here
 RECORD_NAME = re.compile(
     r"\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ_123456789012_staging_destroy(_\d+)?\.json"
 )
+
+
+def test_scripts_use_cancel_for_canceled_messages():
+    result = subprocess.run(
+        [
+            "grep",
+            "-REn",
+            r"""(^|[[:space:]])fail[[:space:]]+['"]?canceled""",
+            "scripts/",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
 
 
 def disposable_world(**fields: Any) -> dict[str, Any]:

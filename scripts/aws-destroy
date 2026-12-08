@@ -52,6 +52,12 @@ anthropic_parameter="${anthropic_parameter:-${name:+$(anthropic_parameter "$name
 lifetime="$(deployed_lifetime)"
 size="$(optional_output data_volume_gib infra/data)"
 public_ip="$(optional_output public_ip infra/data)"
+state="$(deployment_state)"
+if [ "$state" = expired-disposable ]; then
+  set_cancel_note "canceled: nothing changed. There is no running server."
+else
+  set_cancel_note "$(canceled_message "$name" "$state")"
+fi
 
 keep_data=""
 if [ -n "$delete_data" ]; then
@@ -67,7 +73,7 @@ elif [ -n "$delete_data" ] && [ -n "$volume$address" ]; then
   bullet "Callers would need a new address and new API keys from a new deployment."
   bullet "There's no backup: nothing can bring the data back."
   ask "To delete $name and its data, type its name"
-  [ "$answer" = "$name" ] || fail "canceled: $name and its data are unchanged"
+  [ "$answer" = "$name" ] || cancel "$(current_cancel_note)"
 else
   explain "Deleting your test deployment in $(project_label)."
 fi

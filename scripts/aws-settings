@@ -24,6 +24,7 @@ name="$(deployment_name)"
 instance="$(optional_output instance_id)"
 [ -n "$instance" ] || fail "$name has no server in $(project_label) to change: run make aws-up to deploy it"
 require_running
+set_cancel_note "$(canceled_message "$name" running)"
 running_ref="$(optional_output git_ref)"
 [ -n "$running_ref" ] \
   || fail "the server doesn't say which commit it runs, so applying settings would change its code too. Run make aws-up instead."
@@ -67,15 +68,7 @@ bullet "$name keeps running ${running_ref:0:7}, with its data and address."
 # Saved now, since scripts/aws-deploy reads them from the file, and put back
 # if you stop before approving its plan. Once it's approved, they stay, so
 # running this again carries on.
-saved="$(mktemp)"
-on_exit "rm -f -- '$saved'"
-cp infra/terraform.tfvars "$saved"
-put_back() {
-  [ "$(jq -r '.plan.approved' "$GROUNDLINE_RUN_STATE" 2>/dev/null)" = true ] \
-    || cp "$saved" infra/terraform.tfvars
-}
-# Before finish_run, which deletes the record this reads.
-exit_actions=(put_back "${exit_actions[@]}")
+keep_tfvars_until_approved
 save_setting budget_alert_email "$s_email"
 save_setting budget_amount "$s_budget"
 save_access_mode "$s_access"

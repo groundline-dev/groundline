@@ -136,7 +136,7 @@ The record never holds your Anthropic API key, only what happened to it: `stored
 
 ### Stopping
 
-Ctrl-C at a question cancels, changing nothing, and says what exists: a running server, kept data, or nothing.
+Ctrl-C or end of input at a question cancels and says what exists: a running server, kept data, or nothing. In `make aws-up` and `make aws-settings`, canceling before approving a plan leaves `infra/terraform.tfvars` as it was and stores no Anthropic API key. If an earlier plan already ran, its changes stay.
 
 While Terraform is changing AWS, the first Ctrl-C lets it finish the change it's making, so nothing is left half-made; run the command again to carry on. A second Ctrl-C stops Terraform at once, which can leave a change half-made. While the server upgrades itself, Ctrl-C stops only the waiting: the server carries on, and `make aws-status` shows what it runs.
 
@@ -147,7 +147,7 @@ While Terraform is changing AWS, the first Ctrl-C lets it finish the change it's
 | 0 | It did what you asked, including "Already up to date" and "nothing changed". |
 | 1 | It failed, you canceled at a question, or a failed upgrade went back to the previous commit. The run record's outcome says which: `failed`, `canceled` or `rolled-back`. |
 | 2 | It was run wrongly, such as `make aws-upgrade` without `TO=`. |
-| 130 | You stopped it with Ctrl-C. |
+| 130 | You stopped it with Ctrl-C. The run record's outcome is `canceled`. |
 
 These are the scripts' own exit codes. `make` exits with 2 whenever its command fails, so to tell them apart, run the script itself, such as `scripts/aws-up` or `scripts/aws-upgrade --to <commit>`, or read the run record's outcome.
 

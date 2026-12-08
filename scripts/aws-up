@@ -61,7 +61,8 @@ if [ -n "$missing" ]; then
   echo
   explain "This needs $missing, which Homebrew can install:"
   bullet "brew install$formulas"
-  confirm "Install $missing with Homebrew now?" || fail "install $missing, then run this again"
+  confirm "Install $missing with Homebrew now?" \
+    || cancel "$(current_cancel_note)"$'\n'"Install $missing, then run this again."
   # shellcheck disable=SC2086  # one formula a word
   brew install $formulas
 fi
@@ -101,8 +102,14 @@ branch="$(git branch --show-current)"
 
 state=none
 [ -n "$first_run" ] || state="$(deployment_state)"
+set_cancel_note "$(canceled_message "$(deployment_name)" "$state")"
 [ -z "$upgrade_to" ] || [ "$state" = running ] \
   || fail "$(deployment_name) has no server in $(project_label) to upgrade: run make aws-up to deploy it"
+# A run that creates a server saves its summary in infra/terraform.tfvars
+# before the plan, so a cancel puts the file back. A running deployment's
+# run doesn't touch it, except to save an access mode chosen in place of an
+# unrecognized one, which stays even if there's nothing to deploy.
+[ "$state" = running ] || keep_tfvars_until_approved
 
 # save_summary: save the summary's rows in infra/terraform.tfvars. The first
 # run writes it from infra/terraform.tfvars.example; later ones change only
@@ -174,8 +181,7 @@ case "$state" in
     fi
     record_settings
     guard_lasting_folder "$s_name" "$s_lifetime"
-    [ "$s_branch" = main ] || [ "$s_lifetime" != lasting ] || lasting_branch_guard "$s_name" "$branch" none
-    # Saved only once the summary is accepted, so stopping before saves nothing.
+    [ "$s_branch" = main ] || [ "$s_lifetime" != lasting ] || lasting_branch_guard "$s_name" "$branch" "$state"
     save_summary
     answer_ok "saved your settings in infra/terraform.tfvars"
     want="$s_branch" ref_source="$src_branch"
@@ -262,7 +268,8 @@ else
   if [ -z "$key" ]; then
     echo
     # -s keeps the Anthropic API key off the screen and out of your shell history.
-    read -rsp "  Paste an Anthropic API key for the server, or press Enter to skip: " key || key=""
+    key_question="Paste an Anthropic API key for the server, or press Enter to skip"
+    read -rsp "  $key_question: " key || cancel_unanswered "$key_question"
     echo
   fi
   if [ -n "$key" ]; then
@@ -302,7 +309,7 @@ confirm_dirty_branch() {
     bullet "Changes in scripts/ and infra/ still apply: they run on your Mac, not the server."
     bullet "To run your other changes on the server, commit them and run make aws-up again. It then offers to push them to GitHub."
     confirm "Deploy $(git rev-parse --short HEAD) without your uncommitted changes?" \
-      || fail "commit your changes, then run make aws-up again"
+      || cancel "$(current_cancel_note)"$'\n'"To include them, commit your changes, then run make aws-up again."
   fi
 }
 
@@ -325,7 +332,7 @@ push_branch() {
   bullet "Pushing sends $branch to $remote: $(git remote get-url "$remote")"
   bullet "If $branch has an open pull request, its new commits show up there."
   confirm "Push $branch to $remote, so the server can clone it?" \
-    || fail "push $branch to a public GitHub repository, such as your fork, then run this again"
+    || cancel "$(current_cancel_note)"$'\n'"Push $branch to a public GitHub repository, such as your fork, then run this again."
   git push --set-upstream "$remote" "$branch"
 }
 

@@ -286,6 +286,34 @@ def test_settings_put_the_file_back_if_the_plan_isnt_approved(checkout: Path):
     assert saved(checkout) == LASTING_SETTINGS
 
 
+def test_eof_at_a_running_deployments_settings_summary(checkout: Path):
+    settings_checkout(checkout)
+
+    result, _ = invoke(checkout, "aws-settings", running_world())
+
+    assert result.returncode == 1
+    assert 'canceled: no answer to "Change one by number' in result.stderr
+    assert "canceled: production keeps running what it runs now" in result.stderr
+    assert saved(checkout) == LASTING_SETTINGS
+    assert record(checkout)["outcome"] == "canceled"
+
+
+def test_eof_at_the_first_runs_anthropic_api_key_question(checkout: Path):
+    world = aws_fakes.new_world(data_outputs={}, parameter_exists=False)
+
+    result, world = invoke(checkout, "aws-up", world, "\n")
+
+    assert result.returncode == 1
+    assert (
+        'canceled: no answer to "Paste an Anthropic API key for the server, or '
+        'press Enter to skip"'
+    ) in aws_fakes.flat(result.stderr)
+    assert "canceled: nothing was created." in result.stderr
+    assert not (checkout / "infra/terraform.tfvars").exists()
+    assert not world["parameter_exists"]
+    assert record(checkout)["outcome"] == "canceled"
+
+
 @pytest.mark.parametrize("deployed_budget", ["", "35"], ids=["no output", "same"])
 def test_settings_with_nothing_changed_deploy_nothing(
     checkout: Path, deployed_budget: str

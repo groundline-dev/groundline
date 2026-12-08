@@ -410,6 +410,25 @@ def test_kept_data_gets_a_new_server_with_the_saved_settings(checkout: Path):
     assert (checkout / "aws-deploy-called").exists()
 
 
+def test_a_canceled_destroy_keeps_the_previous_destroy_date(checkout: Path):
+    lasting(checkout)
+    runs = checkout / "infra/runs"
+    runs.mkdir(parents=True)
+    for day, outcome in ((12, "succeeded"), (13, "canceled")):
+        (
+            runs / f"2026-11-{day}T10-00-00Z_123456789012_staging_destroy.json"
+        ).write_text(
+            json.dumps({"outcome": outcome, "finished_at": f"2026-11-{day}T10:03:00Z"})
+        )
+
+    result, _ = invoke(checkout, "aws-up", aws_fakes.new_world())
+
+    assert result.returncode == 1
+    assert "Its data volume and address were kept on 2026-11-12" in aws_fakes.flat(
+        result.stdout
+    )
+
+
 # --- Canceling says what exists ---
 
 
@@ -568,6 +587,43 @@ def first_deploy_world(server_plan: dict[str, Any]) -> dict[str, Any]:
 def applies(world: dict[str, Any]) -> list[str]:
     """The folders applied, in order, as their -chdir= arguments."""
     return [c[1] for c in world["calls"] if c[0] == "terraform" and "apply" in c]
+
+
+@pytest.mark.parametrize(
+    "state", ["first run", "none", "kept-data", "expired-disposable"]
+)
+def test_canceling_aws_ups_plan_restores_the_previous_settings(
+    checkout: Path, state: str
+):
+    tfvars = checkout / "infra/terraform.tfvars"
+    if state != "first run":
+        lasting(
+            checkout,
+            lifetime="disposable" if state == "expired-disposable" else "lasting",
+        )
+    original = tfvars.read_bytes() if tfvars.exists() else None
+    world = first_deploy_world(CREATE_SERVER)
+    if state == "kept-data":
+        world = aws_fakes.new_world(plan=CREATE_SERVER)
+    elif state == "expired-disposable":
+        world = aws_fakes.new_world(
+            plan=CREATE_SERVER,
+            outputs=dict(RUNNING, lifetime="disposable"),
+            existing={"i-test": "terminated"},
+        )
+    # Change the budget, accept the summary, then decline the plan.
+    budget_row = 2 if state == "kept-data" or state == "expired-disposable" else 5
+
+    result, world = invoke(checkout, "aws-up", world, f"{budget_row}\n50\n\n3\n")
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Making these changes will:" in result.stdout
+    assert not applies(world)
+    assert (tfvars.read_bytes() if tfvars.exists() else None) == original
+    run = record(checkout)
+    assert run["decisions"]["budget_amount"]["value"] == "50"
+    assert run["outcome"] == "canceled"
+    assert run["plan"]["approved"] is False
 
 
 def test_a_first_deploy_asks_once(checkout: Path):

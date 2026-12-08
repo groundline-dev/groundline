@@ -17,9 +17,13 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from tests import aws_fakes
-from tests.test_aws_access_modes import checkout
+from tests.test_aws_access_modes import checkout, invocation_env
 from tests.test_aws_lasting import DESTROYABLE, destroy, lasting
+from tests.test_aws_summary import running_world
+from tests.test_aws_upgrade_flow import REPLACE_SG, first_deploy_world
 
 __all__ = ["checkout"]  # the fixture, which pytest finds by its name here
 
@@ -152,3 +156,54 @@ def test_a_second_ctrl_c_stops_terraform_at_once(checkout: Path):
     assert status == 130, err
     assert world["apply_interrupts"] == 2
     assert "Stopping at once." in err
+
+
+@pytest.mark.parametrize("question", ["running summary", "second plan"])
+def test_ctrl_c_at_a_question_records_cancel_and_says_what_exists(
+    checkout: Path, question: str
+):
+    if question == "running summary":
+        lasting(checkout)
+        script, world = "aws-settings", running_world()
+        ready, count, answers = "checks need an API key", 1, b""
+        message = "canceled: staging keeps running what it runs now"
+    else:
+        script, world = "aws-up", first_deploy_world(REPLACE_SG)
+        ready, count, answers = "3) Cancel, changing nothing", 2, b"\n1\n"
+        message = "canceled: no server was created. Its data volume and address stay"
+    env = invocation_env(checkout, world, NO_COLOR="1")
+    output = checkout / "output"
+    with (
+        output.open("wb") as capture,
+        subprocess.Popen(
+            [str(checkout / "scripts" / script)],
+            cwd=checkout,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=capture,
+            stderr=capture,
+            start_new_session=True,
+        ) as process,
+    ):
+        assert process.stdin
+        process.stdin.write(answers)
+        process.stdin.flush()
+        try:
+            # Leave stdin open so the last question waits for Ctrl-C.
+            deadline = time.monotonic() + 20
+            while (shown := output.read_text()).count(ready) < count:
+                assert process.poll() is None and time.monotonic() < deadline, shown
+                time.sleep(0.05)
+            os.killpg(process.pid, signal.SIGINT)
+            assert process.wait(timeout=20) == 130, output.read_text()
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.kill()
+
+    assert message in aws_fakes.flat(output.read_text())
+    [path] = (checkout / "infra/runs").glob("*.json")
+    run = json.loads(path.read_text())
+    assert run["outcome"] == "canceled"
+    assert "cancel_note" not in run
+    assert (checkout / "infra/terraform.tfvars").exists()

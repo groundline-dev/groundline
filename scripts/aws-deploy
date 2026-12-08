@@ -98,6 +98,7 @@ init_roots
 previous_instance="$(optional_output instance_id)"
 # What exists, so canceling says what it leaves.
 existing="$(deployment_state)"
+set_cancel_note "$(canceled_message "$name" "$existing")"
 # A data volume from an earlier run may hold data, even with no server, after
 # make aws-destroy kept it; one made by this run holds none yet.
 previous_volume="$(optional_output volume_id infra/data)"
@@ -160,7 +161,7 @@ data_args+=(-var "app_settings=$saved_settings")
 # server's plan then goes ahead without asking again if it only creates.
 server_next=""
 [ "$existing" = running ] || server_next="then $(new_server_text)"
-summary_next="$server_next" cancel_message="$(canceled_message "$name" "$existing")" \
+summary_next="$server_next" \
   plan_and_apply infra/data "the data volume and address are unchanged." "${data_args[@]}"
 # Yes only when that question was asked, said the server comes next, and was
 # approved.
@@ -276,6 +277,7 @@ case "$existing" in
       || canceled="canceled: no server was created. Its data volume and address stay, for about \$$(kept_data_cost "$(optional_output data_volume_gib infra/data)") a month: make aws-deploy uses them, and make aws-destroy deletes them."
     ;;
 esac
+set_cancel_note "$canceled"
 # before_server_apply: what waits for the server's plan to be approved and
 # comes before it's applied: the pre-upgrade snapshot, then a new Anthropic API
 # key from make aws-up, so a failed snapshot leaves the server and the stored
@@ -287,7 +289,7 @@ before_server_apply() {
   record_result server_changing yes
 }
 approved_in_advance="$server_approved" \
-  before_apply=before_server_apply cancel_message="$canceled" plan_and_apply infra "Terraform configuration is unchanged for ${commit:0:7}; checking live HTTPS access next." \
+  before_apply=before_server_apply plan_and_apply infra "Terraform configuration is unchanged for ${commit:0:7}; checking live HTTPS access next." \
   -var "region=$region" ${tester_args[@]+"${tester_args[@]}"} -var "git_ref=$commit" \
   -var "access_mode=$access_mode" \
   -var "repository_url=$repository_url"
@@ -340,7 +342,7 @@ if [ "$instance" = "$previous_instance" ]; then
   explain "It keeps its data, address and HTTPS certificate. This takes a few minutes."
   # Ctrl-C stops the waiting, not the upgrade: the server carries on with it.
   saved_trap="$(trap -p INT)"
-  trap 'echo >&2; warn "stopped waiting. The server keeps upgrading to ${commit:0:7} on its own, and a retry waits for it; make aws-status shows what it runs."; echo >&2; exit 130' INT
+  trap 'echo >&2; warn "stopped waiting. The server keeps upgrading to ${commit:0:7} on its own, and a retry waits for it; make aws-status shows what it runs."; cancel "" 130' INT
   # Up to 90 minutes: the waits in infra/server/deploy-lock.sh, then the upgrade.
   upgraded="$(on_server "set -eu
 $deploy_lock

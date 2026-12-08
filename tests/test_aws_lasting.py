@@ -1052,7 +1052,10 @@ def test_data_delete_needs_the_name_typed_exactly(checkout: Path):
     result, world = destroy(checkout, world, "stagin\n", "--data", "delete")
 
     assert result.returncode != 0
-    assert "canceled: staging and its data are unchanged" in result.stderr
+    assert (
+        "canceled: no server was started. staging's data and address are unchanged."
+        in (aws_fakes.flat(result.stderr))
+    )
     assert not world["destroyed"] and not world["data_destroyed"]
     assert world["parameter_exists"]
 

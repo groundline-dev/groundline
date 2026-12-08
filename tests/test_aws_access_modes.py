@@ -27,13 +27,11 @@ def checkout(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def invoke(
+def invocation_env(
     checkout: Path,
-    script: str,
     world: dict[str, Any],
-    answer: str = "",
     **extra_env: str,
-):
+) -> dict[str, str]:
     world_file = checkout / "world.json"
     world_file.write_text(json.dumps(world))
     fake_env = aws_fakes.install(checkout / "bin", world_file)
@@ -108,6 +106,17 @@ esac
     )
     env.pop("GROUNDLINE_AWS_SCRIPT", None)
     env.pop("AWS_REGION", None)
+    return env
+
+
+def invoke(
+    checkout: Path,
+    script: str,
+    world: dict[str, Any],
+    answer: str = "",
+    **extra_env: str,
+):
+    env = invocation_env(checkout, world, **extra_env)
     result = subprocess.run(
         [str(checkout / "scripts" / script)],
         cwd=checkout,
@@ -117,7 +126,7 @@ esac
         capture_output=True,
         timeout=30,
     )
-    return result, json.loads(world_file.read_text())
+    return result, json.loads((checkout / "world.json").read_text())
 
 
 def server_plans(world: dict[str, Any]) -> list[list[str]]:
@@ -165,6 +174,12 @@ def stub_children(checkout: Path):
     for script in ("aws-deploy", "aws-smoke-test"):
         path = checkout / "scripts" / script
         path.write_text(f'#!/bin/sh\ntouch "{checkout}/{script}-called"\n')
+    with (checkout / "scripts/aws-deploy").open("a") as deploy:
+        deploy.write(
+            """jq '.plan.approved = true' "$GROUNDLINE_RUN_STATE" >approved
+mv approved "$GROUNDLINE_RUN_STATE"
+"""
+        )
 
 
 @pytest.mark.parametrize("choice,mode", [("1", "restricted"), ("2", "unrestricted")])

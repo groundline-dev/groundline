@@ -107,9 +107,8 @@ say() {
   done
 }
 
-# On Ctrl-C, end the current line, so make's "Interrupt" message starts on a
-# line of its own. Only the script you ran does this, not the scripts it runs,
-# so there's one line break, not one from each.
+# At a question, the script you ran handles Ctrl-C and prints what the run
+# leaves in place. Child scripts share the current message in the run state.
 if [ -z "${GROUNDLINE_AWS_SCRIPT:-}" ]; then
   export GROUNDLINE_AWS_SCRIPT=$$
   # The command you ran, such as make aws-up, for messages that say to run it
@@ -117,18 +116,25 @@ if [ -z "${GROUNDLINE_AWS_SCRIPT:-}" ]; then
   export GROUNDLINE_AWS_COMMAND="make $(basename "$0")"
   # make aws-upgrade runs scripts/aws-up with the commit to deploy.
   [ -z "${GROUNDLINE_UPGRADE_TO:-}" ] || GROUNDLINE_AWS_COMMAND="make aws-upgrade TO=$GROUNDLINE_UPGRADE_TO"
-  trap 'echo; exit 130' INT
+  trap cancel_on_interrupt INT
 fi
 
 ok() { say "$out_width" 4 "${green}ok:${reset} " "$*"; }
 warn() { say "$err_width" 9 "${yellow}warning:${reset_err} " "$*" >&2; }
 error() { say "$err_width" 7 "${red}error:${reset_err} " "$*" >&2; }
 fail() {
-  # A message starting "canceled" is a cancel, wherever it ends the run.
-  case "$*" in canceled*) record '.outcome = "canceled"' ;; esac
   error "$*"
   echo >&2
   exit 1
+}
+
+# cancel MESSAGE [STATUS]: end the run as canceled. An empty message is for
+# a caller that already printed its warning.
+cancel() {
+  record '.outcome = "canceled"'
+  [ -z "$1" ] || error "$1"
+  echo >&2
+  exit "${2:-1}"
 }
 
 # top_level: true in the script you ran, false in one it runs, such as
@@ -311,6 +317,28 @@ run_value() {
   jq -r --arg k "$1" '.[$k] // empty' "$GROUNDLINE_RUN_STATE"
 }
 
+set_cancel_note() {
+  cancel_note="$1"
+  record '.cancel_note = $note' --arg note "$1"
+}
+
+current_cancel_note() {
+  local note
+  note="$(run_value cancel_note)"
+  printf '%s\n' "${note:-${cancel_note:-canceled: nothing was changed.}}"
+}
+
+cancel_on_interrupt() {
+  # Terraform and in-place upgrades can report their own interruption.
+  [ "$(run_value outcome)" != canceled ] || exit 130
+  echo >&2
+  cancel "$(current_cancel_note)" 130
+}
+
+cancel_unanswered() {
+  cancel "canceled: no answer to \"$1\""$'\n'"$(current_cancel_note)"
+}
+
 # run_result NAME: a result this run recorded, such as snapshot, or nothing.
 run_result() {
   [ -n "${GROUNDLINE_RUN_STATE:-}" ] && [ -f "$GROUNDLINE_RUN_STATE" ] || return 0
@@ -328,7 +356,7 @@ run_base() {
   command="${GROUNDLINE_AWS_COMMAND:-make $(basename "$0")}"
   command="${command#make aws-}"
   command="${command%% *}"
-  name="$(tfvars_value deployment_name)"
+  name="$(run_deployment_name)"
   base="$runs_dir/${stamp}_${account:-unknown}_${name:-new}_${command}"
   local candidate="$base"
   while [ -e "$candidate.json" ] || [ -e "$candidate.log" ]; do
@@ -367,12 +395,12 @@ finish_run() {
   log="$(run_value log_path)"
   if [ -n "$log" ]; then path="${log%.log}.json"; else path="$(run_base).json"; fi
   terraform_version="$(tool_version terraform version -json | jq -r '.terraform_version // empty' 2>/dev/null || true)"
-  name="$(tfvars_value deployment_name)"
+  name="$(run_deployment_name)"
   (umask 077 && jq --arg finished "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg outcome "$outcome" \
     --arg commit "$(tool_version git rev-parse --short HEAD)" --arg terraform "$terraform_version" \
     --arg aws_cli "$(tool_version aws --version | cut -d' ' -f1)" \
     --arg account "${account:-}" --arg region "${region:-}" --arg name "$name" \
-    'del(.stamp) + {finished_at: $finished, outcome: $outcome,
+    'del(.stamp, .cancel_note) + {finished_at: $finished, outcome: $outcome,
       tool: {commit: $commit, terraform: $terraform, aws_cli: $aws_cli},
       project: {account: $account, region: $region}, deployment: $name}
       | .tool |= with_entries(select(.value != ""))' \
@@ -448,9 +476,7 @@ run_logged() {
   # The run record's line, printed last, says where the whole log is.
   if [ "$interrupts" -gt 0 ]; then
     echo >&2
-    error "canceled partway. Run ${GROUNDLINE_AWS_COMMAND:-it} again to carry on from what exists."
-    echo >&2
-    exit 130
+    cancel "canceled partway. Run ${GROUNDLINE_AWS_COMMAND:-it} again to carry on from what exists." 130
   fi
   if [ "$status" != 0 ]; then
     explain "Its last lines, from the log:" >&2
@@ -480,7 +506,7 @@ ask() {
   [ -n "${2:-}" ] && suffix=" [$2]"
   echo
   prompt_line "$1$suffix:"
-  read -rp "$prompt" answer || fail "canceled: no answer to \"$1\""
+  read -rp "$prompt" answer || cancel_unanswered "$1"
   # For the run record: whether Enter kept the default.
   answer_source=chosen
   [ -n "$answer" ] || [ -z "${2:-}" ] || answer_source=default
@@ -499,13 +525,12 @@ choose() {
   done
 }
 
-# confirm QUESTION: true if the answer is yes or empty. With no input left, such
-# as when nobody is typing, it's false, so nothing is used or pushed unasked.
+# confirm QUESTION: true if the answer is yes or empty. EOF cancels the run.
 confirm() {
   local reply prompt
   echo
   prompt_line "$1 [Y/n]:"
-  read -rp "$prompt" reply || return 1
+  read -rp "$prompt" reply || cancel_unanswered "$1"
   answer_source=chosen
   [ -n "$reply" ] || answer_source=default
   case "$reply" in "" | [Yy] | [Yy][Ee][Ss]) return 0 ;; *) return 1 ;; esac
@@ -517,7 +542,7 @@ confirm_no() {
   local reply prompt
   echo
   prompt_line "$1 [y/N]:"
-  read -rp "$prompt" reply || return 1
+  read -rp "$prompt" reply || cancel_unanswered "$1"
   answer_source=chosen
   [ -n "$reply" ] || answer_source=default
   case "$reply" in [Yy] | [Yy][Ee][Ss]) return 0 ;; *) return 1 ;; esac
@@ -576,7 +601,7 @@ choose_project() {
   bullet "No project yet? Create one at https://settings.aws.com > Project > Create project, then sign in to it."
   echo
   prompt_line "Press Enter once you're signed in to the project in your browser:"
-  read -rp "$prompt" _ || fail "canceled: no project chosen"
+  read -rp "$prompt" _ || cancel "canceled: no project chosen"$'\n'"$(current_cancel_note)"
   echo
   explain "Each project has its own Region. To copy it, in the console go to Manage projects > Overview > Additional Info > Region, and use its Copy button."
   while :; do
@@ -584,13 +609,13 @@ choose_project() {
     [[ "$answer" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]+$ ]] && break
     hint "That isn't a Region code. Codes look like us-east-2 or eu-west-1."
   done
-  aws configure set region "$answer" --profile "$AWS_PROFILE"
   echo
   explain "Next, your browser opens to give these scripts access to the project."
   bullet "Choose the session of the project you just signed in to."
   echo
   prompt_line "Press Enter to open the browser and choose the project's session:"
-  read -rp "$prompt" _ || fail "canceled: no project chosen"
+  read -rp "$prompt" _ || cancel "canceled: no project chosen"$'\n'"$(current_cancel_note)"
+  aws configure set region "$answer" --profile "$AWS_PROFILE"
   aws_login
 }
 
@@ -661,6 +686,34 @@ save_setting() {
 
 # deployment_name: the deployment_name in infra/terraform.tfvars, or nothing.
 deployment_name() { tfvars_value deployment_name; }
+
+# A restored settings file may name a different deployment from this run.
+run_deployment_name() {
+  local chosen
+  chosen="$(jq -r '.decisions.deployment_name.value // empty' "$GROUNDLINE_RUN_STATE")"
+  if [ -n "$chosen" ]; then printf '%s\n' "$chosen"; else deployment_name; fi
+}
+
+# Save the settings before they change, and put them back before finish_run
+# deletes the approval this reads.
+keep_tfvars_until_approved() {
+  saved_tfvars=""
+  if [ -f infra/terraform.tfvars ]; then
+    saved_tfvars="$(mktemp)"
+    on_exit 'rm -f -- "$saved_tfvars"'
+    cp -p infra/terraform.tfvars "$saved_tfvars"
+  fi
+  exit_actions=(put_back_tfvars "${exit_actions[@]}")
+}
+
+put_back_tfvars() {
+  [ "$(jq -r '.plan.approved' "$GROUNDLINE_RUN_STATE")" != true ] || return 0
+  if [ -n "$saved_tfvars" ]; then
+    cmp -s "$saved_tfvars" infra/terraform.tfvars || cp -p "$saved_tfvars" infra/terraform.tfvars
+  else
+    rm -f infra/terraform.tfvars
+  fi
+}
 
 # The monthly prices quoted, as in us-east-1: a gp3 data volume, per GiB, and
 # an Elastic IP, at $0.005 an hour. infra/README.md's Costs section breaks
@@ -1246,12 +1299,17 @@ commit_count() { git rev-list --count "$1..$2" 2>/dev/null || true; }
 # kept_since NAME: the day make aws-destroy kept deployment NAME's data, such
 # as 2026-11-12, from its run record; nothing if there's no record of it.
 kept_since() {
-  local LC_ALL=C path latest=""
-  for path in "$runs_dir"/*_"${account:-}"_"$1"_destroy*.json; do
-    [ -f "$path" ] && latest="$path"
+  local LC_ALL=C path index since
+  local -a paths=("$runs_dir"/*_"${account:-}"_"$1"_destroy*.json)
+  for ((index = ${#paths[@]} - 1; index >= 0; index -= 1)); do
+    path="${paths[index]}"
+    [ -f "$path" ] || continue
+    since="$(jq -r 'select(.outcome == "succeeded") | .finished_at[0:10] // empty' "$path" 2>/dev/null)" || continue
+    if [ -n "$since" ]; then
+      printf '%s\n' "$since"
+      return
+    fi
   done
-  [ -n "$latest" ] || return 0
-  jq -r 'select(.outcome == "succeeded") | .finished_at[0:10] // empty' "$latest" 2>/dev/null || true
 }
 
 # lasting_branch_guard NAME BRANCH STATE: a lasting deployment's callers rely on
@@ -1261,7 +1319,7 @@ lasting_branch_guard() {
   echo
   explain "Callers rely on the lasting deployment $1. Deploying $2 puts code that isn't merged into main in front of them."
   ask "To deploy $2 to it anyway, type the deployment's name ($1)"
-  [ "$answer" = "$1" ] || fail "$(canceled_message "$1" "$3")"
+  [ "$answer" = "$1" ] || cancel "$(canceled_message "$1" "$3")"
 }
 
 # canceled_message NAME STATE: what stopping now leaves, from what exists:
@@ -1883,17 +1941,14 @@ apply_plans() {
     choose "Make the changes above? (1 make them, 2 cancel)" 2
     [ "$answer" = 1 ] || answer=3
   fi
-  # The run record keeps the plan, approved or not.
+  # The run record keeps the plan, approved or not. An earlier approval
+  # still counts if its changes went ahead before this question.
   for ((index = 0; index + 1 < ${#pairs[@]}; index += 2)); do
     [ -z "${pairs[index + 1]}" ] \
       || record '.plan.summary += $lines[0]' --slurpfile lines "${pairs[index + 1]}.record"
   done
-  if [ "$answer" = 1 ]; then
-    record '.plan.approved = true'
-  else
-    record '.plan.approved = false'
-  fi
-  [ "$answer" = 1 ] || fail "${cancel_message:-canceled: nothing changed}"
+  [ "$answer" = 1 ] || cancel "$(current_cancel_note)"
+  record '.plan.approved = true'
   plan_changed=yes
   # What has to wait for approval but come before the apply, such as the
   # pre-upgrade snapshot and storing the Anthropic API key.
