@@ -10,10 +10,11 @@ that isn't a success, and every failure to get an answer, into the SDK's error
 (`_error_mapping.py`), after the retries have run out. The generated code then
 only ever sees a 2xx. The error is raised outside any `except` block, so it
 has no `__context__`: the `httpx2` error it replaces carries the request, and
-the request's headers hold the API key. They also drop a redirect's `Location`:
-`httpx2` reads it even when it won't follow it. If `httpx2` can't parse it, it
-raises the same error as for an unreachable server, and the SDK would retry that.
-Whatever a caller passes, they never follow a redirect.
+the request's headers hold the API key. They also drop a redirect's `Location`.
+Before 2.16.1, `httpx2` reads it even when it won't follow it, and if it can't
+parse it, raises the same error as for an unreachable server, which the SDK would
+retry. Without `Location` there is also nothing to follow, a second guard besides
+`send`, which never follows a redirect whatever a caller passes.
 """
 
 import asyncio
