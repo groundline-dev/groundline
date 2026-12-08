@@ -6,12 +6,12 @@ from typing import Any
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
-from groundline_core._evaluators.flagging import calculate_score
-from groundline_core._evaluators.omissions.stages.flagging import PARTIAL_WEIGHT
 from openapi_spec_validator import validate
 
 from groundline_core._disclaimer import SHORT_DISCLAIMER
 from groundline_core._evaluate import DEFAULT_COMMISSIONS_PRESET, DEFAULT_PRESET
+from groundline_core._evaluators.flagging import calculate_score
+from groundline_core._evaluators.omissions.stages.flagging import PARTIAL_WEIGHT
 from groundline_core.api.commissions import CommissionsRequest, CommissionsResponse
 from groundline_core.api.common import ApiModel, ErrorBody, InvalidRequestBody
 from groundline_core.api.errors import DATABASE_UNAVAILABLE

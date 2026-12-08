@@ -1,9 +1,6 @@
 import json
 
 import pytest
-from groundline_core._evaluators.omissions.stages.flagging import (
-    highest_critical_confidence,
-)
 
 from groundline_core._core import SpecError
 from groundline_core._evaluators.models import FlaggingOutput, Severity
@@ -11,6 +8,9 @@ from groundline_core._evaluators.omissions.models import (
     RankedFact,
     ScoreOutput,
     Verdict,
+)
+from groundline_core._evaluators.omissions.stages.flagging import (
+    highest_critical_confidence,
 )
 from groundline_core._evaluators.omissions.stages.score import score_verdicts
 from tests.omission_helpers import (

@@ -8,10 +8,10 @@ import math
 from typing import ClassVar, cast
 
 import pytest
-from groundline_core._evaluators.flagging import FlaggingStep, calculate_score
 
 from groundline_core import builtin_presets, load_preset
 from groundline_core._core import StageContext
+from groundline_core._evaluators.flagging import FlaggingStep, calculate_score
 from groundline_core._evaluators.models import FlaggingOutput
 from tests import commissions_helpers as commissions
 from tests import omission_helpers as omissions
