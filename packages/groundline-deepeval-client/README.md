@@ -135,8 +135,10 @@ first of these fields that has text:
 3. `input`, which `SummarizationMetric` reads
 
 A test case written for any of those metrics works as it is. Several items in
-one field are joined into one source. If the summary or all three source fields
-are empty, the metric raises an error that names them.
+one field are joined into one source. If the summary or the source is empty,
+the metric raises an error that says which field is empty. With
+`ErrorConfig(skip_on_missing_params=True)`, DeepEval skips that test case
+instead, as it does for its own metrics.
 
 Test cases for `FaithfulnessMetric` and `HallucinationMetric` keep a prompt in
 `input`. If such a test case has nothing in its context fields, the metric

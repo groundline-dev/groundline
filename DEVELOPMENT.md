@@ -373,7 +373,7 @@ sequenceDiagram
     M->>A: Check the summary against the source
     A->>G: POST /v1/omissions
     G-->>A: 200 OK: flagged, score, findings, disclaimer
-    A-->>M: OmissionResult, after checking flagged and score
+    A-->>M: OmissionResult, after checking the answer's fields
     M->>T: Turn the result into DeepEval's outcome
     T-->>M: Pass or fail, score, reason
     M-->>D: Score, pass or fail and reason for the report
@@ -381,9 +381,9 @@ sequenceDiagram
 
 When an evaluation fails, DeepEval gets the error and stops the run, unless `evaluate()` was given `error_config=ErrorConfig(ignore_errors=True)`. The errors are:
 
-- `ValueError` from the translator, when the test case has no source or no summary.
+- `MissingTextError` from the translator, when the test case has no source or no summary. It subclasses DeepEval's `MissingTestCaseParamsError`, so under `ErrorConfig(skip_on_missing_params=True)` DeepEval skips the test case instead of stopping the run. It also subclasses `ValueError`, so code that catches `ValueError` still catches it.
 - The SDK's errors, through the adapter, when the API answers with an error or can't be reached.
-- `GroundlineError` from the adapter, when `flagged` or `score` has the wrong type, `score` is outside 0 to 1, or `flagged` disagrees with the score.
+- `GroundlineError` from the adapter, when `flagged`, `score`, an omitted fact's `statement` or the `disclaimer` has the wrong type, `score` is outside 0 to 1, or `flagged` disagrees with the score.
 
 ### Installing and testing
 
