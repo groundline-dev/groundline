@@ -28,7 +28,7 @@ class CommissionsResponse:
         flagged (bool): Whether the highest critical confidence reached the threshold for flagging.
         score (float): From 0 to 1. Higher is better. A score below 0.5 means the summary is
             flagged, and a summary passes at 0.5 or above; the flag is exactly
-            `metadata.flagging`'s. The score is the highest critical confidence turned
+            the flagging step's. The score is the highest critical confidence turned
             around and rescaled around the threshold for flagging. A flag means a claim
             wasn't found in the source, for a reviewer to check; the score doesn't say how
             good the summary is overall. A summary with no claims the source fails to support

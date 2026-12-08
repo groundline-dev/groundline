@@ -133,7 +133,7 @@ class EvaluationResult:
     score: float
     """From 0 to 1. Higher is better. A score below 0.5 means the summary is
     flagged, and a summary passes at 0.5 or above; the flag is exactly
-    `flagging`'s."""
+    the flagging step's."""
     findings: list[Finding]
     """What the check found, most important first."""
     counts: Counts | None

@@ -1,12 +1,12 @@
 import json
 
 import pytest
-from groundline_core._evaluators.commissions.stages.flagging import (
-    highest_critical_confidence,
-)
 
 from groundline_core._core import SpecError
 from groundline_core._evaluators.commissions.models import Commission
+from groundline_core._evaluators.commissions.stages.flagging import (
+    highest_critical_confidence,
+)
 from groundline_core._evaluators.models import FlaggingOutput
 from tests.commissions_helpers import (
     ALL_STAGES,
@@ -41,10 +41,10 @@ def flag(check: str) -> FlaggingOutput:
     return result.output("flagging", FlaggingOutput)
 
 
-# --- the score ---------------------------------------------------------------------
+# --- the highest critical confidence ----------------------------------------------
 
 
-def test_the_score_is_the_highest_confidence_among_critical_commissions():
+def test_the_highest_critical_confidence_ignores_other_severities():
     commissions = [
         found("q1", "critical", 0.6),
         found("q2", "critical", 0.9),
@@ -59,7 +59,7 @@ def test_only_critical_commissions_count():
     assert highest_critical_confidence([found("q1", "peripheral", 1.0)]) == 0.0
 
 
-def test_no_commissions_scores_zero():
+def test_no_commissions_means_a_confidence_of_zero():
     assert highest_critical_confidence([]) == 0.0
 
 

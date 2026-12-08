@@ -21,7 +21,7 @@ up and come back typed."""
 
 FLAGGING_STEP = "flagging"
 """The step every evaluator ends with. It decides whether to flag the summary,
-and its output is an `FlaggingOutput`."""
+and its output is a `FlaggingOutput`."""
 
 
 class Frozen(BaseModel):
