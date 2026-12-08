@@ -9,7 +9,9 @@ from conftest import FakeServer
 
 
 def make_client(fake_server: FakeServer, api_key: str) -> Any:
-    return sdk.GroundlineClient(api_url=fake_server.url, api_key=api_key)
+    return sdk.GroundlineClient(
+        api_url=fake_server.url, api_key=api_key, allow_insecure_http=True
+    )
 
 
 def http_clients(client: Any) -> tuple[Any, Any]:

@@ -31,10 +31,14 @@ DEFAULT_TIMEOUT_SECONDS = 150.0
 
 URL_VARIABLE = "GROUNDLINE_API_URL"
 API_KEY_VARIABLE = "GROUNDLINE_API_KEY"
+# The only hosts `http://` is accepted for, as `httpx2.URL.host` spells them.
+_THIS_MACHINE_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
 def _is_usable_url(url: str) -> bool:
     """http or https, a valid host, no user name, password, query or fragment.
+
+    `_insecure_http_problem` decides whether `http://` is allowed for that host.
 
     A path such as `/api` is fine: the client adds each route after it.
     """
@@ -52,6 +56,29 @@ def _is_usable_url(url: str) -> bool:
         and not parts.query
         and not parts.fragment
     )
+
+
+def _insecure_http_problem(url: str, allow_insecure_http: object) -> str | None:
+    """Why this usable URL may not be called over `http://`, or None if it may be.
+
+    The API key goes with every request, so `http://` is only for a server on
+    this machine, and only when the caller asked for it.
+    """
+    parts = httpx2.URL(url)
+    if parts.scheme != "http":
+        return None
+    if parts.host not in _THIS_MACHINE_HOSTS:
+        return (
+            "The API URL must use https://. http:// is only accepted for a "
+            "server on this machine: localhost, 127.0.0.1 or [::1]."
+        )
+    # Any other value that isn't a bool is already reported by `_option_problems`.
+    if allow_insecure_http is False:
+        return (
+            "The API URL uses http://. To send your API key unencrypted to a "
+            "server on this machine, pass allow_insecure_http=True."
+        )
+    return None
 
 
 def _choose(
@@ -149,9 +176,12 @@ def _option_problems(
     max_retry_seconds: Any,
     connect_timeout_seconds: Any,
     timeout_seconds: Any,
+    allow_insecure_http: Any,
 ) -> list[str]:
-    """One message per bad retry or time-limit option. Never holds a value."""
+    """One message per bad option. Never holds a value."""
     problems: list[str] = []
+    if not isinstance(allow_insecure_http, bool):
+        problems.append("allow_insecure_http= must be True or False.")
     if (
         not isinstance(max_attempts, int)
         or isinstance(max_attempts, bool)
@@ -170,9 +200,12 @@ def _option_problems(
 
 
 def _resolve_url_and_api_key(
-    api_url: str | None, api_key: str | None, problems: list[str]
-) -> tuple[str, str] | GroundlineSetupError:
-    """The URL and API key to use, or the error to raise, saying which is wrong.
+    api_url: str | None,
+    api_key: str | None,
+    allow_insecure_http: object,
+    problems: list[str],
+) -> tuple[str, str, bool] | GroundlineSetupError:
+    """The URL, the API key and whether the URL is local HTTP, or the error to raise.
 
     `problems` holds what is already known to be wrong, and the error lists it
     too. The error is returned, not raised, so the API key is no longer a local
@@ -185,10 +218,13 @@ def _resolve_url_and_api_key(
             problems.append(f"No API URL: pass api_url= or set {URL_VARIABLE}.")
     elif not _is_usable_url(chosen_url):
         problems.append(
-            "The API URL must be an http:// or https:// address with a valid host "
-            "and no user name, password, query or fragment "
+            "The API URL must be an https:// address (or http:// for a server on "
+            "this machine) with a valid host and no user name, password, query "
+            "or fragment "
             f"(from api_url= or {URL_VARIABLE})."
         )
+    elif http_problem := _insecure_http_problem(chosen_url, allow_insecure_http):
+        problems.append(http_problem)
     if chosen_api_key is None:
         if api_key is None:
             problems.append(f"No API key: pass api_key= or set {API_KEY_VARIABLE}.")
@@ -200,7 +236,9 @@ def _resolve_url_and_api_key(
         )
     if problems or chosen_url is None or chosen_api_key is None:
         return GroundlineSetupError(" ".join(problems))
-    return chosen_url, chosen_api_key
+    # The only `http://` URLs accepted above are for this machine.
+    is_local_http = httpx2.URL(chosen_url).scheme == "http"
+    return chosen_url, chosen_api_key, is_local_http
 
 
 class _ApiKeyHidingClient(AuthenticatedClient):
@@ -282,6 +320,10 @@ class GroundlineClient:
     over its variable. A missing, blank or unusable value raises
     `GroundlineSetupError` here, before any request is made.
 
+    The URL must use `https://`. `http://` is accepted only for `localhost`,
+    `127.0.0.1` or `[::1]` with `allow_insecure_http=True`, and those requests
+    ignore proxies set in the environment. Redirects are not followed.
+
     A temporary failure (a 408, 429, 502, 503 or 504 answer, a timeout or a
     connection error) is retried with a growing, randomized wait, honoring a
     `Retry-After` header. An answer with `X-Should-Retry: false`, which the API
@@ -313,21 +355,31 @@ class GroundlineClient:
         max_retry_seconds: float = DEFAULT_MAX_RETRY_SECONDS,
         connect_timeout_seconds: float = DEFAULT_CONNECT_TIMEOUT_SECONDS,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+        allow_insecure_http: bool = False,
     ) -> None:
         problems = _option_problems(
-            max_attempts, max_retry_seconds, connect_timeout_seconds, timeout_seconds
+            max_attempts,
+            max_retry_seconds,
+            connect_timeout_seconds,
+            timeout_seconds,
+            allow_insecure_http,
         )
-        outcome = _resolve_url_and_api_key(api_url, api_key, problems)
+        outcome = _resolve_url_and_api_key(
+            api_url, api_key, allow_insecure_http, problems
+        )
         # Tools that print a traceback's local variables would show the API key
         # in this frame, so drop both arguments before raising: with the two
         # swapped, the key is in `api_url`.
         del api_url, api_key
         if isinstance(outcome, GroundlineSetupError):
             raise outcome
-        self._api_url, resolved_api_key = outcome
+        self._api_url, resolved_api_key, is_local_http = outcome
+        # For local HTTP, a proxy from the environment would receive the API key
+        # unencrypted, so ignore those.
         self._client = _ApiKeyHidingClient(
             base_url=self._api_url,
             token=resolved_api_key,
+            httpx_args={"trust_env": False} if is_local_http else {},
             limits=Limits(
                 max_attempts=max_attempts,
                 max_retry_seconds=max_retry_seconds,

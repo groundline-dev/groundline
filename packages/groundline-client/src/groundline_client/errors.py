@@ -6,9 +6,10 @@ purpose. The subclasses say what the caller can do: fix the key
 (`InvalidRequestError`, `RequestTooLargeError`), or try again later
 (`ServerUnavailableError`, `GroundlineTimeoutError`; not when
 `should_retry_forbidden` is True, which means the server's setup needs fixing
-first). A plain `GroundlineError` means an answer the SDK doesn't recognize.
-`GroundlineSetupError` is raised when a client is created with a missing or
-unusable setting, and `ClientClosedError` when a closed client is used.
+first). A plain `GroundlineError` means a redirect, or an answer the SDK doesn't
+recognize. `GroundlineSetupError` is raised when a client is created with a
+missing or unusable setting, and `ClientClosedError` when a closed client is
+used.
 
 Every message is fixed wording plus a status code, so it is safe to log or show
 to anyone: it never holds the source, the summary, the API key or the server's
@@ -51,8 +52,9 @@ def _safe_detail(detail: str) -> str:
 class GroundlineError(Exception):
     """The base of every error the SDK raises on purpose.
 
-    Raised by itself for an answer the SDK doesn't recognize: a redirect, a
-    status the API doesn't document, or a reply it can't read.
+    Raised by itself for a redirect, which the SDK doesn't follow, and for an
+    answer it doesn't recognize: a status the API doesn't document, or a reply
+    it can't read.
     """
 
     def __init__(
