@@ -144,10 +144,12 @@ def settings(checkout: Path, mode: str | None):
 
 
 @pytest.mark.parametrize("mode", [None, "restricted", "unrestricted"])
-def test_deploy_defaults_saves_and_discovers_only_the_restricted_tester(
+def test_deploy_defaults_and_discovers_only_the_restricted_tester(
     checkout: Path, mode: str | None
 ):
     settings(checkout, mode)
+    tfvars = checkout / "infra/terraform.tfvars"
+    original = tfvars.read_bytes()
     world = aws_fakes.new_world(
         outputs={"instance_id": "i-test", "auto_terminate_hours": "0"}
     )
@@ -158,13 +160,7 @@ def test_deploy_defaults_saves_and_discovers_only_the_restricted_tester(
     assert len(plans) == 1
     assert f"access_mode={effective}" in plans[0]
     assert (checkout / "curl-calls").exists() == (effective == "restricted")
-    assert (
-        f'access_mode = "{effective}"'
-        in (checkout / "infra/terraform.tfvars").read_text()
-    )
-    result, _ = invoke(checkout, "aws-deploy", world)
-    assert result.returncode == 0, result.stderr
-    assert "Saved the IP-restricted" not in result.stderr
+    assert tfvars.read_bytes() == original
     command = world["commands"][0]["script"]
     assert "caddy reload --config /etc/caddy/Caddyfile" in command
     assert f"refresh-address '{effective}'" in command
@@ -292,8 +288,11 @@ def test_old_revision_cannot_be_deployed_in_https_mode(checkout: Path):
     assert not any("plan" in call for call in world["calls"])
 
 
-def test_cancelling_deployment_does_not_apply(checkout: Path):
-    settings(checkout, "restricted")
+@pytest.mark.parametrize("mode", ["restricted", None], ids=["restricted", "missing"])
+def test_canceling_the_deploy_plan_preserves_tfvars(checkout: Path, mode: str | None):
+    settings(checkout, mode)
+    tfvars = checkout / "infra/terraform.tfvars"
+    original = tfvars.read_bytes()
     world = aws_fakes.new_world(
         plan={
             "variables": {},
@@ -312,6 +311,7 @@ def test_cancelling_deployment_does_not_apply(checkout: Path):
     assert result.returncode != 0
     assert "canceled: nothing was created." in result.stderr
     assert not any("apply" in call for call in world["calls"])
+    assert tfvars.read_bytes() == original
 
 
 def test_failed_access_reload_is_not_success(checkout: Path):
@@ -407,13 +407,14 @@ def test_configured_mode_separates_value_from_notices(
     assert result.returncode == 0, result.stderr
     expected = "unrestricted" if mode in ("invalid", "unrestricted") else "restricted"
     assert result.stdout == f"{expected}\n"
-    assert f'access_mode = "{expected}"' in path.read_text()
     if mode is None:
         assert (
-            "No access_mode set. Saved the IP-restricted HTTPS default."
-            in result.stderr
+            "No access_mode set. Using the IP-restricted HTTPS default."
+            in aws_fakes.flat(result.stderr)
         )
+        assert path.read_bytes() == original
     elif mode == "invalid":
+        assert f'access_mode = "{expected}"' in path.read_text()
         assert "1) Only this computer can reach it" in result.stderr
         assert "2) Open to any IP over HTTPS" in result.stderr
         assert "ok: saved unrestricted HTTPS access" in result.stderr

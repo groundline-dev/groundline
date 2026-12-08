@@ -275,6 +275,72 @@ def test_settings_lock_what_cant_change_and_keep_the_commit(checkout: Path):
     assert decisions["git_ref"]["source"] == "previous"
 
 
+def test_settings_keep_the_commit_the_server_reports(checkout: Path):
+    settings_checkout(checkout, APPROVE)
+    server_commit = "c" * 40
+    world = running_world(
+        ssm_replies=[
+            {"when": aws_fakes.COMMIT_PROBE, "stdout": f"finished {server_commit}\n"}
+        ],
+    )
+
+    result, _ = invoke(checkout, "aws-settings", world, "2\n50\n\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "production keeps running ccccccc" in aws_fakes.flat(result.stdout)
+    assert (checkout / "deploy-ref").read_text().strip() == server_commit
+    assert record(checkout)["decisions"]["git_ref"]["value"] == server_commit
+
+
+@pytest.mark.parametrize(
+    ("reply", "message"),
+    [
+        (
+            f"unfinished {RUNNING_COMMIT} {'c' * 40}\n",
+            "the upgrade to bbbbbbb didn't finish. Run make aws-up first.",
+        ),
+        (
+            "starting\n",
+            "the server is still starting. Try make aws-settings again shortly.",
+        ),
+        ("failed\n", "the server's first start failed. Run make aws-up to retry."),
+    ],
+    ids=["unfinished", "starting", "failed"],
+)
+def test_settings_stop_before_the_summary_if_the_server_isnt_ready(
+    checkout: Path, reply: str, message: str
+):
+    settings_checkout(checkout)
+    world = running_world(
+        ssm_replies=[{"when": aws_fakes.COMMIT_PROBE, "stdout": reply}]
+    )
+
+    result, _ = invoke(checkout, "aws-settings", world, "2\n50\n\n")
+
+    assert result.returncode == 1
+    assert f"error: {message}" in aws_fakes.flat(result.stderr)
+    assert "settings, as saved" not in result.stdout
+    assert not (checkout / "deploy-ref").exists()
+    assert saved(checkout) == LASTING_SETTINGS
+
+
+def test_settings_use_terraform_if_ssm_cant_answer(checkout: Path):
+    settings_checkout(checkout, APPROVE)
+    world = running_world(
+        ssm_replies=[{"when": aws_fakes.COMMIT_PROBE, "status": "Failed"}]
+    )
+
+    result, _ = invoke(checkout, "aws-settings", world, "2\n50\n\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    warning = (
+        "warning: couldn't check which commit the server runs. "
+        "Using Terraform's record."
+    )
+    assert aws_fakes.flat(result.stderr).count(warning) == 1
+    assert (checkout / "deploy-ref").read_text().strip() == RUNNING_COMMIT
+
+
 def test_settings_put_the_file_back_if_the_plan_isnt_approved(checkout: Path):
     settings_checkout(checkout, "exit 1")
 

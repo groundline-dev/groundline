@@ -16,7 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from tests import aws_fakes
-from tests.test_aws_access_modes import checkout, invoke, stub_children
+from tests.test_aws_access_modes import checkout, invoke, settings, stub_children
+from tests.test_aws_key_after_approval import CREATE_SERVER
 from tests.test_aws_lasting import DESTROYABLE, destroy, lasting
 
 __all__ = ["checkout"]  # the fixture, which pytest finds by its name here
@@ -104,6 +105,20 @@ def test_a_cancel_is_recorded_with_the_plan_it_turned_down(checkout: Path):
     assert record["plan"]["summary"]
     assert "log_path" not in record
     assert result.stderr.endswith(f"Run record: {path.relative_to(checkout)}\n\n")
+
+
+def test_eof_at_the_deploy_plan_records_the_plan(checkout: Path):
+    settings(checkout, "restricted")
+    world = aws_fakes.new_world(plan=CREATE_SERVER, data_outputs={})
+
+    result, _ = invoke(checkout, "aws-deploy", world)
+
+    assert result.returncode == 1
+    assert 'canceled: no answer to "Make the changes above?' in result.stderr
+    _, record = only_record(checkout)
+    assert record["outcome"] == "canceled"
+    assert record["plan"]["approved"] is False
+    assert record["plan"]["summary"]
 
 
 def test_a_failure_is_recorded_and_points_to_the_log(checkout: Path):

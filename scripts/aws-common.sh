@@ -899,8 +899,7 @@ configured_access_mode() {
   case "$status" in
     0) echo "$mode" ;;
     1)
-      save_access_mode restricted
-      "$notice" 'No access_mode set. Saved the IP-restricted HTTPS default.'
+      "$notice" 'No access_mode set. Using the IP-restricted HTTPS default.'
       echo restricted
       ;;
     *)
@@ -1944,6 +1943,10 @@ apply_plans() {
   echo
   explain "Making these changes will:"
   echo "$summary"
+  for ((index = 0; index + 1 < ${#pairs[@]}; index += 2)); do
+    [ -z "${pairs[index + 1]}" ] \
+      || record '.plan.summary += $lines[0]' --slurpfile lines "${pairs[index + 1]}.record"
+  done
   # No default: applying can delete the server and its data, so Enter alone
   # doesn't approve it.
   if [ -n "${preapproved:-}" ]; then
@@ -1967,12 +1970,7 @@ apply_plans() {
     choose "Make the changes above? (1 make them, 2 cancel)" 2
     [ "$answer" = 1 ] || answer=3
   fi
-  # The run record keeps the plan, approved or not. An earlier approval
-  # still counts if its changes went ahead before this question.
-  for ((index = 0; index + 1 < ${#pairs[@]}; index += 2)); do
-    [ -z "${pairs[index + 1]}" ] \
-      || record '.plan.summary += $lines[0]' --slurpfile lines "${pairs[index + 1]}.record"
-  done
+  # An earlier approval still counts if its changes went ahead before this question.
   [ "$answer" = 1 ] || cancel "$(current_cancel_note)"
   record '.plan.approved = true'
   plan_changed=yes
