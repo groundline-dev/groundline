@@ -214,17 +214,45 @@ The omission_all_opus evaluator found 2 omissions, most important first:
 - The verdict is `absent` when the summary leaves the fact out, and `partial`
   when it records only part of it.
 - An evaluator whose configuration skips grading sends omissions without a
-  severity. Their lines show only the verdict, such as `1. (absent) …`, and the
-  first line ends "not ranked by importance" instead of "most important first".
+  severity. Their lines show only the verdict, such as `1. (absent) …`. With
+  two or more omissions, the first line ends "not ranked by importance"
+  instead of "most important first".
 - Square brackets in a fact show as round ones, such as `(per chart)`.
   DeepEval 4.3.7's terminal report reads square brackets as formatting, so it
   would drop the text or stop the run.
 - With no omissions, the reason is the first line alone: "The omission_all_opus
   evaluator found no omissions."
 
-The reason is plain text. DeepEval 4's terminal report and Confident AI show
-each line indented under the metric's bullet. In DeepEval 3.7's terminal report,
-the lines after the first lose that indent.
+### How each tool shows the lines
+
+DeepEval 4.3.7's terminal report puts the lines one under another in the
+Reason column of its results table:
+
+```text
+Status ┃ Metric              ┃ Score ┃ Threshold ┃ Reason
+━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ FAIL  │ Groundline Omission │ 0.25  │ 0.50      │ The omission_all_opus evaluator found 2 omissions, most important first:
+       │                     │       │           │ 1. (critical, absent) The patient is allergic to penicillin.
+       │                     │       │           │ 2. (supporting, partial) Patient is being discharged home today, on day 3.
+```
+
+DeepEval 3.7 and 4.0 print the reason inside the metric's bullet, so the
+lines after the first start at the left margin:
+
+```text
+  - ❌ Groundline Omission (score: 0.25, threshold: 0.5, strict: False, evaluation model: groundline, reason: The omission_all_opus evaluator found 2 omissions, most important first:
+1. (critical, absent) The patient is allergic to penicillin.
+2. (supporting, partial) Patient is being discharged home today, on day 3., error: None)
+```
+
+Confident AI shows the reason on one cut-off line in the test case's row:
+
+```text
+The omission_all_opus evaluator found 2 omissions, most important first: 1. (critical, a…
+```
+
+Expanding the result shows each line, as in the example at the top of this
+section.
 
 ## The disclaimer
 
