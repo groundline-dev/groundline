@@ -230,7 +230,8 @@ DeepEval 4.3.7 also reads square brackets in a failing test case's `input` and
 with a `MarkupError` after every evaluation has been paid for. To avoid it,
 pass `display_config=DisplayConfig(print_results=False)`, with `DisplayConfig`
 imported from `deepeval.evaluate`, and read the results that `evaluate()`
-returns. DeepEval tracks a fix in
+returns. The setting turns off the HTML or Markdown report from
+`file_output_dir` as well. DeepEval tracks a fix in
 [issue 3642](https://github.com/confident-ai/deepeval/issues/3642).
 
 ### How each tool shows the lines
