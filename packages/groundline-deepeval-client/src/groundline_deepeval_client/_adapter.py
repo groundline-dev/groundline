@@ -65,15 +65,7 @@ class OmissionEvaluationResult:
 def _omission_from(
     *, finding_type: object, statement: object, severity: object, verdict: object
 ) -> Omission:
-    """Return one finding's fields as an `Omission`, after checking each one.
-
-    Raises `GroundlineError` when the finding isn't an omission, its `statement`
-    isn't text or is blank, its `severity` isn't one of the API's three, or its
-    `verdict` isn't absent or partial. The SDK keeps a severity it doesn't know as it
-    came, so without this check an unknown one would appear in the reason as if
-    the API had graded it. Severity and verdict come back as plain strings, so
-    the SDK's types stay in this module.
-    """
+    """Return one finding's fields as an `Omission`, after checking each one."""
     if finding_type != "omission":
         raise GroundlineError(
             "The API's answer has a finding whose `type` isn't omission."
@@ -107,17 +99,10 @@ def _omission_evaluation_result_from(
 ) -> OmissionEvaluationResult:
     """Return the fields the metric uses, after checking the answer is consistent.
 
-    Raises `GroundlineError` when `flagged` isn't true or false, when `score`
-    isn't a number from 0 to 1, when `flagged` disagrees with `score`, when a
-    finding isn't a usable omission (see `_omission_from`), when the evaluator's
-    name (`pipeline`) isn't text or is blank, or when the `disclaimer` isn't
-    text. The SDK passes
-    the API's values through without checking them. Without these checks, a
-    score of 1.7 would appear in the report as a pass, and a wrong type would
-    fail later with a `TypeError`. DeepEval takes a `TypeError` from a metric to
-    mean it passed the metric the wrong arguments, so it calls the metric again.
-    That second call is a second paid evaluation, and its error stops the whole
-    run.
+    Raises `GroundlineError` when a field fails its check. Without these checks,
+    a score of 1.7 would appear in the report as a pass, and a value of the
+    wrong type would raise a `TypeError`, which makes DeepEval call the metric
+    again and pay for a second evaluation.
     """
     if not isinstance(response.flagged, bool):  # pyright: ignore[reportUnnecessaryIsInstance]
         raise GroundlineError(
