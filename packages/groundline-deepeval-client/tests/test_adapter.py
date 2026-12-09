@@ -103,8 +103,9 @@ def set_in(reply: dict[str, Any], path: tuple[str | int, ...], value: object):
 
 
 # Each path leads to a field the adapter reads, and the value is one the SDK
-# passes through but the adapter can't use: the wrong type, a severity outside
-# the API's three, or a commission finding in an omission evaluation's answer.
+# passes through but the adapter can't use: the wrong type, blank text, a
+# severity outside the API's three, or a commission finding in an omission
+# evaluation's answer.
 @pytest.mark.parametrize(
     ("path", "value"),
     [
@@ -112,12 +113,14 @@ def set_in(reply: dict[str, Any], path: tuple[str | int, ...], value: object):
         (("score",), "high"),
         (("findings", 0, "statement"), None),
         (("findings", 0, "statement"), 3),
+        (("findings", 0, "statement"), " \n"),
         (("findings", 0, "severity"), "major"),
         (("findings", 0, "severity"), 3),
         (("findings", 0, "verdict"), "contradicted"),
         (("findings", 0, "type"), "commission"),
         (("metadata", "pipeline"), None),
         (("metadata", "pipeline"), 3),
+        (("metadata", "pipeline"), ""),
         (("metadata", "disclaimer"), None),
     ],
     ids=str,
@@ -128,7 +131,8 @@ def test_an_answer_with_an_unusable_field_raises_an_error_naming_it(
     # The SDK doesn't check types, and it keeps a severity it doesn't know as
     # it came. Without the adapter's check, a string would decide the test
     # case's pass or fail, an unknown severity or a commission would appear in
-    # the reason as if it were an omission, and a value that isn't text would
+    # the reason as if it were an omission, blank text would leave a gap in the
+    # reason where the fact or evaluator goes, and a value that isn't text would
     # raise a TypeError, which makes DeepEval pay for the evaluation a second
     # time.
     reply = omission_reply(findings=[finding("Fact A.")])

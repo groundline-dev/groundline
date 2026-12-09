@@ -8,6 +8,7 @@ evaluations run in separate event loops.
 """
 
 from dataclasses import dataclass
+from typing import Literal, cast, get_args
 
 from groundline_client import (
     GroundlineClient,
@@ -22,30 +23,99 @@ FLAGGED_BELOW = 0.5
 """A flagged result scores below 0.5, and an unflagged one scores 0.5 or more."""
 
 
+Severity = Literal["critical", "supporting", "peripheral"]
+SEVERITIES: tuple[Severity, ...] = get_args(Severity)
+
+OmissionVerdict = Literal["absent", "partial"]
+OMISSION_VERDICTS: tuple[OmissionVerdict, ...] = get_args(OmissionVerdict)
+
+
 @dataclass(frozen=True)
-class OmissionResult:
+class Omission:
+    """A fact from the source that the summary leaves out or only partly records."""
+
+    omitted_fact: str
+    """The fact, as the API sent it."""
+    severity: Severity | None
+    """How much leaving the fact out matters. `None` when the evaluator didn't
+    rank it."""
+    omission_verdict: OmissionVerdict
+    """`absent` when the summary leaves the fact out, `partial` when it records
+    only part of it."""
+
+
+@dataclass(frozen=True)
+class OmissionEvaluationResult:
+    """What one run of an omission evaluator found, after the adapter checked it."""
+
     flagged: bool
     """True when the highest critical confidence is at or above the threshold
     for flagging."""
     score: float
     """From 0 to 1, higher is better; a flagged result scores below 0.5."""
-    omitted_facts: list[str]
-    """The text of each omitted fact."""
+    evaluator: str
+    """The name of the evaluator that ran, such as `omission_all_opus`."""
+    omissions: list[Omission]
+    """Each omission, in the order the API sent them. When the evaluator ranks
+    omissions, the API sends the most important first."""
     disclaimer: str
     """What the result can and can't tell a reviewer."""
 
 
-def _omission_result_from(response: OmissionsResponse) -> OmissionResult:
+def _omission_from(
+    *, finding_type: object, statement: object, severity: object, verdict: object
+) -> Omission:
+    """Return one finding's fields as an `Omission`, after checking each one.
+
+    Raises `GroundlineError` when the finding isn't an omission, its `statement`
+    isn't text or is blank, its `severity` isn't one of the API's three, or its
+    `verdict` isn't absent or partial. The SDK keeps a severity it doesn't know as it
+    came, so without this check an unknown one would appear in the reason as if
+    the API had graded it. Severity and verdict come back as plain strings, so
+    the SDK's types stay in this module.
+    """
+    if finding_type != "omission":
+        raise GroundlineError(
+            "The API's answer has a finding whose `type` isn't omission."
+        )
+    if not isinstance(statement, str):
+        raise GroundlineError(
+            "The API's answer has an omitted fact whose `statement` isn't text."
+        )
+    if not statement.strip():
+        raise GroundlineError(
+            "The API's answer has an omitted fact whose `statement` is blank."
+        )
+    if severity is not None and severity not in SEVERITIES:
+        raise GroundlineError(
+            "The API's answer has an omission whose `severity` isn't critical, "
+            "supporting or peripheral."
+        )
+    if verdict not in OMISSION_VERDICTS:
+        raise GroundlineError(
+            "The API's answer has an omission whose `verdict` isn't absent or partial."
+        )
+    return Omission(
+        omitted_fact=statement,
+        severity=None if severity is None else cast(Severity, str(severity)),
+        omission_verdict=cast(OmissionVerdict, str(verdict)),
+    )
+
+
+def _omission_result_from(response: OmissionsResponse) -> OmissionEvaluationResult:
     """Return the fields the metric uses, after checking the answer is consistent.
 
     Raises `GroundlineError` when `flagged` isn't true or false, when `score`
-    isn't a number from 0 to 1, when `flagged` disagrees with `score`, or when an
-    omitted fact's `statement` or the `disclaimer` isn't text. The SDK passes the
-    API's values through without checking them. Without these checks, a score
-    of 1.7 would appear in the report as a pass, and a wrong type would fail
-    later with a `TypeError`. DeepEval takes a `TypeError` from a metric to mean
-    it passed the metric the wrong arguments, so it calls the metric again. That
-    second call is a second paid evaluation, and its error stops the whole run.
+    isn't a number from 0 to 1, when `flagged` disagrees with `score`, when a
+    finding isn't a usable omission (see `_omission_from`), when the evaluator's
+    name (`pipeline`) isn't text or is blank, or when the `disclaimer` isn't
+    text. The SDK passes
+    the API's values through without checking them. Without these checks, a
+    score of 1.7 would appear in the report as a pass, and a wrong type would
+    fail later with a `TypeError`. DeepEval takes a `TypeError` from a metric to
+    mean it passed the metric the wrong arguments, so it calls the metric again.
+    That second call is a second paid evaluation, and its error stops the whole
+    run.
     """
     if not isinstance(response.flagged, bool):  # pyright: ignore[reportUnnecessaryIsInstance]
         raise GroundlineError(
@@ -63,18 +133,33 @@ def _omission_result_from(response: OmissionsResponse) -> OmissionResult:
             f"{response.flagged} but the score is {score}, and a flagged "
             f"result always scores below {FLAGGED_BELOW}."
         )
-    omitted_facts = [finding.statement for finding in response.findings]
-    if not all(isinstance(fact, str) for fact in omitted_facts):  # pyright: ignore[reportUnnecessaryIsInstance]
+    omissions = [
+        _omission_from(
+            finding_type=finding.type_,
+            statement=finding.statement,
+            severity=finding.severity,
+            verdict=finding.verdict,
+        )
+        for finding in response.findings
+    ]
+    # The API still calls the evaluator a pipeline.
+    evaluator = response.metadata.pipeline
+    if not isinstance(evaluator, str):  # pyright: ignore[reportUnnecessaryIsInstance]
         raise GroundlineError(
-            "The API's answer has an omitted fact whose `statement` isn't text."
+            "The API's answer has an evaluator name (`pipeline`) that isn't text."
+        )
+    if not evaluator.strip():
+        raise GroundlineError(
+            "The API's answer has a blank evaluator name (`pipeline`)."
         )
     disclaimer = response.metadata.disclaimer
     if not isinstance(disclaimer, str):  # pyright: ignore[reportUnnecessaryIsInstance]
         raise GroundlineError("The API's answer has a `disclaimer` that isn't text.")
-    return OmissionResult(
+    return OmissionEvaluationResult(
         flagged=response.flagged,
         score=float(score),
-        omitted_facts=omitted_facts,
+        evaluator=evaluator,
+        omissions=omissions,
         disclaimer=disclaimer,
     )
 
@@ -107,7 +192,7 @@ def detect_omissions(
     allow_insecure_http: bool,
     source: str,
     summary: str,
-) -> OmissionResult:
+) -> OmissionEvaluationResult:
     """Run the omission evaluator on `source` and `summary`, and return what it found.
 
     When `api_url` or `api_key` is `None`, the SDK reads it from its
@@ -126,7 +211,7 @@ async def detect_omissions_async(
     allow_insecure_http: bool,
     source: str,
     summary: str,
-) -> OmissionResult:
+) -> OmissionEvaluationResult:
     """Async version of `detect_omissions`."""
     request = OmissionsRequest(source=source, summary=summary)
     async with _client(api_url, api_key, allow_insecure_http) as client:

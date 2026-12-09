@@ -8,7 +8,7 @@ from groundline_client import GroundlineSetupError
 
 from ._adapter import (
     FLAGGED_BELOW,
-    OmissionResult,
+    OmissionEvaluationResult,
     detect_omissions,
     detect_omissions_async,
     require_url_and_key,
@@ -154,7 +154,7 @@ class GroundlineOmissionMetric(BaseMetric):
         self.disclaimer = None
         self.verbose_logs = None
 
-    def _record(self, source: ChosenSource, result: OmissionResult) -> float:
+    def _record(self, source: ChosenSource, result: OmissionEvaluationResult) -> float:
         outcome = outcome_from(result)
         self.score = outcome.score
         self.success = outcome.success

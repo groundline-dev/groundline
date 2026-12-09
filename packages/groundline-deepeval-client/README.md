@@ -115,8 +115,12 @@ evaluate([test_case], [GroundlineOmissionMetric()])
 ```
 
 The report shows a "Groundline Omission" row with a score, the threshold, PASS
-or FAIL, and the omitted facts, such as "Omitted: The patient is allergic to
-penicillin."
+or FAIL, and a reason that lists each omission:
+
+```text
+The omission_all_opus evaluator found 1 omission:
+1. (critical, absent) The patient is allergic to penicillin.
+```
 
 This test case is set up the way DeepEval's `SummarizationMetric` expects, so
 you can add `GroundlineOmissionMetric()` to test cases you already run with it.

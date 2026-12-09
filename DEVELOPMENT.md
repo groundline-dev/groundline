@@ -362,7 +362,7 @@ The code is in three modules, so that a change to DeepEval's test cases, or to t
 
 - `_omission_metric.py` is the class DeepEval runs. It holds the metric's settings and passes data between the other two modules.
 - `_translator.py` (the Translator in `CONTEXT.md`) is the only module that reads a DeepEval test case. It picks out the source and the summary, and turns groundline's result into DeepEval's pass or fail, score and reason.
-- `_adapter.py` (the Adapter) is the only module that reads the API's responses. It calls the API through the SDK, checks the answer, and returns its own `OmissionResult`. The adapter imports nothing from DeepEval, so the adapter could move to another framework's integration without changes. `tests/test_adapter.py` fails if another module calls the API, or if the adapter imports DeepEval.
+- `_adapter.py` (the Adapter) is the only module that reads the API's responses. It calls the API through the SDK, checks the answer, and returns its own `OmissionEvaluationResult`. The adapter imports nothing from DeepEval, so the adapter could move to another framework's integration without changes. `tests/test_adapter.py` fails if another module calls the API, or if the adapter imports DeepEval.
 
 ### How one test case is evaluated
 
@@ -379,7 +379,7 @@ sequenceDiagram
     M->>A: Detect omissions in the summary
     A->>G: POST /v1/omissions
     G-->>A: 200 OK: flagged, score, findings, disclaimer
-    A-->>M: OmissionResult, after checking the answer's fields
+    A-->>M: OmissionEvaluationResult, after checking the answer's fields
     M->>T: Turn the result into DeepEval's outcome
     T-->>M: Pass or fail, score, reason
     M-->>D: Score, pass or fail and reason for the report
