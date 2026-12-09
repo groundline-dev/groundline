@@ -65,7 +65,7 @@ def make_test_case(
     ("api_url", "api_key", "named", "not_named"),
     [
         (None, SECRET_KEY, URL_VARIABLE, API_KEY_VARIABLE),
-        ("http://127.0.0.1:9", None, API_KEY_VARIABLE, URL_VARIABLE),
+        ("https://groundline.example.com", None, API_KEY_VARIABLE, URL_VARIABLE),
     ],
     ids=["no-url", "no-key"],
 )
