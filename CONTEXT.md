@@ -204,6 +204,14 @@ _Avoid_: library (that is `groundline-core`, which runs checks in-process), API 
 The one object a developer creates to use the SDK, given a deployment's address and an API key. `groundline-client` is only the SDK's package name; it is not a **Client**.
 _Avoid_: connection, session, wrapper
 
+**Translator**:
+The part of an evaluation-framework integration that knows the framework's test cases and results: it finds the source and summary in a test case, and states groundline's result as the framework's pass or fail.
+_Avoid_: mapper, converter
+
+**Adapter**:
+The part of an evaluation-framework integration that talks to the groundline API. It knows nothing about the framework, so it could move to another framework's integration without changes.
+_Avoid_: wrapper, connector
+
 **Model client**:
 What a caller of the library can pass to make the model calls itself, in place of groundline's own calls to Claude with an Anthropic API key. A fake one lets an app's tests run checks without paying for them.
 _Avoid_: client (on its own), custom client
