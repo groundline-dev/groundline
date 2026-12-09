@@ -102,7 +102,9 @@ def _omission_from(
     )
 
 
-def _omission_result_from(response: OmissionsResponse) -> OmissionEvaluationResult:
+def _omission_evaluation_result_from(
+    response: OmissionsResponse,
+) -> OmissionEvaluationResult:
     """Return the fields the metric uses, after checking the answer is consistent.
 
     Raises `GroundlineError` when `flagged` isn't true or false, when `score`
@@ -201,7 +203,7 @@ def detect_omissions(
     """
     request = OmissionsRequest(source=source, summary=summary)
     with _client(api_url, api_key, allow_insecure_http) as client:
-        return _omission_result_from(client.evaluate_omissions(request))
+        return _omission_evaluation_result_from(client.evaluate_omissions(request))
 
 
 async def detect_omissions_async(
@@ -215,4 +217,6 @@ async def detect_omissions_async(
     """Async version of `detect_omissions`."""
     request = OmissionsRequest(source=source, summary=summary)
     async with _client(api_url, api_key, allow_insecure_http) as client:
-        return _omission_result_from(await client.evaluate_omissions_async(request))
+        return _omission_evaluation_result_from(
+            await client.evaluate_omissions_async(request)
+        )
