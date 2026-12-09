@@ -30,7 +30,7 @@ from tests.test_aws_access_modes import (
     stub_children,
 )
 from tests.test_aws_key_after_approval import KEY, deploy_with_key
-from tests.test_aws_lasting import RUNNING, lasting, upgrade_to
+from tests.test_aws_lasting import DESTROYABLE, RUNNING, destroy, lasting, upgrade_to
 
 __all__ = ["checkout"]  # the fixture, which pytest finds by its name here
 
@@ -910,12 +910,98 @@ def test_a_failed_server_check_stops_instead_of_offering_kept_data(checkout: Pat
 
     assert result.returncode == 1, result.stdout + result.stderr
     shown = aws_fakes.flat(result.stderr)
-    assert "error: couldn't check instance i-test:" in shown
-    assert "RequestLimitExceeded" in shown
+    assert (
+        "error: couldn't check the server (i-test): An error occurred "
+        "(RequestLimitExceeded) when calling the DescribeInstances operation: rate "
+        "exceeded. Nothing was changed; try again."
+    ) in shown
     assert "has no server" not in result.stdout
     assert "settings, as saved" not in result.stdout
     assert not (checkout / "aws-deploy-called").exists()
     assert tfvars.read_bytes() == before
+
+
+def test_a_failed_server_check_stops_destroy_before_deleting_anything(
+    checkout: Path,
+):
+    lasting(checkout)
+    world = aws_fakes.new_world(
+        outputs=DESTROYABLE,
+        existing={"i-test": "running"},
+        describe_instances_error="RequestLimitExceeded",
+    )
+
+    # An answer that would approve deleting, if it were asked.
+    result, world = destroy(checkout, world, "1\n")
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    shown = aws_fakes.flat(result.stderr)
+    assert (
+        "error: couldn't check the server (i-test): An error occurred "
+        "(RequestLimitExceeded) when calling the DescribeInstances operation: rate "
+        "exceeded. Nothing was deleted; try again."
+    ) in shown
+    assert not any(c[0] == "terraform" and "plan" in c for c in world["calls"])
+    assert world["existing"] == {"i-test": "running"}
+
+
+WARNING = "warning: the AWS CLI found a newer version of itself"
+
+
+def invoke_with_warnings(
+    checkout: Path, script: str, world: dict[str, Any], answer: str = ""
+):
+    """invoke, with a stand-in aws ahead of the fake on PATH that prints a
+    warning on its error output before each call, as the AWS CLI can even
+    when the call works."""
+    env = invocation_env(checkout, world)
+    stand_ins = checkout / "stand-ins"
+    stand_ins.mkdir()
+    aws = stand_ins / "aws"
+    aws.write_text(f'#!/bin/sh\necho "{WARNING}" >&2\nexec "{checkout}/bin/aws" "$@"\n')
+    aws.chmod(0o755)
+    env["PATH"] = f"{stand_ins}:{env['PATH']}"
+    result = subprocess.run(
+        [str(checkout / "scripts" / script)],
+        cwd=checkout,
+        env=env,
+        input=answer,
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    return result, json.loads((checkout / "world.json").read_text())
+
+
+def test_an_aws_warning_doesnt_change_what_status_reads(checkout: Path):
+    lasting(checkout)
+    probe = {"when": aws_fakes.COMMIT_PROBE, "stdout": f"finished {OLD}\nnone\n"}
+    world = running_world(ssm_replies=[probe])
+
+    result, _ = invoke_with_warnings(checkout, "aws-status", world)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    shown = aws_fakes.flat(result.stdout)
+    assert "The server (i-test) is running in Test project (123456789012) at" in shown
+    assert WARNING not in result.stdout
+
+
+def test_an_aws_warning_doesnt_make_a_running_server_look_like_kept_data(
+    checkout: Path,
+):
+    lasting(checkout)
+    probe = {"when": aws_fakes.COMMIT_PROBE, "stdout": f"unfinished {NEW} {OLD}\n"}
+
+    # No answer: it asks before upgrading, and cancels.
+    world = on_new(ssm_replies=[probe])
+    result, _ = invoke_with_warnings(checkout, "aws-deploy", world)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Checking that no other deploy is changing your server (i-test)" in (
+        result.stdout
+    )
+    assert "canceled: staging keeps running what it runs now" in result.stderr
+    assert "no server was created" not in result.stderr
 
 
 # --- Replacing the Anthropic API key ---
@@ -1083,6 +1169,66 @@ def test_a_first_deploy_asks_once(checkout: Path):
     assert applies(world) == ["-chdir=infra/data", "-chdir=infra"]
 
 
+SERVER_PLAN_NEXT = (
+    "The server's own plan is made once these exist, and goes ahead without "
+    "asking if it only creates things."
+)
+
+
+@pytest.mark.parametrize("full_plan", ["", "1"], ids=["short", "full"])
+def test_a_first_deploys_plan_says_the_servers_plan_comes_next(
+    checkout: Path, full_plan: str
+):
+    settings(checkout, "restricted")
+
+    # Show the plan, then make the changes.
+    result, world = invoke(
+        checkout,
+        "aws-deploy",
+        first_deploy_world(CREATE_SERVER),
+        "2\n1\n",
+        FULL_PLAN=full_plan,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    shown = aws_fakes.flat(result.stdout)
+    # The menu says how to see all of the plan, or that it shows all of it.
+    if full_plan:
+        assert "2) Show Terraform's whole plan first" in shown
+        assert "(the full Terraform plan)" in shown
+    else:
+        assert (
+            "2) Show Terraform's plan first (short; FULL_PLAN=1 shows all of it)"
+        ) in shown
+        assert "Plan: 1 to add, 0 to change, 1 to destroy." in shown
+    # Only the data volume and address are in this plan: the server's comes next.
+    assert shown.count(SERVER_PLAN_NEXT) == 1
+    assert applies(world) == ["-chdir=infra/data", "-chdir=infra"]
+
+
+def test_a_plan_with_nothing_after_it_doesnt_say_a_server_plan_comes_next(
+    checkout: Path,
+):
+    settings(checkout, "restricted")
+    world = aws_fakes.new_world(
+        data_plan=CREATE_DATA,
+        outputs={"instance_id": "i-test", "auto_terminate_hours": "8"},
+        existing={"i-test": "running"},
+    )
+
+    # Show the plan, make the changes, then approve the in-place upgrade.
+    result, world = invoke(checkout, "aws-deploy", world, "2\n1\n1\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Terraform's plan, short version" in result.stdout
+    assert "The server's own plan" not in result.stdout
+    # The data plan's question didn't cover the upgrade, so it was asked too.
+    shown = aws_fakes.flat(result.stdout)
+    assert shown.count("Making these changes will:") == 2
+    assert "in place to aaaaaaa" in shown.split("Making these changes will:")[2]
+    assert len(upgrades(world)) == 1
+
+
 REPLACE_SG: dict[str, Any] = {
     "variables": {},
     "resource_changes": [
@@ -1224,6 +1370,9 @@ def test_an_upgrade_with_nothing_for_terraform_to_change_is_asked_about(
 
     assert result.returncode == 1, result.stdout + result.stderr
     shown = aws_fakes.flat(result.stdout)
+    # Terraform's line doesn't say what comes next, since the question does.
+    assert f"Terraform has nothing to change in AWS for aaaaaaa. {why}" in shown
+    assert "checking live HTTPS access next" not in shown
     assert f"{why} Making these changes will: · {UPGRADE_LINE}" in shown
     assert KEY_LINE not in shown
     assert not world["snapshots"]
@@ -1243,6 +1392,11 @@ def test_a_server_that_already_runs_the_commit_has_nothing_to_change(
     else:
         lasting(checkout, name="staging", lifetime="disposable")
         world["outputs"].update(lifetime="disposable", auto_terminate_hours="8")
+        # The deadline it keeps, as the server's deadline file holds it.
+        in_two_hours = int(time.time()) + 2 * 3600 + 30
+        world["ssm_replies"] = [
+            {"when": "terminate-at", "stdout": f"finished {NEW}\n{in_two_hours}\n"}
+        ]
 
     # No input: a question would fail for want of an answer.
     result, world = invoke(checkout, "aws-deploy", world)
@@ -1256,12 +1410,59 @@ def test_a_server_that_already_runs_the_commit_has_nothing_to_change(
     # Nothing changed, so a disposable server keeps its deadline.
     assert not any("terminate-at.new" in c["script"] for c in world["commands"])
     if lifetime == "disposable":
-        assert "make aws-status shows when it terminates itself." in shown
-        assert "It terminates itself, with its data, at" not in shown
+        # The deadline it kept, read from the server.
+        assert "It terminates itself, with its data, at" in shown
+        assert "(2 h 0 min from now)." in shown
+        assert "make aws-status shows when it terminates itself." not in shown
     run = record(checkout)
     assert run["outcome"] == "succeeded"
     assert run["plan"]["approved"] is False
     assert "server_changing" not in run["result"]
+
+
+RETAG_VOLUME: dict[str, Any] = {
+    "variables": {},
+    "resource_changes": [
+        {
+            "mode": "managed",
+            "type": "aws_ebs_volume",
+            "change": {
+                "actions": ["update"],
+                "before": {"id": "vol-1", "tags": {"note": "old"}},
+                "after": {"id": "vol-1", "tags": {"note": "new"}},
+            },
+        }
+    ],
+}
+
+
+def test_approving_only_the_data_plan_still_asks_about_the_upgrade(checkout: Path):
+    lasting(checkout)
+    world = running_world(
+        outputs=dict(
+            running_world()["outputs"],
+            git_ref=NEW,
+            budget_alert_email="alerts@example.com",
+            budget_amount="35.00",
+        ),
+        data_plan=RETAG_VOLUME,
+        ssm_replies=[
+            {"when": aws_fakes.COMMIT_PROBE, "stdout": f"unfinished {NEW} {OLD}\n"}
+        ],
+    )
+
+    # One answer, for the data plan's question: the upgrade's question has to
+    # be asked too, and fails for want of a second.
+    result, world = invoke(checkout, "aws-up", world, "1\n")
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    shown = aws_fakes.flat(result.stdout)
+    assert shown.count("Making these changes will:") == 2
+    assert f"Making these changes will: · {UPGRADE_LINE}" in shown
+    assert "canceled" in result.stderr
+    assert applies(world) == ["-chdir=infra/data"]
+    assert not upgrades(world)
+    assert not world["snapshots"]
 
 
 def test_a_rollback_with_nothing_for_terraform_to_change_goes_ahead(checkout: Path):

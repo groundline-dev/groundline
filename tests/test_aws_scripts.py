@@ -667,6 +667,31 @@ def test_aws_project_ends_with_the_commands_to_choose_from(tmp_path: Path):
     assert result.output.endswith("\n\n")
 
 
+def test_aws_login_shows_its_question_and_its_link(tmp_path: Path):
+    question = (
+        "\nProfile test is already configured to use session "
+        "arn:aws:signin:eu-north-1:123456789012:session/a. Do you want to "
+        "overwrite it to use arn:aws:signin:eu-north-1:123456789012:session/b "
+        "instead? (y/n): "
+    )
+    world = aws_fakes.new_world(login_question=question)
+
+    # Choose another project: don't keep this one, Enter once signed in, Enter
+    # keeps the Region, Enter opens the browser, then y answers aws login.
+    result = run(PROJECT, tmp_path, world, answer="n\n\n\n\ny\n")
+
+    assert result.returncode == 0, result.output
+    assert result.world["login_answer"] == "y"
+    # aws login's question is shown while it waits, with no newline after it.
+    assert f"  {question.strip()}" in result.output
+    assert (
+        f"  If the browser didn't open, use this link:\n  {aws_fakes.LOGIN_LINK}\n"
+    ) in result.output
+    # Not its own words around the link, the session it saved or its tip.
+    for left_out in ("Attempting to open", "--remote", "Updated profile", "--profile"):
+        assert left_out not in result.output
+
+
 @pytest.mark.parametrize("script", [STATUS, RESET_DEADLINE])
 def test_commands_that_leave_the_server_running_end_with_what_next(
     script: Path, tmp_path: Path

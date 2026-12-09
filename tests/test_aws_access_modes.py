@@ -336,9 +336,10 @@ def test_failed_access_reload_is_not_success(checkout: Path):
         "that is still running, the server finishes it, and a retry waits for it. "
         "Retry make aws-deploy"
     ) in aws_fakes.flat(result.stderr)
-    assert (
-        "Terraform configuration is unchanged" in result.stdout
-    )  # Terraform alone was not sufficient
+    # Terraform alone was not sufficient. Its line says only that, since the
+    # upgrade comes after it.
+    assert "Terraform has nothing to change in AWS for aaaaaaa." in result.stdout
+    assert "checking live HTTPS access next" not in result.stdout
     assert "What next" not in result.stdout
 
 
@@ -846,6 +847,46 @@ def test_a_settings_change_is_described_and_the_settings_are_listed(checkout: Pa
         result.stdout
     )
     assert "  · GROUNDLINE_CHECK_TIMEOUT_SECONDS = 180" in result.stdout
+
+
+def test_an_access_change_says_who_can_reach_it_and_that_the_commit_stays(
+    checkout: Path,
+):
+    settings(checkout, "restricted")
+    tags = {"Name": "groundline-alice", "groundline-git-ref": "a" * 40}
+    mode = "groundline-access-mode"
+    world = aws_fakes.new_world(
+        outputs={"instance_id": "i-test", "auto_terminate_hours": "0"},
+        plan={
+            "variables": {},
+            "resource_changes": [
+                {
+                    "mode": "managed",
+                    "type": "aws_instance",
+                    "change": {
+                        "actions": ["update"],
+                        "before": {
+                            "id": "i-test",
+                            "tags": {**tags, mode: "unrestricted"},
+                        },
+                        "after": {
+                            "id": "i-test",
+                            "tags": {**tags, mode: "restricted"},
+                        },
+                    },
+                }
+            ],
+        },
+    )
+
+    result, _ = invoke(checkout, "aws-deploy", world, "1\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        "upgrade your server (i-test) in place. It keeps its data. "
+        "Who can reach it changes: any IP over HTTPS → only this computer. "
+        "It keeps running aaaaaaa."
+    ) in aws_fakes.flat(result.stdout)
 
 
 def test_a_deploy_with_no_settings_says_it_uses_the_defaults(checkout: Path):

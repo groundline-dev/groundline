@@ -47,10 +47,6 @@ record_decision budget_amount "$s_budget" "$src_budget"
 record_decision access_mode "$s_access" "$src_access"
 record '.decisions.git_ref = {value: $v, name: "", source: "previous"}' --arg v "$running_ref"
 
-# access_words MODE: who can reach the server, in a few words.
-access_words() {
-  if [ "$1" = restricted ]; then echo "only this computer"; else echo "any IP over HTTPS"; fi
-}
 changes=()
 [ "$s_email" = "$saved_email" ] || changes+=("email alerts to: $saved_email → $s_email")
 same_amount "$saved_budget" "$s_budget" \

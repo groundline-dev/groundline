@@ -52,7 +52,7 @@ anthropic_parameter="${anthropic_parameter:-${name:+$(anthropic_parameter "$name
 lifetime="$(deployed_lifetime)"
 size="$(optional_output data_volume_gib infra/data)"
 public_ip="$(optional_output public_ip infra/data)"
-state="$(deployment_state)"
+state="$(deployment_state deleted)"
 case "$state" in
   expired-disposable) set_cancel_note "canceled: nothing changed. There is no running server." ;;
   running) set_cancel_note "canceled: $name keeps running, with its data." ;;
@@ -90,6 +90,15 @@ make_plan infra -destroy \
   -var "region=$region" -var "git_ref=unused" -var "access_mode=unrestricted" \
   -var "deployment_name=${name:-unused}" -var "budget_alert_email=unused@example.com"
 server_plan="$planned" summary="$planned_summary" data_plan=""
+# The server's outputs, read above, say what to check once it's deleted. An
+# earlier run that stopped partway can leave some of the server in Terraform's
+# state with no outputs, so then its plan names the instance to check.
+server_outputs="$instance$group$role$profile$budget"
+if [ -z "$server_outputs" ] && [ -n "$server_plan" ]; then
+  instance="$(terraform -chdir=infra show -json "$server_plan" \
+    | jq -r '[.resource_changes[]? | select(.type == "aws_instance") | .change.before.id // empty][0] // empty')" \
+    || fail "couldn't read Terraform's plan for the server, so nothing was deleted"
+fi
 if [ -z "$keep_data" ]; then
   allow_data_deletion=yes make_plan infra/data -destroy \
     -var "region=$region" -var "deployment_name=${name:-unused}"
@@ -108,8 +117,8 @@ check_instance_gone() {
   local state
   if [ -z "$instance" ]; then
     gone instance ""
-  elif state="$(aws ec2 describe-instances --region "$region" --instance-ids "$instance" \
-    --query 'Reservations[0].Instances[0].State.Name' --output text 2>&1)"; then
+  elif state="$(aws_text ec2 describe-instances --region "$region" --instance-ids "$instance" \
+    --query 'Reservations[0].Instances[0].State.Name' --output text)"; then
     if [ "$state" = terminated ]; then
       check_ok "instance $instance is terminated"
     else
@@ -217,10 +226,18 @@ gone() {
   esac
 }
 
-# A lasting deployment whose server an earlier make aws-destroy deleted has no
-# server outputs left, and nothing of its server to check. A deployment that
-# failed partway has some, and each missing one is reported.
-if [ -z "$instance$group$role$profile$budget" ] && [ -n "$volume$address" ]; then
+# A server with no outputs left, whose rest this run deleted, is checked by
+# the instance its plan named. A lasting deployment whose server an earlier
+# make aws-destroy deleted has no server outputs left, and nothing of its
+# server to check. A deployment that failed partway has some, and each
+# missing one is reported.
+if [ -z "$server_outputs" ] && [ -n "$server_plan" ]; then
+  if [ -n "$instance" ]; then
+    check_instance_gone
+  else
+    check_ok "the server is gone: this run deleted what was left of it"
+  fi
+elif [ -z "$server_outputs" ] && [ -n "$volume$address" ]; then
   check_ok "there was no server left to check: it was already deleted, or never made"
 else
   check_instance_gone

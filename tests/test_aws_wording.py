@@ -113,10 +113,24 @@ def test_a_deploy_ends_saying_it_is_up_and_running(checkout: Path):
 def test_status_with_nothing_running_ends_with_a_plain_verdict(checkout: Path):
     lasting(checkout)
 
+    # No server, but the data volume and address a deploy left, which cost money.
     result, _ = invoke(checkout, "aws-status", aws_fakes.new_world())
 
     assert result.returncode != 0
     assert result.stderr.endswith("Needs attention: see above.\n\n")
+
+
+def test_status_with_nothing_deployed_says_so_plainly(checkout: Path):
+    lasting(checkout)
+
+    result, _ = invoke(checkout, "aws-status", aws_fakes.new_world(data_outputs={}))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        "Nothing is deployed in Test project (123456789012). make aws-up deploys it."
+    ) in aws_fakes.flat(result.stdout)
+    assert "error" not in result.stdout + result.stderr
+    assert "Needs attention" not in result.stdout + result.stderr
 
 
 def test_destroy_warns_that_deleting_the_key_does_not_revoke_it(checkout: Path):

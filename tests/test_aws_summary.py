@@ -13,6 +13,7 @@ change on the commit the server already runs.
 import getpass
 import json
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -307,6 +308,207 @@ def test_changing_the_project_to_an_empty_one_carries_on(checkout: Path):
         "value": f"Project B ({OTHER_ACCOUNT}), eu-north-1",
         "source": "chosen",
     }
+
+
+# --- Running again after that stop ---
+
+NEW_COMMIT = "a" * 40  # what the fake git says every commit is
+MAIN_REPOSITORY = "https://github.com/groundline-dev/groundline.git"
+
+
+def stub_children_keeping_settings(checkout: Path):
+    """stub_children, with aws-deploy also copying the infra/terraform.tfvars
+    it was given to deploy-tfvars."""
+    stub_children(checkout)
+    with (checkout / "scripts/aws-deploy").open("a") as deploy:
+        deploy.write(f'cp infra/terraform.tfvars "{checkout}/deploy-tfvars"\n')
+
+
+def last_record(checkout: Path) -> dict[str, Any]:
+    path = sorted((checkout / "infra/runs").glob("*.json"))[-1]
+    return json.loads(path.read_text())
+
+
+def switch_then_run_again(checkout: Path, world: dict[str, Any], answers: str = ""):
+    """Change the AWS project in the summary, which stops because this folder's
+    deployment is there, then run make aws-up again with ANSWERS. Returns the
+    first run's result, then the second's and its world."""
+    first, world = invoke(checkout, "aws-up", world, CHANGE_PROJECT)
+    assert first.returncode == 1, first.stdout + first.stderr
+    assert "Run make aws-up again to work with it there." in aws_fakes.flat(
+        first.stderr
+    )
+    assert world["account"] == OTHER_ACCOUNT
+    result, world = invoke(checkout, "aws-up", world, answers)
+    return first, result, world
+
+
+def test_running_again_upgrades_the_deployment_found_under_its_own_name(
+    checkout: Path,
+):
+    stub_children_keeping_settings(checkout)
+    (checkout / "infra/terraform.tfvars").write_text(
+        'deployment_name = "alice-test"\n'
+        'budget_alert_email = "alerts@example.com"\n'
+        'access_mode = "restricted"\n'
+        'lifetime = "disposable"\n'
+    )
+    world = other_project(
+        {
+            "instance_id": "i-b",
+            "lifetime": "disposable",
+            "git_ref": RUNNING_COMMIT,
+            "repository_url": MAIN_REPOSITORY,
+            "access_mode": "restricted",
+            "app_url": "https://203.0.113.9",
+        },
+        {
+            **aws_fakes.DATA_OUTPUTS,
+            "deployment_name": "alice-old",
+            "lifetime": "disposable",
+        },
+        existing={"i-b": "running"},
+        running=[{"name": "alice-old", "lifetime": "disposable"}],
+    )
+
+    first, result, _ = switch_then_run_again(checkout, world)
+
+    assert "alice-old already has a running server in Project B" in aws_fakes.flat(
+        first.stderr
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    shown = aws_fakes.flat(result.stdout)
+    assert (
+        "infra/terraform.tfvars named alice-test, but this folder's deployment in "
+        f"Project B ({OTHER_ACCOUNT}) is alice-old, so it works with alice-old"
+    ) in aws_fakes.flat(result.stderr)
+    assert f"alice-old runs in Project B ({OTHER_ACCOUNT})" in shown
+    assert "upgrading alice-old in Project B" in shown
+    assert "alice-test" not in shown
+    assert "Here's what will be deployed" not in shown
+    # aws-deploy is given the deployment's own name, so its plan renames nothing.
+    assert 'deployment_name = "alice-old"' in (checkout / "deploy-tfvars").read_text()
+    assert 'deployment_name = "alice-old"' in saved(checkout)
+    assert "alice-test" not in saved(checkout)
+    assert last_record(checkout)["decisions"]["deployment_name"]["value"] == "alice-old"
+
+
+def test_a_first_run_after_the_stop_works_with_the_running_deployment(
+    checkout: Path,
+):
+    stub_children_keeping_settings(checkout)
+    world = other_project(
+        {
+            "instance_id": "i-b",
+            "lifetime": "lasting",
+            "auto_terminate_hours": "0",
+            "git_ref": NEW_COMMIT,
+            "repository_url": MAIN_REPOSITORY,
+            "access_mode": "unrestricted",
+            "budget_alert_email": "ops@example.com",
+            "budget_amount": "50",
+            "app_url": "https://203.0.113.9",
+        },
+        {**aws_fakes.DATA_OUTPUTS, "deployment_name": "staging", "lifetime": "lasting"},
+        existing={"i-b": "running"},
+        running=[{"name": "staging", "lifetime": "lasting"}],
+        ssm_replies=[
+            {"when": aws_fakes.COMMIT_PROBE, "stdout": f"finished {NEW_COMMIT}\n"}
+        ],
+    )
+
+    # A first run: no infra/terraform.tfvars, and the stop leaves none.
+    _, result, _ = switch_then_run_again(checkout, world)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    shown = aws_fakes.flat(result.stdout)
+    assert "Here's what will be deployed" not in shown
+    assert "Deployment name production" not in shown
+    assert "nothing was created" not in result.stderr
+    assert (
+        "ok: Already up to date: staging runs the latest main, aaaaaaa, with your "
+        "access, app settings, budget and email alerts."
+    ) in shown
+    assert not (checkout / "aws-deploy-called").exists()
+    # Its settings, from Terraform's state, so later runs work with it too.
+    text = saved(checkout)
+    for line in (
+        'deployment_name = "staging"',
+        'budget_alert_email = "ops@example.com"',
+        'access_mode = "unrestricted"',
+        'lifetime = "lasting"',
+        'auto_terminate_hours = "0"',
+        'budget_amount = "50"',
+    ):
+        assert line in text, line
+
+
+def kept_data_elsewhere() -> dict[str, Any]:
+    """A world where Project B holds staging's kept data, and no server."""
+    return other_project(
+        {},
+        {**aws_fakes.DATA_OUTPUTS, "deployment_name": "staging", "lifetime": "lasting"},
+    )
+
+
+def test_a_first_run_after_the_stop_gives_kept_data_a_new_server(checkout: Path):
+    stub_children_keeping_settings(checkout)
+
+    # Enter keeps the kept deployment's settings.
+    _, result, _ = switch_then_run_again(checkout, kept_data_elsewhere(), "\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    shown = aws_fakes.flat(result.stdout)
+    assert "Here's what will be deployed" not in shown
+    assert "staging has no server. Its data volume and address were kept" in shown
+    assert "Deployment name staging (can't change once the deployment exists)" in shown
+    assert f"a new server for staging in Project B ({OTHER_ACCOUNT})" in shown
+    deployed = (checkout / "deploy-tfvars").read_text()
+    assert 'deployment_name = "staging"' in deployed
+    assert 'lifetime = "lasting"' in deployed
+
+
+def test_canceling_a_first_run_after_the_stop_leaves_the_kept_data(checkout: Path):
+    stub_children(checkout)
+
+    # No answer to the kept deployment's summary.
+    _, result, _ = switch_then_run_again(checkout, kept_data_elsewhere())
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert (
+        "canceled: no server was started. staging's data and address are unchanged."
+    ) in aws_fakes.flat(result.stderr)
+    assert "nothing was created" not in result.stderr
+    # As for any canceled first run, it saves no settings.
+    assert not (checkout / "infra/terraform.tfvars").exists()
+
+
+def test_a_new_folder_gets_the_guessed_summary_when_this_project_has_nothing(
+    checkout: Path,
+):
+    stub_children(checkout)
+    # This folder's deployment is in another project, not the one signed in to.
+    world = aws_fakes.new_world(
+        data_outputs={},
+        workspaces={
+            OTHER_ACCOUNT: {
+                "outputs": {"instance_id": "i-b"},
+                "data_outputs": {
+                    **aws_fakes.DATA_OUTPUTS,
+                    "deployment_name": "staging",
+                },
+            }
+        },
+    )
+
+    result, _ = invoke(checkout, "aws-up", world, "\n\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    shown = aws_fakes.flat(result.stdout)
+    assert "Here's what will be deployed, guessed from your AWS sign-in" in shown
+    assert "2) Deployment name production (names its AWS resources" in shown
+    assert "staging" not in shown
+    assert 'deployment_name = "production"' in saved(checkout)
 
 
 # --- make aws-settings ---
@@ -610,6 +812,14 @@ def test_settings_keep_a_disposable_servers_deadline(checkout: Path):
         access_mode="unrestricted",
         lifetime="disposable",
     )
+    # The deadline it kept, as the server's deadline file holds it.
+    in_three_hours = int(time.time()) + 3 * 3600 + 30
+    world["ssm_replies"] = [
+        {
+            "when": "terminate-at",
+            "stdout": f"finished {RUNNING_COMMIT}\n{in_three_hours}\n",
+        }
+    ]
 
     # A $10 budget, Enter, then make the changes.
     result, world = invoke(checkout, "aws-settings", world, "2\n10\n\n1\n")
@@ -620,7 +830,9 @@ def test_settings_keep_a_disposable_servers_deadline(checkout: Path):
     ]
     steps = json.loads(upgrade)["commands"][0]
     assert "terminate-at" not in steps
-    # Nor does it say the time limit starts again.
+    # It says when it still terminates itself, not that the time limit starts again.
     shown = aws_fakes.flat(result.stdout)
-    assert "It terminates itself, with its data, at" not in shown
-    assert "make aws-status shows when it terminates itself." in shown
+    assert re.search(
+        r"It terminates itself, with its data, at [^(]+\(3 h 0 min from now\)\.",
+        shown,
+    ), shown

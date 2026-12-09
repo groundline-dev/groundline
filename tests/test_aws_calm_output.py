@@ -4,7 +4,7 @@ The screen shows "Deleting the server and what it uses..." and, when it's done,
 "ok: deleted the server and what it uses (6 resources, 2s)"; everything
 Terraform printed is in infra/runs/, readable only by you. A failed apply shows
 the end of the log and where the rest is. The first Ctrl-C lets Terraform
-finish the change it's making, and says so; a second stops it at once.
+stop once the calls it has made return, and says so; a second stops it at once.
 """
 
 import json
@@ -135,7 +135,7 @@ def interrupt(checkout: Path, world: dict[str, Any], times: int):
     )
 
 
-def test_the_first_ctrl_c_lets_terraform_finish_and_says_so(checkout: Path):
+def test_the_first_ctrl_c_lets_terraform_stop_and_says_so(checkout: Path):
     lasting(checkout, lifetime="disposable")
 
     status, _, err, world = interrupt(checkout, disposable_world(apply_seconds=10), 1)
@@ -144,7 +144,11 @@ def test_the_first_ctrl_c_lets_terraform_finish_and_says_so(checkout: Path):
     # Terraform got the one Ctrl-C, not one from the terminal and one passed on.
     assert world["apply_interrupts"] == 1
     flat = aws_fakes.flat(err)
-    assert "Stopping safely: Terraform is finishing the change it's making." in flat
+    assert (
+        "Stopping: Terraform stops once the calls it has made return. Run make "
+        "aws-destroy again to carry on. Ctrl-C again stops it at once, which can "
+        "leave resources Terraform doesn't know about."
+    ) in flat
     assert "canceled partway. Run make aws-destroy again to carry on" in flat
 
 
@@ -156,6 +160,71 @@ def test_a_second_ctrl_c_stops_terraform_at_once(checkout: Path):
     assert status == 130, err
     assert world["apply_interrupts"] == 2
     assert "Stopping at once." in err
+
+
+def test_ctrl_c_while_the_run_record_is_written_still_writes_it(checkout: Path):
+    lasting(checkout, lifetime="disposable")
+    world_file = checkout / "world.json"
+    world_file.write_text(json.dumps(disposable_world(apply_seconds=10)))
+    env = dict(
+        os.environ,
+        **aws_fakes.install(checkout / "bin", world_file),
+        AWS_PROFILE="test",
+        NO_COLOR="1",
+    )
+    env.pop("GROUNDLINE_AWS_SCRIPT", None)
+    # A stand-in aws ahead of the fake whose --version takes 2 seconds, so the
+    # second Ctrl-C comes while the run record is being written.
+    stand_ins = checkout / "stand-ins"
+    stand_ins.mkdir()
+    aws = stand_ins / "aws"
+    aws.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = --version ]; then sleep 2; fi\n'
+        f'exec "{checkout}/bin/aws" "$@"\n'
+    )
+    aws.chmod(0o755)
+    env["PATH"] = f"{stand_ins}:{checkout}/bin:{os.environ['PATH']}"
+    errors = checkout / "errors"
+    with (
+        errors.open("wb") as capture,
+        subprocess.Popen(
+            [str(checkout / "scripts" / "aws-destroy")],
+            cwd=checkout,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=capture,
+            start_new_session=True,
+        ) as process,
+    ):
+        assert process.stdin
+        process.stdin.write(b"1\n")
+        process.stdin.close()
+        try:
+            deadline = time.monotonic() + 20
+            while not any(
+                aws_fakes.APPLY_STARTED in log.read_text() for log in run_logs(checkout)
+            ):
+                assert time.monotonic() < deadline, errors.read_text()
+                time.sleep(0.05)
+            os.killpg(process.pid, signal.SIGINT)
+            while "canceled partway" not in errors.read_text():
+                assert time.monotonic() < deadline, errors.read_text()
+                time.sleep(0.05)
+            time.sleep(0.3)
+            os.killpg(process.pid, signal.SIGINT)
+            assert process.wait(timeout=20) == 130, errors.read_text()
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+
+    shown = errors.read_text()
+    [path] = (checkout / "infra/runs").glob("*.json")
+    assert shown.endswith(f"Run record: {path.relative_to(checkout)}\n\n")
+    run = json.loads(path.read_text())
+    assert run["outcome"] == "canceled"
+    assert run["tool"]["aws_cli"] == "aws-cli/2.31.0"
 
 
 @pytest.mark.parametrize("question", ["running summary", "second plan"])

@@ -1137,6 +1137,9 @@ def test_data_delete_deletes_everything_once_the_name_is_typed(checkout: Path):
     assert world["snapshots"] == []
     assert not world["parameter_exists"]
     assert "There's no backup" in result.stdout
+    # This run deleted the server, so it checks that it's gone.
+    assert "instance i-test is terminated" in result.stdout
+    assert "no server left to check" not in result.stdout
     # The server's Terraform finds the volume and address by the name.
     plans = [c for c in world["calls"] if c[0] == "terraform" and "plan" in c]
     assert len(plans) == 2
@@ -1183,6 +1186,43 @@ def test_data_delete_after_keeping_the_data_reports_no_leftovers(checkout: Path)
     assert "couldn't check" not in result.stdout + result.stderr
     assert "no server left to check" in result.stdout
     assert "data volume vol-0123456789abcdef0 is gone" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("leftover", "says"),
+    [
+        ({"instance_id": "i-test"}, "instance i-test is terminated"),
+        (
+            {"security_group_id": "sg-test"},
+            "the server is gone: this run deleted what was left of it",
+        ),
+    ],
+    ids=["instance", "no instance"],
+)
+def test_data_delete_checks_a_server_whose_outputs_an_earlier_run_removed(
+    checkout: Path, leftover: dict[str, str], says: str
+):
+    # An earlier make aws-destroy stopped partway: the server's outputs are
+    # gone, but some of it is still in Terraform's state, so this run deletes
+    # it and says the server is gone, checking the instance if it has one.
+    lasting(checkout)
+    world = aws_fakes.new_world(
+        outputs={},
+        leftover_resources=leftover,
+        existing={"i-test": "running"},
+        destroy_terminates=True,
+        data_outputs=dict(
+            aws_fakes.DATA_OUTPUTS, deployment_name="staging", lifetime="lasting"
+        ),
+    )
+
+    result, world = destroy(checkout, world, "staging\n1\n", "--data", "delete")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert world["destroyed"] and world["data_destroyed"]
+    assert says in result.stdout
+    assert "no server left to check" not in result.stdout
+    assert "your deployment is deleted" in result.stdout
 
 
 def test_a_partly_recorded_server_still_reports_what_it_cant_check(checkout: Path):

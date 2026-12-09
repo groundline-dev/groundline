@@ -11,7 +11,9 @@
 # named after you, for this computer only. You change a row by its number, and
 # Enter keeps them all; they're saved in infra/terraform.tfvars.
 #
-# Run again, it works from what exists in the AWS project you're signed in to:
+# Run again, or when Terraform's state already holds this folder's deployment
+# in the project, it works from what exists in the AWS project you're signed
+# in to, with the deployment's own name from that state:
 # - A running server is upgraded: a lasting deployment to the latest main, a
 #   disposable one to your branch's last pushed commit, or with make
 #   aws-upgrade, to TO. If nothing differs, it says it's already up to date and
@@ -100,17 +102,25 @@ branch="$(git branch --show-current)"
 
 # --- What exists already, and the settings ---
 
+# A first run looks too when this project's Terraform state names this
+# folder's deployment, such as after the summary's project row stopped there.
 state=none
-[ -n "$first_run" ] || state="$(deployment_state)"
+if [ -z "$first_run" ] || [ -n "$(found_deployment_name)" ]; then
+  state="$(deployment_state)"
+fi
+# A run that creates a server saves its summary in infra/terraform.tfvars
+# before the plan, so a cancel puts the file back. A running deployment's
+# run changes it only to name the deployment found, or to save an access mode
+# chosen in place of an unrecognized one, which stays even if there's nothing
+# to deploy.
+[ "$state" = running ] || keep_tfvars_until_approved
+# The deployment found keeps its own name, whatever the file said.
+[ "$state" = none ] || adopt_found_deployment
+[ ! -f infra/terraform.tfvars ] || first_run=""
 [ "$state" != stopped ] || refuse_stopped "$(deployment_name)"
 set_cancel_note "$(canceled_message "$(deployment_name)" "$state")"
 [ -z "$upgrade_to" ] || [ "$state" = running ] \
   || fail "$(deployment_name) has no server in $(project_label) to upgrade: run make aws-up to deploy it"
-# A run that creates a server saves its summary in infra/terraform.tfvars
-# before the plan, so a cancel puts the file back. A running deployment's
-# run doesn't touch it, except to save an access mode chosen in place of an
-# unrecognized one, which stays even if there's nothing to deploy.
-[ "$state" = running ] || keep_tfvars_until_approved
 
 # save_summary: save the summary's rows in infra/terraform.tfvars. The first
 # run writes it from infra/terraform.tfvars.example; later ones change only
@@ -205,6 +215,8 @@ case "$state" in
     since="$(kept_since "$s_name")"
     echo
     explain "$s_name has no server. Its data volume and address were kept${since:+ on $since}, for about \$$(kept_data_cost "$(optional_output data_volume_gib infra/data)") a month."
+    # Settings rebuilt from kept data have no email when git has none.
+    [ -n "$s_email" ] || edit_setting email
     review_summary "$s_name's settings, as saved in infra/terraform.tfvars:" "email budget access" "project name lifetime"
     src_project=previous
     record_settings

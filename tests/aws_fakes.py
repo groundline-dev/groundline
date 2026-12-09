@@ -16,13 +16,16 @@ They answer only the calls the scripts make, the way the real tools answer:
   plan that isn't a destroy adds `pending_outputs` (or `data_pending_outputs`)
   to the outputs, as creating its resources would. With
   `destroy_terminates` set, applying infra/'s destroy plan also terminates the
-  instance it names in `existing`, as real Terraform does. With `workspaces`
-  mapping an account ID to {"outputs": ..., "data_outputs": ...}, `terraform
-  output` in that account's workspace (TF_WORKSPACE) reads those instead, as
-  for this folder's deployment in another AWS project.
+  instance the plan deletes in `existing`, as real Terraform does. With
+  `workspaces` mapping an account ID to {"outputs": ..., "data_outputs":
+  ...}, `terraform output` in that account's workspace (TF_WORKSPACE) reads
+  those instead, as for this folder's deployment in another AWS project.
 - `terraform plan -destroy -out=FILE` writes a plan deleting each resource the
   outputs name, which `terraform show -json FILE` prints and `terraform apply
   FILE` carries out. `terraform show -no-color FILE` prints SHORT_PLAN_SAMPLE.
+  With `leftover_resources` set (output names to IDs, like `outputs`),
+  infra/'s destroy plan deletes those instead, as when an earlier destroy
+  stopped partway, leaving some of the server in the state but no outputs.
 - `aws ssm send-command` records the command. `aws ssm wait command-executed`
   and `aws ssm get-command-invocation` report it with the status, output and
   error output (`status`, `stdout`, `stderr`) of the first entry in
@@ -39,7 +42,12 @@ They answer only the calls the scripts make, the way the real tools answer:
   get-account-information` gives `account_name` as the project's name. `aws
   configure set region` sets `region`, and `aws login` signs in to the
   project `login_account` names, if set, with `login_account_name` as its
-  name, as choosing another project's session in the browser does.
+  name, as choosing another project's session in the browser does. It
+  prints LOGIN_OUTPUT, its sign-in link and the lines around it, and then
+  the session it saved. With
+  `login_question` set, it then asks that question, with no newline after
+  it, as aws login asks whether to replace the profile's earlier session,
+  and keeps the answer in `login_answer`; only y or yes signs in.
 - `aws ec2 describe-instances`, `describe-security-groups`, `describe-volumes`,
   `describe-addresses`, `aws iam get-role`, `get-instance-profile` and `aws
   budgets describe-budget` find what `existing` lists, or fail with that
@@ -111,6 +119,20 @@ SHORT_PLAN_SAMPLE = """Terraform will perform the following actions:
     }
 
 Plan: 1 to add, 0 to change, 1 to destroy."""
+
+
+# What `aws login` prints before the browser asks you to choose a session
+# (AWS CLI 2.39), LOGIN_LINK, the sign-in link in it, and LOGIN_SESSION, the
+# session it then says it saved.
+LOGIN_SESSION = "arn:aws:signin:eu-north-1:123456789012:session/fake"
+LOGIN_LINK = "https://us-east-1.signin.aws.amazon.com/v1/authorize?client_id=x"
+LOGIN_OUTPUT = (
+    "Attempting to open your default browser. If the browser does not open, "
+    "open the following URL.\n"
+    "If you are unable to open the URL on this device, run this command again "
+    "with the '--remote' option.\n"
+    f"\n{LOGIN_LINK}\n\n"
+)
 
 
 # What infra/data/ outputs for a deployment whose data volume and Elastic IP exist.
@@ -252,7 +274,10 @@ def _terraform(world: dict[str, Any], args: list[str]) -> int:
                     f'Error: No value for required variable "{name}"', file=sys.stderr
                 )
                 return 1
-        return _destroy_plan(world, args, outputs_key, destroyed_key, kinds)
+        named = outputs_key
+        if not prefix and "leftover_resources" in world:
+            named = "leftover_resources"
+        return _destroy_plan(world, args, named, destroyed_key, kinds)
     if args[:2] == ["show", "-json"] and len(args) == 3:
         sys.stdout.write(Path(args[2]).read_text())
         return 0
@@ -274,7 +299,14 @@ def _terraform(world: dict[str, Any], args: list[str]) -> int:
         print(f"Apply complete! Resources: {len(plan['resource_changes'])} changed.")
         if plan.get("destroy") and plan["resource_changes"]:
             world[destroyed_key] = True
-            instance = world[outputs_key].get("instance_id")
+            instance = next(
+                (
+                    change["change"]["before"]["id"]
+                    for change in plan["resource_changes"]
+                    if change["type"] == "aws_instance"
+                ),
+                None,
+            )
             if world.get("destroy_terminates") and instance in world["existing"]:
                 world["existing"][instance] = "terminated"
         elif plan["resource_changes"]:
@@ -290,9 +322,9 @@ def _terraform(world: dict[str, Any], args: list[str]) -> int:
 def _apply_like_terraform(world: dict[str, Any]) -> bool:
     """Take world["apply_seconds"] to apply, stopping on SIGINT as Terraform does.
 
-    The first SIGINT lets the change in progress finish, then stops; a second
-    stops at once. Each one received is counted in world["apply_interrupts"].
-    Returns whether the apply ran to the end.
+    The first SIGINT stops it once the calls in progress return, a second
+    later; a second SIGINT stops it at once. Each one received is counted in
+    world["apply_interrupts"]. Returns whether the apply ran to the end.
     """
     world["apply_interrupts"] = 0
     deadline = time.monotonic() + float(world["apply_seconds"])
@@ -372,6 +404,15 @@ def _aws(world: dict[str, Any], args: list[str]) -> int:
         return 0
     positional, options = _parse(args)
     if positional == ["login"]:
+        print(LOGIN_OUTPUT, end="", flush=True)
+        if world.get("login_question"):
+            print(world["login_question"], end="", flush=True)
+            world["login_answer"] = sys.stdin.readline().strip()
+            if world["login_answer"].lower() not in ("y", "yes"):
+                return 0
+        profile = options.get("--profile") or "default"
+        print(f"\nUpdated profile {profile} to use {LOGIN_SESSION} credentials.")
+        print(f'Use "--profile {profile}" to use the new credentials.')
         if world.get("login_account"):
             world["account"] = world["login_account"]
             world["account_name"] = world.get("login_account_name", "")

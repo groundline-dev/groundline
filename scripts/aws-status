@@ -27,19 +27,23 @@ use_project
 # With nothing deployed, terraform output exits 0 and prints nothing.
 instance="$(optional_output instance_id)"
 if [ -z "$instance" ]; then
-  other_deployments
   # make aws-destroy keeps a lasting deployment's data and address. A
   # disposable deployment has them without a server only if its first deploy
-  # stopped after making them.
+  # stopped after making them. Either costs money, so it needs attention;
+  # nothing at all doesn't.
   kept="$(optional_output public_ip infra/data)"
-  if [ -n "$kept" ]; then
-    monthly="$(kept_data_cost "$(optional_output data_volume_gib infra/data)")"
-    if [ "$(optional_output lifetime infra/data)" = lasting ]; then
-      fail "your lasting deployment has no server in $(project_label), but its data and address ($kept) are kept, for about \$$monthly a month: make aws-up brings it back, and make aws-destroy DATA=delete deletes them"
-    fi
-    fail "your deployment has no server in $(project_label), but a data volume and address ($kept) are left from a deploy that didn't finish, for about \$$monthly a month: make aws-up uses them, and make aws-destroy deletes them"
+  if [ -z "$kept" ]; then
+    explain "Nothing is deployed in $(project_label). make aws-up deploys it."
+    other_deployments
+    echo
+    exit 0
   fi
-  fail "you have nothing deployed to $(project_label): run make aws-up"
+  other_deployments
+  monthly="$(kept_data_cost "$(optional_output data_volume_gib infra/data)")"
+  if [ "$(optional_output lifetime infra/data)" = lasting ]; then
+    fail "your lasting deployment has no server in $(project_label), but its data and address ($kept) are kept, for about \$$monthly a month: make aws-up brings it back, and make aws-destroy DATA=delete deletes them"
+  fi
+  fail "your deployment has no server in $(project_label), but a data volume and address ($kept) are left from a deploy that didn't finish, for about \$$monthly a month: make aws-up uses them, and make aws-destroy deletes them"
 fi
 # On failure, the error already ends with a blank line. On success, the
 # notices are printed below, before What next.
