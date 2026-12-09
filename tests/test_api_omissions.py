@@ -7,12 +7,12 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
-from groundline_core._core import APIKeyRejectedError, SpecError
-from groundline_core._evaluate import DEFAULT_PRESET
+from groundline_core._core import APIKeyRejectedError, EvaluatorConfigError
+from groundline_core._evaluate import DEFAULT_OMISSIONS_EVALUATOR
 from groundline_core.api import common
 
 # The route's module, imported as `api` because the tests patch the names it looks up
-# (evaluate, load_preset and the response models) there, not in `common`.
+# (evaluate, load_builtin_config and the response models) there, not in `common`.
 from groundline_core.api import omissions as api
 from groundline_core.app import app
 from tests.anthropic_helpers import (
@@ -54,14 +54,14 @@ def test_a_summary_that_is_not_flagged():
 
     assert response.status_code == 200
     body = response.json()
-    assert body["evaluation_type"] == "omissions"
+    assert body["detects"] == "omissions"
     assert body["flagged"] is False
     assert body["score"] == 1.0
     assert body["counts"] == {"total": 3, "present": 1, "partial": 1, "absent": 1}
     metadata = body["metadata"]
     assert metadata.pop("usage")["calls"] == 4
     assert metadata == {
-        "pipeline": DEFAULT_PRESET,
+        "evaluator": DEFAULT_OMISSIONS_EVALUATOR,
         "flagging": {"highest_critical_confidence": 0.0, "threshold_for_flagging": 0.9},
         "disclaimer": clinical_disclaimer(),
     }
@@ -289,10 +289,10 @@ async def _evaluate_fails(*args: object, **kwargs: object) -> None:
 
 
 async def _spec_fails(*args: object, **kwargs: object) -> None:
-    raise SpecError([SECRET])
+    raise EvaluatorConfigError([SECRET])
 
 
-def _preset_fails(name: str) -> None:
+def _load_fails(name: str) -> None:
     raise ValueError(SECRET)
 
 
@@ -304,14 +304,14 @@ def _response_fails(*args: object, **fields: object) -> None:
     "target, broken, error",
     [
         ("evaluate", _evaluate_fails, "KeyError"),
-        ("evaluate", _spec_fails, "SpecError"),
-        ("load_preset", _preset_fails, "ValueError"),
-        ("build_check_response", _response_fails, "ValueError"),
+        ("evaluate", _spec_fails, "EvaluatorConfigError"),
+        ("load_builtin_config", _load_fails, "ValueError"),
+        ("build_evaluation_response", _response_fails, "ValueError"),
     ],
     ids=[
         "while checking",
-        "a built-in spec is broken",
-        "loading the preset",
+        "a built-in config is broken",
+        "loading the evaluator",
         "building the response",
     ],
 )
@@ -344,7 +344,7 @@ def test_startup_warns_when_the_key_is_missing(
     with caplog.at_level(logging.WARNING), TestClient(app):
         pass
 
-    assert "ANTHROPIC_API_KEY is not set, so checks will answer 503" in caplog.text
+    assert "ANTHROPIC_API_KEY is not set, so evaluations will answer 503" in caplog.text
 
 
 def test_startup_is_quiet_when_the_key_is_set(
@@ -367,7 +367,7 @@ def test_startup_warns_when_the_settings_cant_be_read(
         pass
 
     assert "can't read the settings (UnicodeDecodeError)." in caplog.text
-    assert "Checks will answer 503 until it's fixed." in caplog.text
+    assert "Evaluations will answer 503 until it's fixed." in caplog.text
     assert "tenofovir" not in caplog.text
 
 
@@ -384,7 +384,7 @@ def test_unreadable_settings_are_a_503_without_their_text(tmp_path: Path):
     assert str(tmp_path) not in detail  # no path of the server's
 
 
-def test_a_finished_check_is_logged_without_its_input(
+def test_a_finished_evaluation_is_logged_without_its_input(
     caplog: pytest.LogCaptureFixture,
 ):
     use_client(flagged_script())
@@ -392,9 +392,9 @@ def test_a_finished_check_is_logged_without_its_input(
     with caplog.at_level(logging.DEBUG):
         http.post("/v1/omissions", json=check(source=SOURCE + "\n" + SECRET))
 
-    (line,) = [r.getMessage() for r in caplog.records if "checked" in r.getMessage()]
+    (line,) = [r.getMessage() for r in caplog.records if "evaluated" in r.getMessage()]
     assert line.startswith(
-        "checked a summary: FLAGGED (highest critical confidence 0.95 ≥ "
+        "evaluated a summary: FLAGGED (highest critical confidence 0.95 ≥ "
         "threshold for flagging 0.90)"
     )
     assert "· 3 omissions · $0." in line and "4 calls" in line

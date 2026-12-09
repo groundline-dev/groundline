@@ -1,9 +1,10 @@
-"""The commission check: which claims in a summary the source doesn't support.
+"""Commission detection: which claims in a summary the source doesn't support.
 
-Steps, in order: commissions_claims → commissions_check → commissions_refute →
-flagging. Only the lean preset uses commissions_claims: its support check judges the
-listed claims, where the quick check finds commissions in one call. The flagging
-step is shared with the omission check; this check supplies its own implementation.
+Steps, in order: commissions_claims → assess_support → commissions_refute →
+flagging. Only the lean evaluator uses commissions_claims: its
+`assess_support.llm_support` judges the listed claims, where
+`assess_support.llm_quick` finds commissions in one call. The flagging step is
+shared with omission detection; this evaluator supplies its own implementation.
 """
 
 from pydantic import BaseModel
@@ -11,13 +12,13 @@ from pydantic import BaseModel
 from groundline_core._core import Implementation, Registry
 from groundline_core._evaluators import define_shared_steps
 from groundline_core._evaluators.commissions.models import (
-    CommissionsCheckOutput,
+    AssessSupportOutput,
     CommissionsClaimsOutput,
     CommissionsRefuteOutput,
 )
 from groundline_core._evaluators.commissions.stages import (
-    CommissionsCheckLLMQuick,
-    CommissionsCheckLLMSupport,
+    AssessSupportLLMQuick,
+    AssessSupportLLMSupport,
     CommissionsClaimsLLM,
     CommissionsRefuteLLM,
     CommissionsRefuteLLMFlagged,
@@ -26,16 +27,16 @@ from groundline_core._evaluators.commissions.stages import (
 
 STEPS: dict[str, type[BaseModel]] = {
     "commissions_claims": CommissionsClaimsOutput,
-    "commissions_check": CommissionsCheckOutput,
+    "assess_support": AssessSupportOutput,
     "commissions_refute": CommissionsRefuteOutput,
 }
-"""The steps this check defines. `flagging` is shared with the omission check, so
-`define_shared_steps` defines it."""
+"""The steps this evaluator defines. `flagging` is shared with the omission
+evaluator, so `define_shared_steps` defines it."""
 
 IMPLEMENTATIONS: list[type[Implementation]] = [
     CommissionsClaimsLLM,
-    CommissionsCheckLLMQuick,
-    CommissionsCheckLLMSupport,
+    AssessSupportLLMQuick,
+    AssessSupportLLMSupport,
     CommissionsRefuteLLM,
     CommissionsRefuteLLMFlagged,
     FlaggingCriticalUnsupportedMax,

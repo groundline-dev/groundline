@@ -2,7 +2,10 @@ import json
 
 import pytest
 
-from groundline_core._evaluators.omissions.models import CheckOutput, RefuteOutput
+from groundline_core._evaluators.omissions.models import (
+    AssessCoverageOutput,
+    RefuteOutput,
+)
 from tests.omission_helpers import (
     CHECK,
     EXTRACT,
@@ -12,7 +15,7 @@ from tests.omission_helpers import (
     REFUTE,
     SUMMARY,
     Script,
-    check_reply,
+    assess_coverage_reply,
     refute_reply,
     run,
 )
@@ -26,7 +29,12 @@ CLEAR_F1 = refute_reply(
 
 
 def refute(reply: str, enabled: bool = True) -> tuple[RefuteOutput, Script]:
-    script = Script(extract=EXTRACTED, rank=RANKED, check=check_reply(), refute=reply)
+    script = Script(
+        extract=EXTRACTED,
+        rank=RANKED,
+        assess_coverage=assess_coverage_reply(),
+        refute=reply,
+    )
     result, _ = run([EXTRACT, RANK, CHECK, {**REFUTE, "enabled": enabled}], script)
     return result.output("refute", RefuteOutput), script
 
@@ -77,22 +85,26 @@ def test_refute_never_makes_a_verdict_worse():
 
 
 def test_with_nothing_flagged_there_is_no_call():
-    all_present = json.loads(check_reply())
+    all_present = json.loads(assess_coverage_reply())
     for item in all_present["facts"]:
         item.update(verdict="present", quote="Motrin 600 mg every 6 hours")
-    script = Script(extract=EXTRACTED, rank=RANKED, check=json.dumps(all_present))
+    script = Script(
+        extract=EXTRACTED, rank=RANKED, assess_coverage=json.dumps(all_present)
+    )
     result, _ = run(STAGES, script)
 
     assert "refute" not in script.prompts
     assert result.output("refute", RefuteOutput).log == []
 
 
-def test_switched_off_passes_the_check_verdicts_through():
-    script = Script(extract=EXTRACTED, rank=RANKED, check=check_reply())
+def test_switched_off_passes_the_assessment_verdicts_through():
+    script = Script(
+        extract=EXTRACTED, rank=RANKED, assess_coverage=assess_coverage_reply()
+    )
     result, _ = run([EXTRACT, RANK, CHECK, {**REFUTE, "enabled": False}], script)
 
     assert "refute" not in script.prompts
     assert (
         result.output("refute", RefuteOutput).verdicts
-        == result.output("check", CheckOutput).verdicts
+        == result.output("assess_coverage", AssessCoverageOutput).verdicts
     )

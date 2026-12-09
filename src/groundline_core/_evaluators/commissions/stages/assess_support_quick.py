@@ -1,4 +1,4 @@
-"""Commissions check: one model call lists the summary's claims that the source
+"""Assess support, quick: one model call lists the summary's claims that the source
 doesn't support.
 
 The model is asked to list only the problems. For each it gives the words in the
@@ -30,15 +30,15 @@ from groundline_core._core import (
 )
 from groundline_core._evaluators.commissions.models import (
     SUPPORT_VERDICTS,
+    AssessSupportOutput,
     Commission,
-    CommissionsCheckOutput,
 )
 from groundline_core._evaluators.models import SEVERITIES
 
 
-class CommissionsCheckLLMQuick(PromptImplementation):
-    name: ClassVar[str] = "commissions_check.llm_quick"
-    step: ClassVar[str] = "commissions_check"
+class AssessSupportLLMQuick(PromptImplementation):
+    name: ClassVar[str] = "assess_support.llm_quick"
+    step: ClassVar[str] = "assess_support"
     uses: ClassVar[tuple[InputName, ...]] = ("source", "summary")
 
     model: str = "claude-haiku-5-5"
@@ -51,7 +51,7 @@ class CommissionsCheckLLMQuick(PromptImplementation):
     def profile_texts(self) -> tuple[str, ...]:
         return (self.prompt,)
 
-    async def run(self, ctx: StageContext) -> CommissionsCheckOutput:
+    async def run(self, ctx: StageContext) -> AssessSupportOutput:
         prompt = ctx.fill(ctx.text(self.prompt))
         return await self.ask(
             ctx,
@@ -62,10 +62,8 @@ class CommissionsCheckLLMQuick(PromptImplementation):
         )
 
 
-def parse_commissions(
-    reply: str, *, summary: str, source: str
-) -> CommissionsCheckOutput:
-    """The commissions the model listed, each checked. An unusable quote or field is a
+def parse_commissions(reply: str, *, summary: str, source: str) -> AssessSupportOutput:
+    """The commissions the model listed, each assessed. An unusable quote or field is a
     parse error, so the model is asked again."""
     commissions: list[Commission] = []
     for number, raw in enumerate(reply_list(reply, "issues"), 1):
@@ -103,4 +101,4 @@ def parse_commissions(
                 evidence_found=evidence_in(evidence, source) if evidence else None,
             )
         )
-    return CommissionsCheckOutput(commissions=commissions)
+    return AssessSupportOutput(commissions=commissions)

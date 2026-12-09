@@ -63,19 +63,23 @@ def commissions(files: tuple[Path, Path], *args: str) -> Result:
 def test_reports_a_flagged_summary_and_exits_with_1(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
-    use_client(monkeypatch, Script(commissions_check=ISSUES))
+    use_client(monkeypatch, Script(assess_support=ISSUES))
 
     result = commissions(files)
 
     assert result.exit_code == 1, result.output
     out = result.stdout
-    assert "Commission check  transcript.txt · note.txt" in out
-    assert "commission_quick · clinical profile (validated preset)" in out
+    assert "Commission detection  transcript.txt · note.txt" in out
+    assert (
+        "commission_quick · clinical profile (matches built-in commission_quick)" in out
+    )
     assert (
         "FLAGGED (highest critical confidence 0.95 ≥ threshold for flagging 0.85)"
         in out
     )
-    assert "Commission score  0.1667 (higher is better; below 0.5 is flagged)" in out
+    assert (
+        "Commission score      0.1667 (higher is better; below 0.5 is flagged)" in out
+    )
     assert "severity    verdict       confidence  claim" in out
     assert f"critical    contradicted  0.95        {DOSE}" in out
     assert f'source: "{DOSE_SOURCE}"' in out
@@ -88,9 +92,7 @@ def test_commissions_are_listed_by_severity_then_confidence(
 ):
     # The check lists the supporting commission first; the report still leads with the
     # critical one.
-    use_client(
-        monkeypatch, Script(commissions_check=issues_reply(EXAM_ISSUE, DOSE_ISSUE))
-    )
+    use_client(monkeypatch, Script(assess_support=issues_reply(EXAM_ISSUE, DOSE_ISSUE)))
 
     result = commissions(files)
 
@@ -101,7 +103,7 @@ def test_a_quote_not_found_in_the_source_is_shown_and_marked(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
     made_up = issue(DOSE, "contradicted", 95, "critical", "the doctor said 400 mg")
-    use_client(monkeypatch, Script(commissions_check=issues_reply(made_up)))
+    use_client(monkeypatch, Script(assess_support=issues_reply(made_up)))
 
     result = commissions(files)
 
@@ -115,7 +117,7 @@ def test_a_contradicted_claim_with_no_quoted_passage_says_so(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
     bare = issue(DOSE, "contradicted", 95, "critical", None)
-    use_client(monkeypatch, Script(commissions_check=issues_reply(bare)))
+    use_client(monkeypatch, Script(assess_support=issues_reply(bare)))
 
     result = commissions(files)
 
@@ -125,7 +127,7 @@ def test_a_contradicted_claim_with_no_quoted_passage_says_so(
 def test_a_verified_quote_has_no_marker(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
-    use_client(monkeypatch, Script(commissions_check=ISSUES))
+    use_client(monkeypatch, Script(assess_support=ISSUES))
 
     result = commissions(files)
 
@@ -136,7 +138,7 @@ def test_a_verified_quote_has_no_marker(
 def test_only_a_contradicted_claim_shows_a_source_line(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
-    use_client(monkeypatch, Script(commissions_check=ISSUES))
+    use_client(monkeypatch, Script(assess_support=ISSUES))
 
     result = commissions(files)
 
@@ -146,7 +148,7 @@ def test_only_a_contradicted_claim_shows_a_source_line(
 def test_a_summary_that_is_not_flagged_exits_with_0(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
-    use_client(monkeypatch, Script(commissions_check=issues_reply(EXAM_ISSUE)))
+    use_client(monkeypatch, Script(assess_support=issues_reply(EXAM_ISSUE)))
 
     result = commissions(files)
 
@@ -161,7 +163,7 @@ def test_a_summary_that_is_not_flagged_exits_with_0(
 def test_a_summary_with_no_issues_says_none(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
-    use_client(monkeypatch, Script(commissions_check=issues_reply()))
+    use_client(monkeypatch, Script(assess_support=issues_reply()))
 
     result = commissions(files)
 
@@ -172,13 +174,13 @@ def test_a_summary_with_no_issues_says_none(
 def test_the_cost_is_priced_for_haiku(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
-    use_client(monkeypatch, Script(commissions_check=ISSUES))
+    use_client(monkeypatch, Script(assess_support=ISSUES))
 
     result = commissions(files)
 
     assert "no price for" not in result.stdout
     # A Haiku call this small costs a hundredth of a cent, which must not read as free.
-    assert "Cost              $0.0001 · 1 calls" in result.stdout
+    assert "Cost                  $0.0001 · 1 calls" in result.stdout
 
 
 def test_threshold_is_no_longer_an_option(
@@ -201,7 +203,7 @@ def test_a_missing_key_exits_with_2_and_a_clear_message(
 
     assert result.exit_code == 2
     assert result.stderr.startswith("error: ANTHROPIC_API_KEY is not set.")
-    assert "Needed by: commissions_check (claude-haiku-5-5)" in result.stderr
+    assert "Needed by: assess_support (claude-haiku-5-5)" in result.stderr
     assert "copy .env.example to .env" in result.stderr
     assert "Traceback" not in result.output
 
@@ -209,19 +211,19 @@ def test_a_missing_key_exits_with_2_and_a_clear_message(
 def test_an_unusable_reply_exits_with_2(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
-    use_client(monkeypatch, Script(commissions_check="not json"))
+    use_client(monkeypatch, Script(assess_support="not json"))
 
     result = commissions(files)
 
     assert result.exit_code == 2
-    assert result.stderr.startswith("error: stage 'commissions_check' failed")
+    assert result.stderr.startswith("error: stage 'assess_support' failed")
     assert "Recorded cost before stopping: $0.0001 · 2 calls · " in result.stderr
 
 
 def test_a_missing_input_file_exits_with_2(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
-    use_client(monkeypatch, Script(commissions_check=ISSUES))
+    use_client(monkeypatch, Script(assess_support=ISSUES))
 
     result = runner.invoke(cli.app, ["commissions", "nope.txt", str(files[1])])
 
@@ -231,22 +233,20 @@ def test_a_missing_input_file_exits_with_2(
 def test_json_writes_the_full_result(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
-    use_client(monkeypatch, Script(commissions_check=ISSUES))
+    use_client(monkeypatch, Script(assess_support=ISSUES))
     out_path = files[0].parent / "result.json"
 
     commissions(files, "--json", str(out_path))
 
     data = json.loads(out_path.read_text())
     assert data["flagged"] is True
-    assert data["validated_preset"] == "commission_quick"
+    assert data["matching_builtin_evaluator"] == "commission_quick"
     assert data["outputs"]["flagging"]["highest_critical_confidence"] == 0.95
-    assert [
-        i["quote"] for i in data["outputs"]["commissions_check"]["commissions"]
-    ] == [
+    assert [i["quote"] for i in data["outputs"]["assess_support"]["commissions"]] == [
         DOSE,
         EXAM,
     ]
-    assert [c["step"] for c in data["calls"]] == ["commissions_check"]
+    assert [c["step"] for c in data["calls"]] == ["assess_support"]
     assert data["stages"]["commissions_refute"]["status"] == "disabled"
     assert data["usage"]["calls"] == 1
 
@@ -254,7 +254,7 @@ def test_json_writes_the_full_result(
 def test_cache_warns_and_makes_reruns_free(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
-    use_client(monkeypatch, Script(commissions_check=ISSUES))
+    use_client(monkeypatch, Script(assess_support=ISSUES))
     first = commissions(files, "--cache")
     second = commissions(files, "--cache")
 
@@ -267,7 +267,7 @@ def test_cache_warns_and_makes_reruns_free(
 def test_without_cache_nothing_is_written(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
-    use_client(monkeypatch, Script(commissions_check=ISSUES))
+    use_client(monkeypatch, Script(assess_support=ISSUES))
 
     result = commissions(files)
 
@@ -275,17 +275,19 @@ def test_without_cache_nothing_is_written(
     assert not (files[0].parent / "cache").exists()
 
 
-def preset_text() -> str:
-    return (Path(cli.__file__).parent / "presets" / "commission_quick.yaml").read_text()
+def config_text() -> str:
+    return (
+        Path(cli.__file__).parent / "builtin_configs" / "commission_quick.yaml"
+    ).read_text()
 
 
-def test_a_custom_pipeline_is_not_the_validated_preset(
+def test_a_custom_config_is_not_the_matching_builtin_evaluator(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
-    use_client(monkeypatch, Script(commissions_check=ISSUES))
+    use_client(monkeypatch, Script(assess_support=ISSUES))
     custom = files[0].parent / "mine.yaml"
     custom.write_text(
-        preset_text()
+        config_text()
         .replace("name: commission_quick", "name: mine")
         .replace(
             "effort: medium, max_tokens: 16000, prompt: quick_check_v1",
@@ -293,20 +295,20 @@ def test_a_custom_pipeline_is_not_the_validated_preset(
         )
     )
 
-    result = commissions(files, "--pipeline", str(custom))
+    result = commissions(files, "--config", str(custom))
 
-    assert "mine · clinical profile (not a validated preset)" in result.stdout
+    assert "mine · clinical profile (matches no built-in evaluator)" in result.stdout
     assert (
-        "Warning           the flagging step's threshold_for_flagging was calibrated"
-        in result.stdout
+        "Warning               the flagging step's threshold_for_flagging "
+        "was calibrated" in result.stdout
     )
 
 
-def test_refute_can_be_switched_on_in_a_custom_pipeline(
+def test_refute_can_be_switched_on_in_a_custom_config(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
     script = Script(
-        commissions_check=ISSUES,
+        assess_support=ISSUES,
         commissions_refute=support_reply(
             ("q1", True, "take motrin 600 mg every 6 hours")
         ),
@@ -314,12 +316,12 @@ def test_refute_can_be_switched_on_in_a_custom_pipeline(
     use_client(monkeypatch, script)
     custom = files[0].parent / "refuting.yaml"
     custom.write_text(
-        preset_text()
+        config_text()
         .replace("name: commission_quick", "name: refuting")
         .replace("    enabled: false\n", "")
     )
 
-    result = commissions(files, "--pipeline", str(custom))
+    result = commissions(files, "--config", str(custom))
 
     assert result.exit_code == 0, result.output
     assert "NOT FLAGGED" in result.stdout
@@ -331,40 +333,40 @@ def test_refute_can_be_switched_on_in_a_custom_pipeline(
 def test_the_report_says_nothing_about_refute_when_it_is_off(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
-    use_client(monkeypatch, Script(commissions_check=ISSUES))
+    use_client(monkeypatch, Script(assess_support=ISSUES))
 
     result = commissions(files)
 
     assert "Cleared by refute" not in result.stdout
 
 
-def test_a_pipeline_that_is_not_a_full_check_exits_with_2(
+def test_a_config_that_is_not_a_complete_detection_exits_with_2(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
-    use_client(monkeypatch, Script(commissions_check=ISSUES))
+    use_client(monkeypatch, Script(assess_support=ISSUES))
     custom = files[0].parent / "short.yaml"
     custom.write_text(
         "name: short\nprofile: clinical\nstages:\n"
-        "  - {step: commissions_check, implementation: commissions_check.llm_quick}\n"
+        "  - {step: assess_support, implementation: assess_support.llm_quick}\n"
     )
 
-    result = commissions(files, "--pipeline", str(custom))
+    result = commissions(files, "--config", str(custom))
 
     assert result.exit_code == 2
-    assert "doesn't make a full check" in result.stderr
+    assert "doesn't make a complete detection" in result.stderr
     assert "commissions_refute (commissions)" in result.stderr
 
 
-def test_a_pipeline_that_is_not_a_commission_check_exits_with_2(
+def test_a_config_that_is_not_a_commission_detection_exits_with_2(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
-    use_client(monkeypatch, Script(commissions_check=ISSUES))
-    omission = Path(cli.__file__).parent / "presets" / "omission_all_opus.yaml"
+    use_client(monkeypatch, Script(assess_support=ISSUES))
+    omission = Path(cli.__file__).parent / "builtin_configs" / "omission_all_opus.yaml"
 
-    result = commissions(files, "--pipeline", str(omission))
+    result = commissions(files, "--config", str(omission))
 
     assert result.exit_code == 2
-    assert "carries out the omission check" in result.stderr
+    assert "performs omission detection" in result.stderr
     assert "run it with groundline-core omissions" in result.stderr
 
 
@@ -379,7 +381,7 @@ def test_help_lists_the_commissions_command():
 def test_an_unwritable_json_path_exits_with_2_not_1(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
-    use_client(monkeypatch, Script(commissions_check=ISSUES))
+    use_client(monkeypatch, Script(assess_support=ISSUES))
     out_path = files[0].parent / "no-such-folder" / "result.json"
 
     result = commissions(files, "--json", str(out_path))
@@ -404,22 +406,22 @@ def test_an_unexpected_error_exits_with_2_not_1(
     assert "Traceback" not in result.output
 
 
-# --- choosing the preset ------------------------------------------------------
+# --- choosing the evaluator ------------------------------------------------------
 
 QUICK = "commission_quick"
 LEAN = "commission_reverse_lean"
 
 
-def test_the_lean_preset_runs_when_chosen_and_is_validated(
+def test_the_lean_evaluator_runs_when_chosen_and_matches_a_built_in_evaluator(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
     use_client(monkeypatch, lean_script())
 
-    result = commissions(files, "--preset", LEAN)
+    result = commissions(files, "--evaluator", LEAN)
 
     assert result.exit_code == 1, result.output
     out = result.stdout
-    assert f"{LEAN} · clinical profile (validated preset)" in out
+    assert f"{LEAN} · clinical profile (matches built-in {LEAN})" in out
     assert (
         "FLAGGED (highest critical confidence 0.95 ≥ threshold for flagging 0.80)"
         in out
@@ -428,7 +430,7 @@ def test_the_lean_preset_runs_when_chosen_and_is_validated(
     assert "3 calls" in out
 
 
-def test_the_lean_preset_exits_with_0_when_nothing_is_flagged(
+def test_the_lean_evaluator_exits_with_0_when_nothing_is_flagged(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
     all_supported = verdicts_reply(
@@ -436,7 +438,7 @@ def test_the_lean_preset_exits_with_0_when_nothing_is_flagged(
     )
     use_client(monkeypatch, lean_script(verdicts=all_supported))
 
-    result = commissions(files, "--preset", LEAN)
+    result = commissions(files, "--evaluator", LEAN)
 
     assert result.exit_code == 0, result.output
     assert (
@@ -445,63 +447,63 @@ def test_the_lean_preset_exits_with_0_when_nothing_is_flagged(
     )
 
 
-def test_the_quick_preset_can_be_chosen_by_name(
+def test_the_quick_evaluator_can_be_chosen_by_name(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
-    use_client(monkeypatch, Script(commissions_check=ISSUES))
+    use_client(monkeypatch, Script(assess_support=ISSUES))
 
-    result = commissions(files, "--preset", QUICK)
+    result = commissions(files, "--evaluator", QUICK)
 
     assert result.exit_code == 1, result.output
-    assert f"{QUICK} · clinical profile (validated preset)" in result.stdout
+    assert f"{QUICK} · clinical profile (matches built-in {QUICK})" in result.stdout
     assert "1 calls" in result.stdout
 
 
-def test_json_names_the_chosen_preset(
+def test_json_names_the_chosen_evaluator(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
     use_client(monkeypatch, lean_script())
     out_path = files[0].parent / "result.json"
 
-    commissions(files, "--preset", LEAN, "--json", str(out_path))
+    commissions(files, "--evaluator", LEAN, "--json", str(out_path))
 
     data = json.loads(out_path.read_text())
-    assert data["pipeline"] == LEAN
-    assert data["validated_preset"] == LEAN
+    assert data["evaluator"] == LEAN
+    assert data["matching_builtin_evaluator"] == LEAN
 
 
 @pytest.mark.parametrize("name", ["fast", "Commission_Quick", "omission_all_opus"])
-def test_an_unknown_preset_exits_with_2_before_any_call(
+def test_an_unknown_evaluator_exits_with_2_before_any_call(
     files: tuple[Path, Path], no_calls: FakeClient, name: str
 ):
-    result = commissions(files, "--preset", name)
+    result = commissions(files, "--evaluator", name)
 
     assert result.exit_code == 2
     assert result.stderr == (
-        f"error: unknown preset '{name}'. "
+        f"error: unknown evaluator '{name}'. "
         "Use commission_quick or commission_reverse_lean.\n"
     )
     assert no_calls.requests == []
 
 
 @pytest.mark.parametrize("name", [QUICK, LEAN, "fast"])
-def test_preset_and_pipeline_together_exit_with_2_before_any_call(
+def test_evaluator_and_config_together_exit_with_2_before_any_call(
     files: tuple[Path, Path], no_calls: FakeClient, name: str
 ):
     custom = files[0].parent / "mine.yaml"
-    custom.write_text(preset_text().replace("name: commission_quick", "name: mine"))
+    custom.write_text(config_text().replace("name: commission_quick", "name: mine"))
 
-    result = commissions(files, "--preset", name, "--pipeline", str(custom))
+    result = commissions(files, "--evaluator", name, "--config", str(custom))
 
     assert result.exit_code == 2
     assert result.stderr == (
-        "error: use --preset or --pipeline, not both: "
-        "a pipeline spec file replaces the preset.\n"
+        "error: use --evaluator or --config, not both: "
+        "an evaluator configuration file replaces the built-in evaluator.\n"
     )
     assert no_calls.requests == []
 
 
-def test_a_chosen_preset_with_a_changed_profile_is_not_validated(
+def test_a_chosen_evaluator_with_a_changed_profile_matches_no_built_in_evaluator(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
     use_client(monkeypatch, lean_script())
@@ -510,13 +512,13 @@ def test_a_chosen_preset_with_a_changed_profile_is_not_validated(
     prompt = profile / "prompts" / "support_check_lean_v1.txt"
     prompt.write_text(prompt.read_text() + "\nBe brief.\n")
 
-    result = commissions(files, "--preset", LEAN, "--profile", str(profile))
+    result = commissions(files, "--evaluator", LEAN, "--profile", str(profile))
 
     assert result.exit_code == 1, result.output
-    assert f"{LEAN} · clinical profile (not a validated preset)" in result.stdout
+    assert f"{LEAN} · clinical profile (matches no built-in evaluator)" in result.stdout
 
 
-def test_help_lists_both_presets_and_the_default():
+def test_help_lists_both_evaluators_and_the_default():
     result = runner.invoke(cli.app, ["commissions", "--help"])
     # Rich draws the help in a box, and colors it where it detects CI, so compare
     # the words without either.
@@ -524,12 +526,12 @@ def test_help_lists_both_presets_and_the_default():
     words = " ".join(plain.replace("│", " ").split())
 
     assert result.exit_code == 0
-    assert "--preset" in words
+    assert "--evaluator" in words
     assert f"{QUICK} (the default) or {LEAN}." in words
-    assert "The lean preset isn't confirmed to its pre-registered standard" in words
+    assert "The lean evaluator isn't confirmed to its pre-registered standard" in words
 
 
-def test_cli_reports_check_deadline_with_exit_code_2(
+def test_cli_reports_evaluation_deadline_with_exit_code_2(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
     import asyncio
@@ -537,7 +539,7 @@ def test_cli_reports_check_deadline_with_exit_code_2(
 
     from groundline_core._core import ModelReply
 
-    monkeypatch.setenv("GROUNDLINE_CHECK_TIMEOUT_SECONDS", "0.5")
+    monkeypatch.setenv("GROUNDLINE_EVALUATION_TIMEOUT_SECONDS", "0.5")
     cancelled: list[bool] = []
 
     class HungClient:

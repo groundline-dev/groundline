@@ -1,4 +1,5 @@
-"""Check: one model call decides, for every fact, how fully the summary records it.
+"""Assess coverage: one model call decides, for every fact, how fully the summary
+records it.
 
 For each fact the model answers present, partial or absent, quotes the summary
 passage that records it (verified here), and gives a 0-100 confidence that the
@@ -23,16 +24,16 @@ from groundline_core._core import (
 )
 from groundline_core._evaluators.omissions.models import (
     VERDICT_LABELS,
-    CheckOutput,
+    AssessCoverageOutput,
     RankedFact,
     RankOutput,
     Verdict,
 )
 
 
-class CheckLLMBatch(PromptImplementation):
-    name: ClassVar[str] = "check.llm_batch"
-    step: ClassVar[str] = "check"
+class AssessCoverageLLMBatch(PromptImplementation):
+    name: ClassVar[str] = "assess_coverage.llm_batch"
+    step: ClassVar[str] = "assess_coverage"
     reads: ClassVar[tuple[str, ...]] = ("rank",)
     uses: ClassVar[tuple[InputName, ...]] = ("summary",)
 
@@ -44,10 +45,10 @@ class CheckLLMBatch(PromptImplementation):
     def profile_texts(self) -> tuple[str, ...]:
         return (self.prompt,)
 
-    async def run(self, ctx: StageContext) -> CheckOutput:
+    async def run(self, ctx: StageContext) -> AssessCoverageOutput:
         facts = ctx.output("rank", RankOutput).facts
         if not facts:
-            return CheckOutput(verdicts=[])
+            return AssessCoverageOutput(verdicts=[])
         block = "\n".join(f"{f.id}: {f.fact}" for f in facts)
         prompt = ctx.fill(ctx.text(self.prompt), facts=block)
         return await self.ask(
@@ -57,7 +58,7 @@ class CheckLLMBatch(PromptImplementation):
 
 def parse_batch_verdicts(
     reply: str, facts: list[RankedFact], summary: str
-) -> CheckOutput:
+) -> AssessCoverageOutput:
     """One verdict per fact, in rank order; every fact exactly once."""
     by_id: dict[str, dict[str, Any]] = {}
     for raw in reply_list(reply, "facts"):
@@ -71,7 +72,9 @@ def parse_batch_verdicts(
     missing = [f.id for f in facts if f.id not in by_id]
     if missing:
         raise ParseError(f"no verdict for {', '.join(missing)}")
-    return CheckOutput(verdicts=[_verdict(f.id, by_id[f.id], summary) for f in facts])
+    return AssessCoverageOutput(
+        verdicts=[_verdict(f.id, by_id[f.id], summary) for f in facts]
+    )
 
 
 def _verdict(fact_id: str, item: dict[str, Any], summary: str) -> Verdict:

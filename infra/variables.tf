@@ -84,7 +84,7 @@ variable "repository_url" {
 }
 
 variable "app_settings" {
-  description = "The app's settings, by their .env names, such as { GROUNDLINE_CHECK_TIMEOUT_SECONDS = 180 }. A setting left out uses the app's default. They reach the server as tags, which infra/server/apply writes into its .env; changing one updates the running server in place. modules/app-settings holds their rules."
+  description = "The app's settings, by their .env names, such as { GROUNDLINE_EVALUATION_TIMEOUT_SECONDS = 180 }. A setting left out uses the app's default. They reach the server as tags, which infra/server/apply writes into its .env; changing one updates the running server in place. modules/app-settings holds their rules."
   type        = map(number)
   default     = {}
 }

@@ -1,7 +1,7 @@
-"""What every check endpoint shares: the request, the common response parts, and
-how a failed check becomes an HTTP error.
+"""What every evaluation endpoint shares: the request, the common response parts,
+and how a failed evaluation becomes an HTTP error.
 
-Every finished check answers 200, flagged or not (ADR 0008). No response or log
+Every finished evaluation answers 200, flagged or not (ADR 0008). No response or log
 line ever holds text from the source or summary: error messages are either
 written to be safe, or left to `groundline_core.api.errors`, which never repeats one.
 """
@@ -16,18 +16,18 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from groundline_core._core import (
     CallRecord,
+    EvaluatorConfig,
+    EvaluatorConfigError,
     ModelClient,
     ModelFailureError,
     ModelTimeoutError,
-    PipelineSpec,
     ProfileError,
     SetupError,
-    SpecError,
     build_pipeline,
     file_line,
     summarize_usage,
 )
-from groundline_core._core.deadline import check_deadline
+from groundline_core._core.deadline import evaluation_deadline
 from groundline_core._disclaimer import full_disclaimer
 from groundline_core._evaluate import default_registry, model_users
 from groundline_core._evaluators.report import usage_text
@@ -45,7 +45,7 @@ from groundline_core.api.errors import (
     UNEXPECTED,
 )
 from groundline_core.api.limits import BODY_TOO_LARGE, LIMITS
-from groundline_core.presets import load_preset
+from groundline_core.builtin_configs import load_builtin_config
 from groundline_core.profiles import load_builtin_profile
 
 logger = logging.getLogger("groundline.api")
@@ -117,7 +117,7 @@ FAILURE_RESPONSES: dict[int | str, dict[str, Any]] = {
         InvalidRequestBody,
         "The request is unusable: broken JSON, not a JSON object, a blank or "
         "too-long text, an unexpected field, or a value that isn't one of a "
-        "field's choices, such as an unknown `preset`. The response never "
+        "field's choices, such as an unknown `evaluator`. The response never "
         "repeats the rejected value.",
         blank_and_extra=(
             "A blank source and an extra field",
@@ -143,9 +143,9 @@ FAILURE_RESPONSES: dict[int | str, dict[str, Any]] = {
         unexpected=("Unexpected error", {"detail": UNEXPECTED}),
     ),
 }
-"""The statuses any check can answer besides 200, 502, 503 and 504, with examples.
+"""The statuses any evaluation can answer besides 200, 502, 503 and 504, with examples.
 FastAPI's 422 entry is replaced to leave out the rejected value.
-Check routes use `check_responses`, which adds authentication's 401 and the
+Evaluation routes use `evaluation_responses`, which adds authentication's 401 and the
 502, 503 and 504 responses, with examples."""
 
 PROTECTED_RESPONSES: dict[int | str, dict[str, Any]] = {
@@ -167,19 +167,19 @@ PROTECTED_RESPONSES: dict[int | str, dict[str, Any]] = {
 """`FAILURE_RESPONSES` plus the 401 of a route that depends on `require_api_key`."""
 
 
-def check_responses(spec: PipelineSpec) -> dict[int | str, dict[str, Any]]:
-    """Describe the errors a check endpoint can return in the API docs.
+def evaluation_responses(config: EvaluatorConfig) -> dict[int | str, dict[str, Any]]:
+    """Describe the errors an evaluation endpoint can return in the API docs.
 
     Start with the request and authentication errors in `PROTECTED_RESPONSES`.
     Add 502 for model or provider failures, 503 for configuration or
     authentication problems, and 504 when a time limit expires.
 
-    Tailor the examples to this pipeline: use its first model stage and pricing
+    Tailor the examples to this evaluator: use its first model stage and pricing
     for the 502 examples, and name the stages that need an Anthropic API key
     in the missing-key 503 example.
     """
-    profile = load_builtin_profile(spec.profile) if spec.profile else None
-    pipeline = build_pipeline(spec, default_registry(), profile)
+    profile = load_builtin_profile(config.profile) if config.profile else None
+    pipeline = build_pipeline(config, default_registry(), profile)
     stage = next(s for s in pipeline.stages if s.enabled and s.implementation.models())
     # Illustrative token counts: a first prompt and its retry, each answered
     # with "not json".
@@ -215,12 +215,12 @@ def check_responses(spec: PipelineSpec) -> dict[int | str, dict[str, Any]]:
     )
     unavailable = error_response(
         ErrorBody,
-        "Authentication is unavailable, or a setup error stops the check: the "
+        "Authentication is unavailable, or a setup error stops the evaluation: the "
         "Anthropic API key is missing or rejected, it can't use the model, the "
         "model doesn't exist, or the settings can't be read. A setup error sends "
         f"`{SHOULD_RETRY_HEADER}: false`, because trying again won't help until "
         "the server's setup is fixed. Authentication timeouts return 503, "
-        "including whole-check expiry during authentication.",
+        "including whole-evaluation expiry during authentication.",
         authentication_unavailable=(
             "Authentication unavailable",
             {"detail": AUTHENTICATION_UNAVAILABLE},
@@ -232,7 +232,7 @@ def check_responses(spec: PipelineSpec) -> dict[int | str, dict[str, Any]]:
     )
     timeout = error_response(
         ErrorBody,
-        "The check deadline expired after authentication, or a model attempt "
+        "The evaluation deadline expired after authentication, or a model attempt "
         "or outage retry allowance expired. "
         "Recorded usage may exclude charges for interrupted provider requests.",
         model_timeout=(
@@ -262,8 +262,8 @@ _EXAMPLE_SUMMARY = (
 values when it puts an example in the docs, so no example holds one."""
 
 
-class CheckRequest(ApiModel):
-    """The body of every check: a source and the summary to check against it."""
+class EvaluationRequest(ApiModel):
+    """The body of every evaluation: a source and the summary to evaluate against it."""
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -274,7 +274,7 @@ class CheckRequest(ApiModel):
     source: Annotated[str, Field(min_length=1, max_length=LIMITS.max_source_chars)]
     """The original material, such as a consultation transcript."""
     summary: Annotated[str, Field(min_length=1, max_length=LIMITS.max_summary_chars)]
-    """The AI-written summary to check, such as a clinical note."""
+    """The AI-written summary to evaluate, such as a clinical note."""
 
     @field_validator("source", "summary")
     @classmethod
@@ -285,38 +285,38 @@ class CheckRequest(ApiModel):
 
 
 class Metadata[F: Flagging](ApiModel):
-    """How the check ran and how it decided: what ran, the flagging behind the
+    """How the evaluation ran and how it decided: what ran, the flagging behind the
     flag, and what it cost."""
 
-    pipeline: str
-    """The pipeline that ran. It is a validated preset, whose measured results
-    apply to this run."""
+    evaluator: str
+    """The built-in evaluator that ran, whose measured results apply to this run."""
     flagging: F
     """The highest critical confidence, and the threshold for flagging it was
     compared with. The summary is flagged when the highest critical confidence
     reaches the threshold."""
     usage: Usage
-    """The model calls the check made, and what they cost."""
+    """The model calls the evaluation made, and what they cost."""
     disclaimer: str
     """What a person relying on this result should know: it helps them review
     the summary, and a summary that isn't flagged can still leave out or misstate
-    important facts. It includes the sentence the pipeline's domain profile adds,
+    important facts. It includes the sentence the evaluator's domain profile adds,
     if any. Show it next to the result wherever people read it."""
 
 
-def example_disclaimer(preset: str) -> str:
-    """The disclaimer a check with this built-in preset answers with, for the
+def example_disclaimer(evaluator: str) -> str:
+    """The disclaimer an evaluation with this built-in evaluator answers with, for the
     API docs' examples."""
-    spec = load_preset(preset)
-    profile = load_builtin_profile(spec.profile) if spec.profile else None
+    config = load_builtin_config(evaluator)
+    profile = load_builtin_profile(config.profile) if config.profile else None
     return full_disclaimer(profile)
 
 
-class CheckResponse[E: str, M: ApiModel](ApiModel):
-    """What every check answers: the same top-level fields, whichever check ran."""
+class EvaluationResponse[E: str, M: ApiModel](ApiModel):
+    """What every evaluation answers: the same top-level fields, whichever kind of
+    detection ran."""
 
-    evaluation_type: E
-    """Which check made this response: `omissions` or `commissions`."""
+    detects: E
+    """Which kind of detection made this response: `omissions` or `commissions`."""
     flagged: bool
     """Whether the highest critical confidence reached the threshold for flagging."""
     score: float
@@ -324,18 +324,19 @@ class CheckResponse[E: str, M: ApiModel](ApiModel):
     flagged, and a summary passes at 0.5 or above; the flag is exactly
     the flagging step's."""
     findings: list[Finding]
-    """What the check found, most important first."""
+    """What the evaluator found, most important first."""
     counts: Counts | None
     """How many of the source's facts the summary records, fully, partly or not at
-    all. Null for a check that doesn't count facts, such as the commission check."""
+    all. Null for an evaluator that doesn't count facts, such as the commission
+    evaluator."""
     metadata: M
-    """How the check ran: the pipeline, the flagging, and the usage."""
+    """How the evaluation ran: the evaluator, the flagging, and the usage."""
 
 
-async def begin_check() -> AsyncGenerator[None]:
-    with check_failures():
-        seconds = read_settings(ENV_FILE).check_timeout_seconds
-    with check_deadline(seconds):
+async def begin_evaluation() -> AsyncGenerator[None]:
+    with evaluation_failures():
+        seconds = read_settings(ENV_FILE).evaluation_timeout_seconds
+    with evaluation_deadline(seconds):
         yield
 
 
@@ -345,12 +346,12 @@ def model_client() -> ModelClient | None:
     return None
 
 
-def build_check_response[R: CheckResponse[Any, Any]](
+def build_evaluation_response[R: EvaluationResponse[Any, Any]](
     result: EvaluationResult, response_model: type[R]
 ) -> R:
-    """A finished check's result as the endpoint's own response."""
+    """A finished evaluation's result as the endpoint's own response."""
     # The response model's fields name its metadata and flagging models, so a
-    # caller can't pair it with another check's.
+    # caller can't pair it with another evaluator's.
     metadata_model = cast(
         type[Metadata[Any]], response_model.model_fields["metadata"].annotation
     )
@@ -358,13 +359,13 @@ def build_check_response[R: CheckResponse[Any, Any]](
         type[Flagging], metadata_model.model_fields["flagging"].annotation
     )
     return response_model(
-        evaluation_type=result.evaluation_type,
+        detects=result.detects,
         flagged=result.flagged,
         score=result.score,
         findings=result.findings,
         counts=result.counts,
         metadata=metadata_model(
-            pipeline=result.pipeline,
+            evaluator=result.evaluator,
             flagging=flagging_model(**result.flagging.model_dump()),
             usage=result.usage,
             disclaimer=result.disclaimer,
@@ -373,21 +374,21 @@ def build_check_response[R: CheckResponse[Any, Any]](
 
 
 @contextmanager
-def check_failures() -> Generator[None]:
-    """Turn what stops a check into the HTTP error it deserves: 503 for a setup
+def evaluation_failures() -> Generator[None]:
+    """Turn what stops an evaluation into the HTTP error it deserves: 503 for a setup
     error (such as a missing or rejected Anthropic API key, or settings that
     can't be read), which also tells the client not to retry, 504 when a time
     limit runs out, and 502 for any other model failure. Groundline's error
     messages are safe to send (they never quote the source, the summary, a key
     or Anthropic's own error text). Anything else is a bug of ours: it passes
-    through, and the app-wide handler answers 500. That includes a spec or
+    through, and the app-wide handler answers 500. That includes a config or
     profile error, since the API runs only built-in ones."""
     try:
         yield
-    except (SpecError, ProfileError):
+    except (EvaluatorConfigError, ProfileError):
         raise
     except SetupError as error:
-        logger.warning("can't check: %s%s", error, file_line(error.path))
+        logger.warning("can't evaluate: %s%s", error, file_line(error.path))
         raise HTTPException(
             503, detail=str(error), headers={SHOULD_RETRY_HEADER: "false"}
         ) from error
@@ -405,12 +406,12 @@ def check_failures() -> Generator[None]:
 
 def _where(error: ModelFailureError) -> str:
     """Where a model failure happened, for the log: a stage, or the whole
-    check when it ran out of time between stages."""
-    return f"stage '{error.step}'" if error.step else "check"
+    evaluation when it ran out of time between stages."""
+    return f"stage '{error.step}'" if error.step else "assess_coverage"
 
 
 def _spent(error: ModelFailureError) -> str:
-    """What a failed check had cost, if it made any calls."""
+    """What a failed evaluation had cost, if it made any calls."""
     if not error.calls:
         return ""
     return (

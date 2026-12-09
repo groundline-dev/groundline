@@ -166,13 +166,13 @@ def test_omission_success_uses_environment_key_and_returns_expected_values(
         response,
         wire,
         {
-            "evaluation_type": "omissions",
+            "detects": "omissions",
             "flagged": flagged,
             "score": 0.25 if flagged else 1.0,
             "findings": findings,
             "counts": counts,
             "metadata": {
-                "pipeline": "omission_all_opus",
+                "evaluator": "omission_all_opus",
                 "flagging": {
                     "highest_critical_confidence": score,
                     "threshold_for_flagging": 0.9,
@@ -210,19 +210,19 @@ def test_commission_success_uses_environment_key_and_returns_expected_values(
     wire: Wire,
     http: TestClient,
 ):
-    wire.replies = CommissionScript(commissions_check=issues_reply(*issues))
+    wire.replies = CommissionScript(assess_support=issues_reply(*issues))
     response = http.post(endpoint.path, json={**BODY, "summary": COMMISSION_SUMMARY})
     assert_success(
         response,
         wire,
         {
-            "evaluation_type": "commissions",
+            "detects": "commissions",
             "flagged": flagged,
             "score": 0.1667 if flagged else 1.0,
             "findings": findings,
             "counts": None,
             "metadata": {
-                "pipeline": "commission_quick",
+                "evaluator": "commission_quick",
                 "flagging": {
                     "highest_critical_confidence": score,
                     "threshold_for_flagging": 0.85,

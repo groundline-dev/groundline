@@ -44,7 +44,7 @@ ENDPOINTS = [
     Endpoint(
         "/v1/commissions",
         commissions,
-        lambda: Script(commissions_check=issues_reply()),
+        lambda: Script(assess_support=issues_reply()),
         1,
     ),
 ]

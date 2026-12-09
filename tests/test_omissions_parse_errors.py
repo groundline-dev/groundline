@@ -8,7 +8,9 @@ import pytest
 
 from groundline_core._core import ParseError
 from groundline_core._evaluators.omissions.models import Fact, RankedFact
-from groundline_core._evaluators.omissions.stages.check import parse_batch_verdicts
+from groundline_core._evaluators.omissions.stages.assess_coverage import (
+    parse_batch_verdicts,
+)
 from groundline_core._evaluators.omissions.stages.rank import parse_ranking
 from groundline_core._evaluators.omissions.stages.refute import parse_refute
 

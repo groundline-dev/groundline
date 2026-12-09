@@ -1,10 +1,11 @@
-"""`POST /v1/omissions`: run the validated omission preset on one summary.
+"""`POST /v1/omissions`: run the built-in omission evaluator on one summary.
 
-The request and response are models of their own, not the pipeline's, so the
-API's contract doesn't change when the internals do. Every finished check
-answers 200, flagged or not (ADR 0008). No response or log line ever holds text
-from the source or summary: error messages are either written to be safe, or
-left to `groundline_core.api.errors`, which never repeats one.
+The request and response are models of their own, not the evaluator
+configuration's, so the API's contract doesn't change when the internals do.
+Every finished evaluation answers 200, flagged or not (ADR 0008). No response
+or log line ever holds text from the source or summary: error messages are
+either written to be safe, or left to `groundline_core.api.errors`, which never
+repeats one.
 """
 
 import logging
@@ -15,31 +16,31 @@ from fastapi import APIRouter, Depends
 from pydantic import ConfigDict
 
 from groundline_core._core import ModelClient
-from groundline_core._evaluate import DEFAULT_PRESET, evaluate
+from groundline_core._evaluate import DEFAULT_OMISSIONS_EVALUATOR, evaluate
 from groundline_core._evaluators.report import cost_line, result_line
 from groundline_core._findings import EXPLANATIONS
 from groundline_core._result import Finding, Flagging
 from groundline_core._settings import ENV_FILE
 from groundline_core.api.common import (
-    CheckRequest,
-    CheckResponse,
+    EvaluationRequest,
+    EvaluationResponse,
     Metadata,
-    begin_check,
-    build_check_response,
-    check_failures,
-    check_responses,
+    begin_evaluation,
+    build_evaluation_response,
+    evaluation_failures,
+    evaluation_responses,
     example_disclaimer,
     model_client,
 )
 from groundline_core.auth import require_api_key
-from groundline_core.presets import load_preset
+from groundline_core.builtin_configs import load_builtin_config
 
 logger = logging.getLogger("groundline.api")
 
 router = APIRouter()
 
 
-class OmissionsRequest(CheckRequest):
+class OmissionsRequest(EvaluationRequest):
     pass
 
 
@@ -53,12 +54,12 @@ class OmissionsMetadata(Metadata[OmissionsFlagging]):
     pass
 
 
-class OmissionsResponse(CheckResponse[Literal["omissions"], OmissionsMetadata]):
+class OmissionsResponse(EvaluationResponse[Literal["omissions"], OmissionsMetadata]):
     model_config = ConfigDict(
         json_schema_extra={
             "examples": [
                 {
-                    "evaluation_type": "omissions",
+                    "detects": "omissions",
                     "flagged": False,
                     "score": 0.7444,
                     "findings": [
@@ -93,7 +94,7 @@ class OmissionsResponse(CheckResponse[Literal["omissions"], OmissionsMetadata]):
                     ],
                     "counts": {"total": 4, "present": 2, "partial": 2, "absent": 0},
                     "metadata": {
-                        "pipeline": "omission_all_opus",
+                        "evaluator": "omission_all_opus",
                         "flagging": {
                             "highest_critical_confidence": 0.46,
                             "threshold_for_flagging": 0.9,
@@ -104,7 +105,7 @@ class OmissionsResponse(CheckResponse[Literal["omissions"], OmissionsMetadata]):
                             "output_tokens": 1134,
                             "cost_usd": 0.036756,
                         },
-                        "disclaimer": example_disclaimer(DEFAULT_PRESET),
+                        "disclaimer": example_disclaimer(DEFAULT_OMISSIONS_EVALUATOR),
                     },
                 }
             ]
@@ -125,8 +126,8 @@ class OmissionsResponse(CheckResponse[Literal["omissions"], OmissionsMetadata]):
 @router.post(
     "/omissions",
     operation_id="evaluate_omissions",
-    dependencies=[Depends(begin_check), Depends(require_api_key)],
-    responses=check_responses(load_preset(DEFAULT_PRESET)),
+    dependencies=[Depends(begin_evaluation), Depends(require_api_key)],
+    responses=evaluation_responses(load_builtin_config(DEFAULT_OMISSIONS_EVALUATOR)),
 )
 async def omissions(
     request: OmissionsRequest,
@@ -134,20 +135,24 @@ async def omissions(
 ) -> OmissionsResponse:
     """Find the facts a summary leaves out, and whether to flag it.
 
-    Runs the validated all-Opus omission check, which costs about $0.21 for a
+    Runs the built-in all-Opus omission evaluator, which costs about $0.21 for a
     typical clinical note. Set the client timeout above the configured
-    whole-check limit, which defaults to 120 seconds, to allow time for request
-    and response transfer. Answers 200 for every finished check, flagged or
+    whole-evaluation limit, which defaults to 120 seconds, to allow time for request
+    and response transfer. Answers 200 for every finished evaluation, flagged or
     not."""
-    spec = load_preset(DEFAULT_PRESET)
+    config = load_builtin_config(DEFAULT_OMISSIONS_EVALUATOR)
     started = time.perf_counter()
-    with check_failures():
+    with evaluation_failures():
         result = await evaluate(
-            request.source, request.summary, spec=spec, client=client, env_file=ENV_FILE
+            request.source,
+            request.summary,
+            config=config,
+            client=client,
+            env_file=ENV_FILE,
         )
-    response = build_check_response(result, OmissionsResponse)
+    response = build_evaluation_response(result, OmissionsResponse)
     logger.info(
-        "checked a summary: %s · %d omissions · %s",
+        "evaluated a summary: %s · %d omissions · %s",
         result_line(result),
         len(response.findings),
         cost_line(result, time.perf_counter() - started),

@@ -2,11 +2,11 @@
 
 One recorded run of the quick check on a note with a planted commission (a hedged
 "presumptive diagnosis, to be excluded" turned into a firm "confirmed diagnosis")
-is replayed through groundline's `commission_quick` preset. The recorded prompt
+is replayed through groundline's `commission_quick` evaluator. The recorded prompt
 was built from omission-pipeline's own prompt file, not by groundline. groundline
 must send it byte for byte, with the same model and effort, and reach the same
 commission and flagging from the recorded reply. If this passes, the measured results
-apply to groundline's preset. See the fixture's ATTRIBUTION.md.
+apply to groundline's evaluator. See the fixture's ATTRIBUTION.md.
 
 The expected results were checked by hand against the transcript. They come from
 groundline's own parsing of the recorded reply, not from omission-pipeline.
@@ -24,10 +24,10 @@ from typing import Any
 import pytest
 
 from groundline_core import (
-    DEFAULT_COMMISSIONS_PRESET,
+    DEFAULT_COMMISSIONS_EVALUATOR,
     EvaluationResult,
     evaluate,
-    load_preset,
+    load_builtin_config,
 )
 from groundline_core._evaluators.commissions.models import CommissionsRefuteOutput
 from groundline_core._evaluators.models import FlaggingOutput
@@ -50,7 +50,7 @@ def replay() -> tuple[EvaluationResult, FakeClient]:
         evaluate(
             (FIXTURE / "source.txt").read_text(),
             (FIXTURE / "summary.txt").read_text(),
-            spec=load_preset(DEFAULT_COMMISSIONS_PRESET),
+            config=load_builtin_config(DEFAULT_COMMISSIONS_EVALUATOR),
             client=client,
         )
     )
@@ -93,4 +93,4 @@ def test_flags_the_note_at_0_85(
     flagging = result.run.output("flagging", FlaggingOutput)
     # The recorded run predates the score, which has its own tests.
     assert flagging.model_dump(exclude={"score"}) == EXPECTED["flagging"]
-    assert result.validated_preset == "commission_quick"
+    assert result.matching_builtin_evaluator == "commission_quick"

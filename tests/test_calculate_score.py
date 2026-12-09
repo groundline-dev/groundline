@@ -9,7 +9,7 @@ from typing import ClassVar, cast
 
 import pytest
 
-from groundline_core import builtin_presets, load_preset
+from groundline_core import builtin_evaluators, load_builtin_config
 from groundline_core._core import StageContext
 from groundline_core._evaluators.flagging import FlaggingStep, calculate_score
 from groundline_core._evaluators.models import FlaggingOutput
@@ -19,8 +19,8 @@ from tests import omission_helpers as omissions
 SHIPPED_THRESHOLDS = sorted(
     {
         stage.settings["threshold_for_flagging"]
-        for name in builtin_presets()
-        for stage in load_preset(name).stages
+        for name in builtin_evaluators()
+        for stage in load_builtin_config(name).stages
         if stage.step == "flagging"
     }
 )
@@ -157,14 +157,19 @@ def test_an_omission_run_has_the_score_and_no_extra_model_calls():
 
     flagging = result.output("flagging", FlaggingOutput)
     assert flagging.score == pytest.approx(0.25)
-    assert [c.step for c in result.calls] == ["extract", "rank", "check", "refute"]
+    assert [c.step for c in result.calls] == [
+        "extract",
+        "rank",
+        "assess_coverage",
+        "refute",
+    ]
 
 
 def test_a_commission_run_has_the_score_and_no_extra_model_calls():
-    script = commissions.Script(commissions_check=commissions.ISSUES)
+    script = commissions.Script(assess_support=commissions.ISSUES)
 
     result, _ = commissions.run(commissions.ALL_STAGES, script)
 
     flagging = result.output("flagging", FlaggingOutput)
     assert flagging.score == pytest.approx(0.1667, abs=1e-4)
-    assert [c.step for c in result.calls] == ["commissions_check"]
+    assert [c.step for c in result.calls] == ["assess_support"]

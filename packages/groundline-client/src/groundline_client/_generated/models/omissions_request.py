@@ -13,7 +13,7 @@ class OmissionsRequest:
     """
     Attributes:
         source (str): The original material, such as a consultation transcript.
-        summary (str): The AI-written summary to check, such as a clinical note.
+        summary (str): The AI-written summary to evaluate, such as a clinical note.
     """
 
     source: str

@@ -1,4 +1,4 @@
-"""Internal monotonic check allowance, inherited by child tasks."""
+"""Internal monotonic evaluation allowance, inherited by child tasks."""
 
 import asyncio
 import time
@@ -6,7 +6,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-_deadline: ContextVar[float | None] = ContextVar("check_deadline", default=None)
+_deadline: ContextVar[float | None] = ContextVar("evaluation_deadline", default=None)
 
 
 def has_deadline() -> bool:
@@ -19,7 +19,7 @@ def remaining() -> float:
 
 
 @contextmanager
-def check_deadline(seconds: float) -> Generator[None]:
+def evaluation_deadline(seconds: float) -> Generator[None]:
     if _deadline.get() is not None:
         yield
         return

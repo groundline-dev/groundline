@@ -1,13 +1,13 @@
 """The commission prompts are the ones omission-pipeline measured, unchanged.
 
-The parity tests replay the prompts each preset sends, but the quick preset's
+The parity tests replay the prompts each evaluator sends, but the quick evaluator's
 refute is off, so these hashes also hold every prompt still to the files
 omission-pipeline measured. quick_check_v1 and support_refute_v1 are hashed from
 omission-pipeline commit 567908c; note_claims_v1 and support_check_lean_v1 from
 commit e8a4008, the last to change them.
 
 If you change a prompt on purpose, the measured results no longer apply to the
-preset that uses it, `commission_quick` or `commission_reverse_lean` (see ADR 0002
+evaluator that uses it, `commission_quick` or `commission_reverse_lean` (see ADR 0002
 and 0004): update the hash, and say so in the README.
 """
 
@@ -40,7 +40,7 @@ def test_the_prompt_is_unchanged_from_omission_pipeline(name: str):
 
     assert hashlib.sha256(text.encode()).hexdigest() == PROMPT_HASHES[name], (
         f"the clinical profile's '{name}' prompt has changed since omission-pipeline "
-        "measured it, so the measured results no longer apply to its preset"
+        "measured it, so the measured results no longer apply to its evaluator"
     )
 
 

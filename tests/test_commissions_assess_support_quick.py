@@ -1,7 +1,7 @@
 import pytest
 
 from groundline_core._core import ModelFailureError
-from groundline_core._evaluators.commissions.models import CommissionsCheckOutput
+from groundline_core._evaluators.commissions.models import AssessSupportOutput
 from tests.commissions_helpers import (
     CHECK,
     DOSE,
@@ -19,23 +19,23 @@ from tests.commissions_helpers import (
 from tests.omission_helpers import SOURCE
 
 
-def check(reply: str | list[str]) -> tuple[CommissionsCheckOutput, Script]:
-    script = Script(commissions_check=reply)
+def check(reply: str | list[str]) -> tuple[AssessSupportOutput, Script]:
+    script = Script(assess_support=reply)
     result, _ = run([CHECK], script)
-    return result.output("commissions_check", CommissionsCheckOutput), script
+    return result.output("assess_support", AssessSupportOutput), script
 
 
 def test_one_call_sees_the_source_and_the_summary():
     _, script = check(ISSUES)
 
-    (prompt,) = script.prompts["commissions_check"]
+    (prompt,) = script.prompts["assess_support"]
     assert SOURCE in prompt
     assert SUMMARY in prompt
     assert "{transcript}" not in prompt and "{note}" not in prompt
 
 
 def test_calls_haiku_at_medium_effort():
-    script = Script(commissions_check=ISSUES)
+    script = Script(assess_support=ISSUES)
     _, client = run([CHECK], script)
 
     (request,) = client.requests
@@ -94,13 +94,13 @@ def test_a_quote_that_is_not_in_the_summary_gets_one_retry():
     invented = issue("She has a fever", "unsupported", 80, "critical")
     out, script = check([issues_reply(invented), ISSUES])
 
-    assert len(script.prompts["commissions_check"]) == 2
-    assert "quote is not in the note" in script.prompts["commissions_check"][1]
+    assert len(script.prompts["assess_support"]) == 2
+    assert "quote is not in the note" in script.prompts["assess_support"][1]
     assert [i.quote for i in out.commissions] == [DOSE, EXAM]
 
 
 def test_an_unusable_reply_after_the_retry_is_an_error():
-    with pytest.raises(ModelFailureError, match="commissions_check"):
+    with pytest.raises(ModelFailureError, match="assess_support"):
         check("not json")
 
 

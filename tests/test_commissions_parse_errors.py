@@ -7,7 +7,9 @@ from typing import Any
 import pytest
 
 from groundline_core._core import ParseError
-from groundline_core._evaluators.commissions.stages.check import parse_commissions
+from groundline_core._evaluators.commissions.stages.assess_support_quick import (
+    parse_commissions,
+)
 from groundline_core._evaluators.commissions.stages.refute import parse_support
 from tests.commissions_helpers import DOSE, DOSE_SOURCE, SUMMARY, issue
 from tests.omission_helpers import SOURCE

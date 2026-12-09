@@ -64,15 +64,15 @@ Set the two optional overrides below in `.env` or the shell; shell values take
 precedence. Leave them unset to use the defaults in
 [`_settings.py`](src/groundline_core/_settings.py).
 
-### Overall check limit
+### Overall evaluation limit
 
-The 120-second limit covers the entire check, including authentication, model
+The 120-second limit covers the entire evaluation, including authentication, model
 calls and retries. It applies to the API, CLI and Python evaluations.
 
 To change the limit, add this line to `.env`:
 
 ```dotenv
-GROUNDLINE_CHECK_TIMEOUT_SECONDS=180
+GROUNDLINE_EVALUATION_TIMEOUT_SECONDS=180
 ```
 
 ### Model retries
@@ -92,22 +92,22 @@ in the required format. This can happen even with `GROUNDLINE_MODEL_MAX_ATTEMPTS
 that setting controls retries after temporary failures, not requests to fix
 the format of an answer.
 
-A higher attempt limit allows more retries, but does not extend the overall check
+A higher attempt limit allows more retries, but does not extend the overall evaluation
 limit.
 
 ### Other limits
 
 Each model attempt has a 60-second limit. One model call, including all its
-attempts and retry waits, has a 120-second limit. Increasing the overall check
+attempts and retry waits, has a 120-second limit. Increasing the overall evaluation
 limit does not increase either limit. A model call stops sooner if the overall
-check runs out of time.
+evaluation runs out of time.
 
 Database operations also have their own time limits. The model and database
 limits are defined on the `Settings` class in
 [`src/groundline_core/_settings.py`](src/groundline_core/_settings.py).
 
 See [API statuses and errors](README.md#statuses-and-errors) for response codes
-and the cost implications of failed checks. Python configuration behavior is
+and the cost implications of failed evaluations. Python configuration behavior is
 documented on [`evaluate()`](src/groundline_core/_evaluate.py) and
 [`AnthropicClient`](src/groundline_core/_clients/anthropic.py).
 
@@ -117,7 +117,7 @@ The API limits request bodies to keep a single upload from using too much memory
 The same limit applies to every HTTP path and method, including public endpoints,
 unknown routes and new routes added later.
 
-Both check endpoints also limit the number of Unicode characters in source and
+Both evaluation endpoints also limit the number of Unicode characters in source and
 summary after JSON decoding. The body limit counts the bytes sent, including
 JSON structure and escaping. These limits control how much text the API accepts. Models have their own
 limits, measured in tokens rather than characters, and the instructions sent
@@ -147,7 +147,7 @@ GROUNDLINE_MAX_SOURCE_CHARS=100000
 
 This example allows a 10 MiB body and up to 100,000 source characters, while
 leaving the summary limit at its default. Exported shell values take precedence
-over `.env`, just as they do for the check timeout and retry settings.
+over `.env`, just as they do for the evaluation timeout and retry settings.
 
 Setting values must be positive ASCII decimal integers, without spaces, signs,
 underscores, fractions or exponents. Invalid configuration stops API startup
@@ -191,7 +191,7 @@ If you changed the Dockerfile, `compose.yaml`, `.dockerignore`, the dependencies
 make docker-smoke
 ```
 
-The smoke test uses `compose.smoke.yaml` to add a mock Anthropic HTTP service, dummy credentials and an explicit Anthropic base URL pointing to the mock. It keeps the normal app image and startup, checks health/readiness and API-key persistence, then calls both evaluators and checks their findings, preset identity and model-call counts. Presets, prompts and the rubric load from the built image; only the smoke-test support script is mounted. It needs no real Anthropic API key or paid model calls, and CI runs the same script. Health/readiness and authentication probes run on the host through the published Docker port; evaluator checks run inside the app container against the same mock service.
+The smoke test uses `compose.smoke.yaml` to add a mock Anthropic HTTP service, dummy credentials and an explicit Anthropic base URL pointing to the mock. It keeps the normal app image and startup, checks health/readiness and API-key persistence, then calls both evaluators and checks their findings, built-in evaluator identity and model-call counts. Built-in configurations, prompts and the rubric load from the built image; only the smoke-test support script is mounted. It needs no real Anthropic API key or paid model calls, and CI runs the same script. Health/readiness and authentication probes run on the host through the published Docker port; evaluations run inside the app container against the same mock service.
 
 If you run the image with your own `docker run`, publish the port on `127.0.0.1`, as in `-p 127.0.0.1:8001:8000`. A plain `-p 8000:8000` lets anyone on your network reach the API, even past firewalls such as ufw on Linux.
 
@@ -253,13 +253,13 @@ A major Postgres upgrade, such as 18 to 19, uses the same commands: back up, che
 
 There are three test suites. They differ in what they use for Postgres and Claude, so run each one when your change calls for it:
 
-- **`make test-fast`** runs every test except the two groups below, with fakes in place of Postgres and Claude: a fake Claude returns recorded replies, and API keys are kept in memory. It covers the pipeline steps, the API's endpoints and errors, the CLI, the schemas, the replayed preset runs, and the checks of `compose.yaml`, the Terraform files and the AWS scripts. It needs nothing running and costs nothing. Run it before every push; `make check` runs it too.
+- **`make test-fast`** runs every test except the two groups below, with fakes in place of Postgres and Claude: a fake Claude returns recorded replies, and API keys are kept in memory. It covers the pipeline steps, the API's endpoints and errors, the CLI, the schemas, the replayed built-in evaluator runs, and the checks of `compose.yaml`, the Terraform files and the AWS scripts. It needs nothing running and costs nothing. Run it before every push; `make check` runs it too.
 - **`make test-db`** starts Postgres, then runs the tests that need a real one: storing API keys and checking them on requests, the migrations and the schema, `/ready`, and `groundline-core keys`. Run it when you change the tables, migrations, API keys or authentication. Each run creates its own throwaway database and drops it afterwards.
-- **`make test-live`** runs the tests that call the real Anthropic API, for about $0.09 a run. Run it when you change what groundline sends to the model: a prompt, the rubric, a preset, model settings or the Anthropic client.
+- **`make test-live`** runs the tests that call the real Anthropic API, for about $0.09 a run. Run it when you change what groundline sends to the model: a prompt, the rubric, an evaluator configuration, model settings or the Anthropic client.
 
 None of them starts the Docker stack, runs `terraform test` or touches AWS: `make docker-smoke`, `make infra-check` and `make aws-smoke` do that.
 
-`make core-check` builds the wheel and the sdist and checks that they hold only the package, its license, notice and readme, and the packaging metadata (no `.env`, tests or other local files), and that a wheel built from the sdist has the same files. Anything inside `src/groundline_core/` counts as package, so on your own machine an untracked scratch file there is built in without a complaint; release runs build from a clean checkout. It then installs the wheel with no extras, once with pip and once with uv pip, and checks that every built-in preset and profile loads (which reads every prompt and rubric), that both schema files are there, that the library loads without the server or CLI packages, and that the command and the API say which extra to install. It also type-checks `scripts/library_typing_check.py`, a file that uses only the public names, with pyright strict against each install, so a public name or result field whose type callers can't see fails it. Run it when you change the dependencies in `pyproject.toml`, what `groundline_core` imports when it loads, the public interface, or the files the package ships. CI runs it on every PR, and the library's release workflow runs it on the files it uploads (`--dist`) and on the copy it installs back from TestPyPI (`--from-index`).
+`make core-check` builds the wheel and the sdist and checks that they hold only the package, its license, notice and readme, and the packaging metadata (no `.env`, tests or other local files), and that a wheel built from the sdist has the same files. Anything inside `src/groundline_core/` counts as package, so on your own machine an untracked scratch file there is built in without a complaint; release runs build from a clean checkout. It then installs the wheel with no extras, once with pip and once with uv pip, and checks that every built-in evaluator and profile loads (which reads every prompt and rubric), that both schema files are there, that the library loads without the server or CLI packages, and that the command and the API say which extra to install. It also type-checks `scripts/library_typing_check.py`, a file that uses only the public names, with pyright strict against each install, so a public name or result field whose type callers can't see fails it. Run it when you change the dependencies in `pyproject.toml`, what `groundline_core` imports when it loads, the public interface, or the files the package ships. CI runs it on every PR, and the library's release workflow runs it on the files it uploads (`--dist`) and on the copy it installs back from TestPyPI (`--from-index`).
 
 `tests/test_docs_examples.py` runs every Python block in the library guide (`docs/library.md`) and the README as written, each in its own `python -I` process, against a local fake of Anthropic's Messages API (`ANTHROPIC_BASE_URL`), so it costs nothing. The examples read `transcript.txt` and `note.txt`, which the test fills with the sample consultation in `tests/omission_helpers.py`, and the fake's replies quote it. In the guide, a block that isn't Python needs `<!-- not run: why -->` on the line above it. When you add an example, make it complete, imports included, so it runs as written.
 
@@ -267,7 +267,7 @@ CI runs the fast and database tests on every PR, but never the live tests.
 
 `tests/https_smoke.py` is an executable integration harness, invoked by `make https-smoke`, rather than a pytest suite. It lives beside the other Docker smoke harness and uses the runtime Python image pinned in `Dockerfile`.
 
-If you change a prompt, the rubric or a step's logic, expect `tests/test_parity.py`, `tests/test_parity_commissions.py` and `tests/test_parity_commissions_lean.py` to fail. They replay recorded runs of the measured presets, so a failure means `omission_all_opus`, `commission_quick` or `commission_reverse_lean` no longer matches its measured results.
+If you change a prompt, the rubric or a step's logic, expect `tests/test_parity.py`, `tests/test_parity_commissions.py` and `tests/test_parity_commissions_lean.py` to fail. They replay recorded runs of the measured built-in evaluators, so a failure means `omission_all_opus`, `commission_quick` or `commission_reverse_lean` no longer matches its measured results.
 
 ### API behavior suite
 
@@ -313,11 +313,11 @@ uv run pre-commit run secrets-history --hook-stage manual --all-files
 
 ## Editor schemas
 
-The YAML profiles, pipeline specs and presets are checked against generated JSON schemas. After changing the profile model or a stage implementation's settings, regenerate them (a test fails until you do):
+The YAML profiles and evaluator configurations are checked against generated JSON schemas. After changing the profile model or a stage implementation's settings, regenerate them (a test fails until you do):
 
 ```sh
 uv run python -m groundline_core.profiles.schema
-uv run python -m groundline_core.presets.schema
+uv run python -m groundline_core.builtin_configs.schema
 ```
 
 ## API docs
@@ -336,7 +336,7 @@ make generate-sdk
 
 It writes the API's description to `packages/groundline-client/openapi.json`, clears `_generated/`, and runs the generator, which is pinned in `uv.lock`. Changing the app's version also changes `openapi.json`, so regenerate then too. Upgrading the generator means changing its pin in `packages/groundline-client/pyproject.toml`, running `uv lock`, and regenerating, in one PR.
 
-CI guards the SDK with two jobs and with tests. `make sdk-check` regenerates the SDK into a temporary folder and fails if the result differs from the files on disk. It changes nothing in your working tree, so you can run it any time. `make sdk-install-check` builds the wheel and the sdist, fails if either holds anything but the package (a `.env`, tests, caches, backup copies or other local files), installs the wheel into clean environments with pip and with uv pip, and fails if it pulls in `groundline-core`'s packages (the pipelines, the Anthropic SDK or the server). The release workflow runs the same script on its built files and on the wheel it downloads back from TestPyPI. `tests/test_sdk_spec.py` checks that `openapi.json` is what the export writes from the app (the API's description with the default limits and without request-field defaults, so `/docs` shows defaults that the file doesn't), and the tests in `packages/groundline-client/tests/` check that every endpoint has a generated function and models. `tests/test_sdk_contract.py` runs the real app under uvicorn on a loopback port, with the model and the API-key storage faked, and calls it with the real `GroundlineClient` for both check endpoints, sync and async, so an API change that breaks the SDK fails there. It lives in `tests/` because the SDK package can't depend on `groundline-core`. `packages/groundline-client/tests/test_readme_examples.py` runs every Python block in the SDK README as written, against the SDK's fake server. That server speaks plain HTTP, so the test switches `allow_insecure_http` on, except in a block that makes no call. A comment on the line above a block changes that: `<!-- not run: why -->` shows the block without running it (every block that isn't Python needs one), and `<!-- fake: 429 -->` makes the fake answer every check with a 429, so the example's `except RateLimitError` branch runs, and `<!-- run: makes no call -->` runs a block that only creates a client and checks that it calls nothing, so a renamed argument still fails it. When you add an example to the README, make it complete (imports and sample text included) so it runs as written.
+CI guards the SDK with two jobs and with tests. `make sdk-check` regenerates the SDK into a temporary folder and fails if the result differs from the files on disk. It changes nothing in your working tree, so you can run it any time. `make sdk-install-check` builds the wheel and the sdist, fails if either holds anything but the package (a `.env`, tests, caches, backup copies or other local files), installs the wheel into clean environments with pip and with uv pip, and fails if it pulls in `groundline-core`'s packages (the pipelines, the Anthropic SDK or the server). The release workflow runs the same script on its built files and on the wheel it downloads back from TestPyPI. `tests/test_sdk_spec.py` checks that `openapi.json` is what the export writes from the app (the API's description with the default limits and without request-field defaults, so `/docs` shows defaults that the file doesn't), and the tests in `packages/groundline-client/tests/` check that every endpoint has a generated function and models. `tests/test_sdk_contract.py` runs the real app under uvicorn on a loopback port, with the model and the API-key storage faked, and calls it with the real `GroundlineClient` for both evaluation endpoints, sync and async, so an API change that breaks the SDK fails there. It lives in `tests/` because the SDK package can't depend on `groundline-core`. `packages/groundline-client/tests/test_readme_examples.py` runs every Python block in the SDK README as written, against the SDK's fake server. That server speaks plain HTTP, so the test switches `allow_insecure_http` on, except in a block that makes no call. A comment on the line above a block changes that: `<!-- not run: why -->` shows the block without running it (every block that isn't Python needs one), and `<!-- fake: 429 -->` makes the fake answer every check with a 429, so the example's `except RateLimitError` branch runs, and `<!-- run: makes no call -->` runs a block that only creates a client and checks that it calls nothing, so a renamed argument still fails it. When you add an example to the README, make it complete (imports and sample text included) so it runs as written.
 
 To try the SDK against your local server, start it with `make dev` (see [Getting started](#getting-started)) and run this in another terminal. `/health` is public, so any placeholder key works and nothing costs money. Use `127.0.0.1` or `localhost`: `make dev` doesn't listen on `[::1]`.
 
@@ -356,7 +356,7 @@ The generated code is exempt from ruff's style and formatting rules, since the g
 
 ## Protecting an endpoint
 
-To require an API key on a route, add `dependencies=[Depends(require_api_key)]` from `groundline_core.auth`, and `responses=PROTECTED_RESPONSES` from `groundline_core.api.common` to document the 401 and 503. `POST /v1/omissions` and `POST /v1/commissions` pass `responses=check_responses(...)` instead, which documents every error status a check can answer, with a labeled example of each. It builds the route's default preset, so the 502 examples name the first stage that calls a model, at that model's price, and the 503 example lists the stages that need the Anthropic API key. For `/v1/commissions` that is `commission_quick`; a `commission_reverse_lean` request names its own stages. To use the key's metadata in the handler, take it as a parameter instead: `api_key: Annotated[APIKeyInfo, Depends(require_api_key)]`.
+To require an API key on a route, add `dependencies=[Depends(require_api_key)]` from `groundline_core.auth`, and `responses=PROTECTED_RESPONSES` from `groundline_core.api.common` to document the 401 and 503. `POST /v1/omissions` and `POST /v1/commissions` pass `responses=evaluation_responses(...)` instead, which documents every error status a check can answer, with a labeled example of each. It builds the route's default evaluator, so the 502 examples name the first stage that calls a model, at that model's price, and the 503 example lists the stages that need the Anthropic API key. For `/v1/commissions` that is `commission_quick`; a `commission_reverse_lean` request names its own stages. To use the key's metadata in the handler, take it as a parameter instead: `api_key: Annotated[APIKeyInfo, Depends(require_api_key)]`.
 
 Every route needs it except probes such as `/health` and `/ready` and the docs pages ([ADR 0012](docs/adr/0012-only-probes-and-docs-pages-are-public.md)). A test in `tests/test_api_auth.py` lists the public probes and fails if any other route lacks an API key.
 
@@ -431,15 +431,15 @@ Dockerfile                 the app image
 docs/                      the library guide (library.md), the AWS guide, decision records (adr/)
 compose.yaml               the stack: Postgres, the setup service and the app
 src/groundline_core/       a leading underscore marks the library's internals (ADR 0018)
-  _core/                   the pipeline framework: steps, registry, specs, runner, cache, costs
+  _core/                   the pipeline framework: steps, registry, evaluator configurations, runner, cache, costs
   _clients/                the Anthropic client
   db/                      the database: tables, migrations, connection check, setup
-  _evaluators/             what the checks share, and the registry of built-in checks
-  _evaluators/omissions/   the omission check
-  _evaluators/commissions/ the commission check
+  _evaluators/             what the evaluators share, and the registry of built-in evaluators
+  _evaluators/omissions/   the omission evaluator
+  _evaluators/commissions/ the commission evaluator
   profiles/clinical/       the clinical profile: prompts, severity rubric, disclaimer sentence
-  presets/                 validated pipeline specs (omission_all_opus, commission_quick,
-                           commission_reverse_lean)
+  builtin_configs/         the built-in evaluators' configurations (omission_all_opus,
+                           commission_quick, commission_reverse_lean)
   __init__.py              the public interface: the names library callers import
   _evaluate.py             evaluate(): the entry point the CLI and API share
   _result.py, _findings.py the result evaluate() returns, and how findings are built from a run

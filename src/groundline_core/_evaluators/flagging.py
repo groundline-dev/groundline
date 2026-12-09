@@ -2,7 +2,7 @@
 critical confidence reaches the threshold for flagging. No model calls.
 
 A threshold is only meaningful for the pipeline it was calibrated on, so it lives
-in the pipeline spec. Each evaluator subclasses `FlaggingStep` with its own highest
+in the pipeline config. Each evaluator subclasses `FlaggingStep` with its own highest
 critical confidence and its own calibrated default threshold.
 """
 

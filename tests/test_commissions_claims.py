@@ -1,4 +1,4 @@
-"""The lean preset's claims step: one call lists every claim the summary makes."""
+"""The lean evaluator's claims step: one call lists every claim the summary makes."""
 
 import pytest
 

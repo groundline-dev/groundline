@@ -30,11 +30,19 @@ _Avoid_: key (on its own), token, access key, client key
 The secret groundline itself uses to call Claude. Always called by its full name, so it isn't confused with an API key.
 _Avoid_: API key (on its own), key
 
-## The omission check
+## Detection
+
+**Detection**:
+The work of identifying omissions or commissions in a summary against its source. Omission detection identifies facts the summary leaves out or only partly records. Commission detection identifies claims the source does not support.
+_Avoid_: check (as a noun), verification
+
+**Evaluation**:
+One execution of an evaluator on a source and summary.
+_Avoid_: run, check (as a noun)
 
 **Evaluator**:
-One kind of check run on a summary. The omission check is the first, and the commission check is the second.
-_Avoid_: metric, scorer
+A configured procedure that performs detection, such as omission_all_opus or commission_quick. The omission evaluator is the first, and the commission evaluator is the second.
+_Avoid_: metric, scorer, evaluator type, check (as a noun)
 
 **Fact**:
 A single point from the source that a complete summary should record, with a quote from the source as its evidence. Its counterpart on the summary side is a claim.
@@ -45,11 +53,11 @@ A fact the summary leaves out or only partly records.
 _Avoid_: gap, miss
 
 **Commission**:
-A claim in the summary that the source doesn't support, whether it contradicts the source or isn't in it at all. A fact recorded wrongly, such as a wrong dose, is a commission; the omission check may also report the correct fact as partial or absent.
+A claim in the summary that the source doesn't support, whether it contradicts the source or isn't in it at all. A fact recorded wrongly, such as a wrong dose, is a commission; omission detection may also report the correct fact as partial or absent.
 _Avoid_: hallucination, inaccuracy, accuracy error
 
 **Finding**:
-One omission or commission, as a check reports it. The term is broader than either on purpose, so a future pipeline that runs both checks together can return both kinds in one list.
+One omission or commission, as an evaluator reports it. The term is broader than either on purpose, so a future evaluator that detects both can return both kinds in one list.
 _Avoid_: issue (an issue is also a tracker ticket)
 
 **Claim**:
@@ -65,7 +73,7 @@ Whether the source supports a claim: supported, unsupported or contradicted. A c
 _Avoid_: label, status, result
 
 **Unsupported confidence**:
-How sure the check is that the source does not support a claim, from 0 to 1.
+How sure the evaluator is that the source does not support a claim, from 0 to 1.
 _Avoid_: not_supported_confidence, probability, score
 
 **Severity**:
@@ -73,15 +81,15 @@ How much it would matter if a fact were left out of the summary, or a claim in i
 _Avoid_: importance, priority
 
 **Verdict**:
-The outcome a check reached for one fact or one claim: for a fact, whether the summary records it (present, partial or absent); for a claim, its support verdict. A finding's verdict is partial or absent for an omission, and unsupported or contradicted for a commission.
+The outcome an evaluator reached for one fact or one claim: for a fact, whether the summary records it (present, partial or absent); for a claim, its support verdict. A finding's verdict is partial or absent for an omission, and unsupported or contradicted for a commission.
 _Avoid_: label, status, result
 
 **Missing confidence**:
-How sure the check is that a fact is missing from the summary, from 0 to 1.
+How sure the evaluator is that a fact is missing from the summary, from 0 to 1.
 _Avoid_: p_missing, probability, score
 
 **Confidence**:
-How sure the check is of a finding, from 0 to 1: its missing confidence for an omission, its unsupported confidence for a commission.
+How sure the evaluator is of a finding, from 0 to 1: its missing confidence for an omission, its unsupported confidence for a commission.
 _Avoid_: probability, score
 
 **Refute**:
@@ -93,7 +101,7 @@ The highest confidence among a summary's critical findings, with each partial om
 _Avoid_: alarm score, risk score
 
 **Threshold for flagging**:
-The number, set in advance, at or above which the highest critical confidence flags a summary. It belongs to the pipeline it was calibrated on.
+The number, set in advance, at or above which the highest critical confidence flags a summary. It belongs to the evaluator configuration it was calibrated on.
 _Avoid_: threshold level, cut-off
 
 **Flagged**:
@@ -117,51 +125,47 @@ The one sentence a domain profile adds to the disclaimer, after its first senten
 _Avoid_: profile sentence
 
 **Omission score**:
-A summary's highest critical confidence from the omission check, turned around and rescaled to run from 0 to 1, so that higher is better and a score below 0.5 means the summary is flagged.
+A summary's highest critical confidence from omission detection, turned around and rescaled to run from 0 to 1, so that higher is better and a score below 0.5 means the summary is flagged.
 _Avoid_: highest critical confidence (that is the number before rescaling), completeness, note score
 
 **Commission score**:
-The same rescaled measure, calculated from the commission check's highest critical confidence.
+The same rescaled measure, calculated from commission detection's highest critical confidence.
 _Avoid_: highest critical confidence, hallucination score, accuracy score
 
-## Pipelines
+## Evaluators and their configuration
 
 **Pipeline**:
-An ordered set of stages that together carry out a check.
+The ordered stages an evaluator runs.
 _Avoid_: workflow, chain
 
 **Step**:
-A role a stage can fill in a pipeline, such as extract, rank, check or refute, with a fixed kind of output.
-_Avoid_: phase (and stage, which is a step's place in one pipeline)
+A named job with a fixed output type across implementations, such as extract, rank, assess_coverage or refute.
+_Avoid_: phase, role (and stage, which is a step's place in one pipeline)
 
 **Implementation**:
-One interchangeable way of doing a step, such as checking with one model rather than another.
+One interchangeable way of doing a step, such as assessing coverage with one model rather than another.
 _Avoid_: variant, strategy, backend
 
 **Stage**:
 One step in a particular pipeline, with its chosen implementation and settings, switched on or off.
-_Avoid_: step (a step is the role; a stage is its use in one pipeline)
+_Avoid_: step (a step is the job; a stage is its use in one pipeline)
 
-**Pipeline spec**:
-The saved description of a pipeline: its domain profile and its stages.
-_Avoid_: config, recipe
+**Evaluator configuration**:
+The saved description of an evaluator: its stages with their implementations and settings, and the domain profile it is meant for. It also holds the threshold for flagging.
+_Avoid_: spec, pipeline spec, recipe
 
-**Full check**:
-A pipeline that ends in a flag, a score and findings for one check: the flagging step plus the steps the check's findings come from. `evaluate` runs only full checks.
-_Avoid_: complete pipeline, valid spec
+**Built-in evaluator**:
+An evaluator that ships with groundline. Its measured results hold only while nothing that affects detection is changed.
+_Avoid_: preset, template, default pipeline
 
-**Preset**:
-A pipeline spec that ships with groundline.
-_Avoid_: template, default pipeline
+**Matching built-in evaluator**:
+The built-in evaluator whose configuration a run used unchanged, if any. A run matches only if nothing that affects detection was changed, including the threshold for flagging; a domain profile's name and its disclaimer sentence don't affect detection.
+_Avoid_: validated preset, matched preset, approved pipeline
 
-**Validated preset**:
-A preset whose results have been measured. A run counts as using it only if nothing that affects the check was changed, including the threshold for flagging.
-_Avoid_: approved pipeline, certified pipeline
-
-## When a check can't finish
+## When an evaluation can't finish
 
 **Setup error**:
-Something about how groundline or a client of it is set up stops it from working, such as a pipeline spec that isn't a full check, a missing or rejected Anthropic API key, settings that can't be read, or a bad URL, key or option when creating an SDK client. Trying again won't help until the setup is fixed.
+Something about how groundline or a client of it is set up stops it from working, such as an evaluator configuration that can't produce a result, a missing or rejected Anthropic API key, settings that can't be read, or a bad URL, key or option when creating an SDK client. Trying again won't help until the setup is fixed.
 _Avoid_: configuration error, config error
 
 **Invalid input**:
@@ -169,7 +173,7 @@ A source or summary that can't be checked, such as an empty one.
 _Avoid_: bad request, validation error (the API's names for its own rejections)
 
 **Model failure**:
-A check stopped because the model couldn't give a usable answer in time: Anthropic's API kept failing, the model declined, its reply stayed unusable, or the time limit ran out. Trying again later may work.
+An evaluation stopped because the model couldn't give a usable answer in time: Anthropic's API kept failing, the model declined, its reply stayed unusable, or the time limit ran out. Trying again later may work.
 _Avoid_: upstream error, API error (the API is groundline's own)
 
 ## Running groundline
@@ -206,12 +210,12 @@ _Avoid_: redeploy, update
 
 **SDK**:
 The separate package a developer installs to call a deployment's API from their own code. It is built from the API's description, so it can't disagree with the API.
-_Avoid_: library (that is `groundline-core`, which runs checks in-process), API client, wrapper
+_Avoid_: library (that is `groundline-core`, which runs evaluations in-process), API client, wrapper
 
 **Client**:
 The one object a developer creates to use the SDK, given a deployment's address and an API key. `groundline-client` is only the SDK's package name; it is not a **Client**.
 _Avoid_: connection, session, wrapper
 
 **Model client**:
-What a caller of the library can pass to make the model calls itself, in place of groundline's own calls to Claude with an Anthropic API key. A fake one lets an app's tests run checks without paying for them.
+What a caller of the library can pass to make the model calls itself, in place of groundline's own calls to Claude with an Anthropic API key. A fake one lets an app's tests run evaluations without paying for them.
 _Avoid_: client (on its own), custom client

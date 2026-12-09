@@ -1,7 +1,7 @@
 import json
 
 from groundline_core._evaluators.commissions.models import (
-    CommissionsCheckOutput,
+    AssessSupportOutput,
     CommissionsRefuteOutput,
 )
 from tests.commissions_helpers import (
@@ -40,7 +40,7 @@ CLEAR_FLAG = support_reply(("q1", True, "take motrin 600 mg every 6 hours"))
 def refute(
     reply: str, check: str = ISSUES, enabled: bool = True
 ) -> tuple[CommissionsRefuteOutput, Script]:
-    script = Script(commissions_check=check, commissions_refute=reply)
+    script = Script(assess_support=check, commissions_refute=reply)
     result, _ = run([CHECK, {**REFUTE, "enabled": enabled}], script)
     return result.output("commissions_refute", CommissionsRefuteOutput), script
 
@@ -104,20 +104,20 @@ def test_with_no_commission_at_all_there_is_no_call():
     assert out.commissions == [] and out.cleared == []
 
 
-def test_switched_off_passes_the_check_commissions_through():
-    script = Script(commissions_check=ISSUES)
+def test_switched_off_passes_the_assessed_commissions_through():
+    script = Script(assess_support=ISSUES)
     result, client = run([CHECK, {**REFUTE, "enabled": False}], script)
 
     assert len(client.requests) == 1  # just the check
     assert (
         result.output("commissions_refute", CommissionsRefuteOutput).commissions
-        == result.output("commissions_check", CommissionsCheckOutput).commissions
+        == result.output("assess_support", AssessSupportOutput).commissions
     )
     assert result.stages["commissions_refute"].status == "disabled"
 
 
 def test_refute_calls_haiku_at_medium_effort():
-    script = Script(commissions_check=ISSUES, commissions_refute=KEEP_FLAG)
+    script = Script(assess_support=ISSUES, commissions_refute=KEEP_FLAG)
     _, client = run([CHECK, REFUTE], script)
 
     assert [(r.model, r.effort) for r in client.requests] == [
@@ -137,7 +137,7 @@ def test_the_prompt_block_is_json_the_model_can_read():
     assert DOSE_SOURCE not in block  # refute is never shown the check's evidence
 
 
-# --- the lean preset's refute: every flagged claim, by its own id ----------------
+# --- the lean evaluator's refute: every flagged claim, by its own id ----------------
 
 LEAN_CLEAR_DOSE = support_reply(("c2", False, None), ("c3", True, DOSE_SOURCE))
 

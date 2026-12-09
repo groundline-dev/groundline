@@ -4,9 +4,9 @@ The highest critical confidence is the highest unsupported confidence among the
 critical commissions still flagged after refute; 0 if there are none. The summary
 is flagged when it reaches the threshold for flagging.
 
-A threshold is only meaningful for the pipeline it was calibrated on, so it lives
-in the pipeline spec. The quick preset's threshold, 0.85, was fixed in advance on
-development pairs.
+A threshold is only meaningful for the evaluator configuration it was calibrated
+on, so it lives there. The quick evaluator's threshold, 0.85, was fixed in
+advance on development pairs.
 """
 
 from typing import ClassVar

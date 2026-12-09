@@ -198,7 +198,7 @@ class APIKeys:
             # database's statement_timeout separately bounds each query/lock wait.
             async with acquisition:
                 async with self._engine.begin() as connection:
-                    # Keep only the enclosing authentication/check deadline here.
+                    # Keep only the enclosing authentication/evaluation deadline here.
                     # Each statement gets its own query allowance in _query().
                     end = min(
                         total_end, asyncio.get_running_loop().time() + remaining()

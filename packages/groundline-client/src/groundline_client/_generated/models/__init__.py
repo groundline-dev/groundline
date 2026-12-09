@@ -3,7 +3,7 @@
 from .commissions_flagging import CommissionsFlagging
 from .commissions_metadata import CommissionsMetadata
 from .commissions_request import CommissionsRequest
-from .commissions_request_preset import CommissionsRequestPreset
+from .commissions_request_evaluator import CommissionsRequestEvaluator
 from .commissions_response import CommissionsResponse
 from .counts import Counts
 from .error_body import ErrorBody
@@ -25,7 +25,7 @@ __all__ = (
     "CommissionsFlagging",
     "CommissionsMetadata",
     "CommissionsRequest",
-    "CommissionsRequestPreset",
+    "CommissionsRequestEvaluator",
     "CommissionsResponse",
     "Counts",
     "ErrorBody",

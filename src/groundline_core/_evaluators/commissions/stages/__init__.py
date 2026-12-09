@@ -1,7 +1,7 @@
-"""The commission check's stage implementations, one module per step."""
+"""Commission detection's stage implementations, one module per step."""
 
-from groundline_core._evaluators.commissions.stages.check import (
-    CommissionsCheckLLMQuick,
+from groundline_core._evaluators.commissions.stages.assess_support_quick import (
+    AssessSupportLLMQuick,
 )
 from groundline_core._evaluators.commissions.stages.claims import CommissionsClaimsLLM
 from groundline_core._evaluators.commissions.stages.flagging import (
@@ -12,13 +12,13 @@ from groundline_core._evaluators.commissions.stages.refute import (
     CommissionsRefuteLLMFlagged,
 )
 from groundline_core._evaluators.commissions.stages.support import (
-    CommissionsCheckLLMSupport,
+    AssessSupportLLMSupport,
 )
 
 __all__ = [
     "FlaggingCriticalUnsupportedMax",
-    "CommissionsCheckLLMQuick",
-    "CommissionsCheckLLMSupport",
+    "AssessSupportLLMQuick",
+    "AssessSupportLLMSupport",
     "CommissionsClaimsLLM",
     "CommissionsRefuteLLM",
     "CommissionsRefuteLLMFlagged",

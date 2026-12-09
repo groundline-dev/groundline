@@ -1,6 +1,6 @@
 """Refute: a second look at every flagged fact, which can only clear a flag.
 
-Facts the check marked partial or absent go, in one call, to a model asked to
+Facts the assessment marked partial or absent go, in one call, to a model asked to
 find them in the summary. A verdict changes to present only when the model
 quotes at least three words that really are in the summary and says the whole
 fact is there. Nothing is ever made worse, so the summary is still flagged when part of
@@ -24,7 +24,7 @@ from groundline_core._core import (
     words,
 )
 from groundline_core._evaluators.omissions.models import (
-    CheckOutput,
+    AssessCoverageOutput,
     RankOutput,
     RefuteEntry,
     RefuteOutput,
@@ -44,7 +44,7 @@ class RefuteAnswer(BaseModel):
 class RefuteLLM(PromptImplementation):
     name: ClassVar[str] = "refute.llm"
     step: ClassVar[str] = "refute"
-    reads: ClassVar[tuple[str, ...]] = ("rank", "check")
+    reads: ClassVar[tuple[str, ...]] = ("rank", "assess_coverage")
     uses: ClassVar[tuple[InputName, ...]] = ("summary",)
     can_disable: ClassVar[bool] = True
 
@@ -55,7 +55,7 @@ class RefuteLLM(PromptImplementation):
         return (self.prompt,)
 
     async def run(self, ctx: StageContext) -> RefuteOutput:
-        verdicts = ctx.output("check", CheckOutput).verdicts
+        verdicts = ctx.output("assess_coverage", AssessCoverageOutput).verdicts
         facts = {f.id: f for f in ctx.output("rank", RankOutput).facts}
         flagged = [v for v in verdicts if v.label != "present"]
         if not flagged:
@@ -68,7 +68,10 @@ class RefuteLLM(PromptImplementation):
         return apply_refute(verdicts, answers, ctx.summary)
 
     def passthrough(self, ctx: StageContext) -> RefuteOutput:
-        return RefuteOutput(verdicts=ctx.output("check", CheckOutput).verdicts, log=[])
+        return RefuteOutput(
+            verdicts=ctx.output("assess_coverage", AssessCoverageOutput).verdicts,
+            log=[],
+        )
 
 
 def parse_refute(reply: str, ids: list[str]) -> dict[str, RefuteAnswer]:

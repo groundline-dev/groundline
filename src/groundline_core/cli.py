@@ -1,12 +1,12 @@
 """The `groundline-core` command line.
 
     uv run groundline-core omissions SOURCE SUMMARY [options]
-    uv run groundline-core commissions SOURCE SUMMARY [--preset NAME] [options]
+    uv run groundline-core commissions SOURCE SUMMARY [--evaluator NAME] [options]
 
-Exit codes: 0 = checked and not flagged, 1 = checked and flagged,
-2 = couldn't check (bad arguments or files, invalid pipeline or profile,
-missing or rejected API key, a failed stage, an unwritable --json path, or
-any unexpected error). Only a finished check that flags the summary exits with 1.
+Exit codes: 0 = evaluated and not flagged, 1 = evaluated and flagged,
+2 = couldn't evaluate (bad arguments or files, invalid evaluator configuration
+or profile, missing or rejected API key, a failed stage, an unwritable --json path, or
+any unexpected error). Only a finished evaluation that flags the summary exits with 1.
 """
 
 import json
@@ -29,32 +29,32 @@ from groundline_core._core import (
     ModelClient,
     ModelFailureError,
     file_line,
+    load_evaluator_config,
     load_profile,
-    load_spec,
     redact_keys,
     summarize_usage,
 )
 from groundline_core._core.file_problems import os_reason, read_text
 from groundline_core._disclaimer import SHORT_DISCLAIMER
 from groundline_core._evaluate import (
-    DEFAULT_COMMISSIONS_PRESET,
-    DEFAULT_PRESET,
-    CommissionPreset,
+    DEFAULT_COMMISSIONS_EVALUATOR,
+    DEFAULT_OMISSIONS_EVALUATOR,
+    CommissionEvaluator,
     EvaluationResult,
     evaluate_sync,
 )
 from groundline_core._evaluators.commissions import report as commissions_report
 from groundline_core._evaluators.omissions import report as omissions_report
 from groundline_core._evaluators.report import result_json, usage_text
-from groundline_core._findings import CHECK_NAMES, evaluation_type_of
-from groundline_core._result import EvaluationType
+from groundline_core._findings import DETECTION_NAMES, detects_of
+from groundline_core._result import ErrorType
 from groundline_core._settings import ENV_FILE
+from groundline_core.builtin_configs import load_builtin_config
 from groundline_core.command import EXIT_ERROR, EXIT_FLAGGED, EXIT_NOT_FLAGGED
 from groundline_core.keys_cli import app as keys_app
-from groundline_core.presets import load_preset
 
 app = typer.Typer(
-    help="Check AI-written summaries against their source.",
+    help="Evaluate AI-written summaries against their source.",
     epilog=SHORT_DISCLAIMER,
     no_args_is_help=True,
     pretty_exceptions_enable=False,
@@ -86,10 +86,10 @@ def cache_dir() -> Path:
 
 @app.callback()
 def main() -> None:
-    """Check AI-written summaries against their source."""
+    """Evaluate AI-written summaries against their source."""
 
 
-# The arguments and options every check command takes.
+# The arguments and options every detection command takes.
 
 SourceArg = Annotated[
     Path,
@@ -100,37 +100,44 @@ SourceArg = Annotated[
 SummaryArg = Annotated[
     Path,
     typer.Argument(
-        exists=True, dir_okay=False, help="The summary to check, e.g. a clinical note."
+        exists=True,
+        dir_okay=False,
+        help="The summary to evaluate, e.g. a clinical note.",
     ),
 ]
-OmissionsPipelineOpt = Annotated[
+OmissionsConfigOpt = Annotated[
     Path | None,
     typer.Option(
         exists=True,
         dir_okay=False,
-        help=f"A pipeline spec file to run instead of the {DEFAULT_PRESET} preset.",
+        help=(
+            "An evaluator configuration file to run instead of the built-in "
+            f"{DEFAULT_OMISSIONS_EVALUATOR}."
+        ),
     ),
 ]
-CommissionsPipelineOpt = Annotated[
+CommissionsConfigOpt = Annotated[
     Path | None,
     typer.Option(
         exists=True,
         dir_okay=False,
-        help="A pipeline spec file to run instead of a preset.",
+        help="An evaluator configuration file to run instead of a built-in evaluator.",
     ),
 ]
-COMMISSION_PRESETS: tuple[str, ...] = get_args(CommissionPreset)
-CommissionsPresetOpt = Annotated[
+COMMISSION_EVALUATORS: tuple[str, ...] = get_args(CommissionEvaluator)
+CommissionsEvaluatorOpt = Annotated[
     str | None,
     typer.Option(
         metavar="<name>",
         help=(
-            "Which validated preset to run: "
+            "Which built-in evaluator to run: "
             + " or ".join(
-                f"{name} (the default)" if name == DEFAULT_COMMISSIONS_PRESET else name
-                for name in COMMISSION_PRESETS
+                f"{name} (the default)"
+                if name == DEFAULT_COMMISSIONS_EVALUATOR
+                else name
+                for name in COMMISSION_EVALUATORS
             )
-            + ". The lean preset isn't confirmed to its pre-registered standard "
+            + ". The lean evaluator isn't confirmed to its pre-registered standard "
             "(see the README)."
         ),
         show_default=False,
@@ -141,7 +148,7 @@ ProfileOpt = Annotated[
     typer.Option(
         exists=True,
         file_okay=False,
-        help="A domain profile folder, instead of the pipeline's built-in one.",
+        help="A domain profile folder, instead of the evaluator's built-in one.",
     ),
 ]
 CacheOpt = Annotated[
@@ -157,18 +164,21 @@ JsonOpt = Annotated[
 
 
 @dataclass(frozen=True)
-class Check:
-    """What differs between the checks: the preset they run, which check a
-    pipeline must carry out, and how the report is written."""
+class DetectionCommand:
+    """What differs between the detection commands: the built-in evaluator they run,
+    which kind of detection a configuration must perform, and how the report is
+    written."""
 
-    preset: str
-    evaluation_type: EvaluationType
+    evaluator: str
+    detects: ErrorType
     render: Callable[..., str]
 
 
-OMISSIONS = Check(DEFAULT_PRESET, "omissions", omissions_report.render_report)
-COMMISSIONS = Check(
-    DEFAULT_COMMISSIONS_PRESET, "commissions", commissions_report.render_report
+OMISSIONS = DetectionCommand(
+    DEFAULT_OMISSIONS_EVALUATOR, "omissions", omissions_report.render_report
+)
+COMMISSIONS = DetectionCommand(
+    DEFAULT_COMMISSIONS_EVALUATOR, "commissions", commissions_report.render_report
 )
 
 
@@ -176,14 +186,16 @@ COMMISSIONS = Check(
 def omissions(
     source: SourceArg,
     summary: SummaryArg,
-    pipeline: OmissionsPipelineOpt = None,
+    config: OmissionsConfigOpt = None,
     profile: ProfileOpt = None,
     cache: CacheOpt = False,
     json_path: JsonOpt = None,
 ) -> None:
     """Find the facts a summary leaves out, and whether to flag it."""
     _finish(
-        lambda: _check(OMISSIONS, source, summary, pipeline, profile, cache, json_path)
+        lambda: _run_detection(
+            OMISSIONS, source, summary, config, profile, cache, json_path
+        )
     )
 
 
@@ -191,8 +203,8 @@ def omissions(
 def commissions(
     source: SourceArg,
     summary: SummaryArg,
-    preset: CommissionsPresetOpt = None,
-    pipeline: CommissionsPipelineOpt = None,
+    evaluator: CommissionsEvaluatorOpt = None,
+    config: CommissionsConfigOpt = None,
     profile: ProfileOpt = None,
     cache: CacheOpt = False,
     json_path: JsonOpt = None,
@@ -200,11 +212,11 @@ def commissions(
     """Find the claims in a summary that the source doesn't support, and whether
     to flag it."""
     _finish(
-        lambda: _check(
-            _commissions_check(preset, pipeline),
+        lambda: _run_detection(
+            _commissions_command(evaluator, config),
             source,
             summary,
-            pipeline,
+            config,
             profile,
             cache,
             json_path,
@@ -219,7 +231,7 @@ class UsageError(Exception):
 
 
 class JSONWriteError(Exception):
-    """The `--json` file couldn't be written. The check itself finished, and its
+    """The `--json` file couldn't be written. The evaluation itself finished, and its
     report has already been printed. The message names the file; `path` is its
     full path, which the CLI prints on a `File:` line of its own."""
 
@@ -228,21 +240,25 @@ class JSONWriteError(Exception):
         self.path = path.absolute()
 
 
-def _commissions_check(preset: str | None, pipeline: Path | None) -> Check:
-    """The commission check with the preset the caller chose, if any. Raises
-    before anything runs if it is unknown or comes with a pipeline spec file."""
-    if preset is None:
+def _commissions_command(
+    evaluator: str | None, config: Path | None
+) -> DetectionCommand:
+    """The commission command with the built-in evaluator the caller chose, if any.
+    Raises before anything runs if it is unknown or comes with a configuration
+    file."""
+    if evaluator is None:
         return COMMISSIONS
-    if pipeline:
+    if config:
         raise UsageError(
-            "use --preset or --pipeline, not both: "
-            "a pipeline spec file replaces the preset."
+            "use --evaluator or --config, not both: "
+            "an evaluator configuration file replaces the built-in evaluator."
         )
-    if preset not in COMMISSION_PRESETS:
+    if evaluator not in COMMISSION_EVALUATORS:
         raise UsageError(
-            f"unknown preset '{preset}'. Use {' or '.join(COMMISSION_PRESETS)}."
+            f"unknown evaluator '{evaluator}'. "
+            f"Use {' or '.join(COMMISSION_EVALUATORS)}."
         )
-    return replace(COMMISSIONS, preset=preset)
+    return replace(COMMISSIONS, evaluator=evaluator)
 
 
 class _WarningLines(logging.Handler):
@@ -257,7 +273,7 @@ class _WarningLines(logging.Handler):
 
 
 def _finish(run: Callable[[], int]) -> None:
-    """Run a check and exit with its code. Every error becomes exit code 2:
+    """Run an evaluation and exit with its code. Every error becomes exit code 2:
     exit code 1 means "flagged", so nothing else may end with it, not even a
     bug. Python's own exit code for an uncaught error is 1."""
     library_logs = logging.getLogger("groundline")
@@ -271,12 +287,12 @@ def _finish(run: Callable[[], int]) -> None:
 
 
 def _exit_code(run: Callable[[], int]) -> int:
-    """The check's exit code, or EXIT_ERROR after printing what stopped it."""
+    """The evaluation's exit code, or EXIT_ERROR after printing what stopped it."""
     try:
         return run()
     except (GroundlineError, UsageError, JSONWriteError) as error:
         # Every message is redacted here, including the CLI's own errors, which
-        # can quote a name from a spec file; file_line redacts its own line.
+        # can quote a name from a config file; file_line redacts its own line.
         # SetupError and JSONWriteError carry the full path of the file at
         # fault; the others have none. A --json file was never written, so it
         # isn't marked "(not found)".
@@ -297,22 +313,27 @@ def _exit_code(run: Callable[[], int]) -> int:
     return EXIT_ERROR
 
 
-def _check(
-    check: Check,
+def _run_detection(
+    command: DetectionCommand,
     source: Path,
     summary: Path,
-    pipeline: Path | None,
+    config_file: Path | None,
     profile: Path | None,
     cache: bool,
     json_path: Path | None,
 ) -> int:
-    """Run the check, print the report, and return the exit code."""
-    spec = load_spec(pipeline) if pipeline else load_preset(check.preset)
-    evaluation_type = evaluation_type_of(spec)
-    if evaluation_type != check.evaluation_type:
+    """Run the detection, print the report, and return the exit code."""
+    config = (
+        load_evaluator_config(config_file)
+        if config_file
+        else load_builtin_config(command.evaluator)
+    )
+    detects = detects_of(config)
+    if detects != command.detects:
         raise UsageError(
-            f"pipeline '{spec.name}' carries out the {CHECK_NAMES[evaluation_type]}: "
-            f"run it with groundline-core {evaluation_type}"
+            f"evaluator configuration '{config.name}' performs "
+            f"{DETECTION_NAMES[detects]}: "
+            f"run it with groundline-core {detects}"
         )
     domain = load_profile(profile) if profile else None
 
@@ -325,7 +346,7 @@ def _check(
     result = evaluate_sync(
         _input_text(source),
         _input_text(summary),
-        spec=spec,
+        config=config,
         profile=domain,
         cache=stage_cache,
         client=make_client(),
@@ -334,7 +355,9 @@ def _check(
     seconds = time.perf_counter() - started
 
     typer.echo(
-        check.render(result, source=source.name, summary=summary.name, seconds=seconds)
+        command.render(
+            result, source=source.name, summary=summary.name, seconds=seconds
+        )
     )
     # Keep links whole: no breaks at hyphens or inside long words.
     disclaimer = textwrap.fill(

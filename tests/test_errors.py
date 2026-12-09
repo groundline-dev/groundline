@@ -13,13 +13,13 @@ import httpx2
 import pytest
 
 import groundline_core as gl
-from groundline_core import evaluate, evaluate_sync, load_preset
+from groundline_core import evaluate, evaluate_sync, load_builtin_config
 from groundline_core._core import (
     Effort,
     FileCache,
     ModelReply,
+    load_evaluator_config,
     load_profile,
-    load_spec,
 )
 from groundline_core._core.errors import file_line
 from tests.anthropic_helpers import api_error, fake_anthropic, message
@@ -32,7 +32,7 @@ SENTINEL_KEY = "sk-ant-sentinel-0123456789"
 PUBLIC_BASES = {
     "GroundlineError": ("Exception",),
     "SetupError": ("GroundlineError",),
-    "SpecError": ("SetupError", "ValueError"),
+    "EvaluatorConfigError": ("SetupError", "ValueError"),
     "ProfileError": ("SetupError", "ValueError"),
     "MissingAPIKeyError": ("SetupError",),
     "APIKeyRejectedError": ("SetupError",),
@@ -50,7 +50,7 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Keep the developer's key, settings and .env out of these tests, and make a
     model call fail at its first attempt instead of waiting to retry."""
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("GROUNDLINE_CHECK_TIMEOUT_SECONDS", raising=False)
+    monkeypatch.delenv("GROUNDLINE_EVALUATION_TIMEOUT_SECONDS", raising=False)
     monkeypatch.setenv("GROUNDLINE_MODEL_MAX_ATTEMPTS", "1")
     monkeypatch.chdir(tmp_path)
 
@@ -84,13 +84,13 @@ def test_the_public_errors_form_one_tree_under_groundline_error():
 # --- setup errors --------------------------------------------------------------
 
 
-def test_a_spec_file_that_cannot_be_read_names_the_file_only_in_path(tmp_path: Path):
+def test_a_config_file_that_cannot_be_read_names_the_file_only_in_path(tmp_path: Path):
     path = tmp_path / "specs" / "mine.yaml"
     path.parent.mkdir()
     path.write_text("name: [unclosed\n")
 
-    with pytest.raises(gl.SpecError) as error:
-        load_spec(path)
+    with pytest.raises(gl.EvaluatorConfigError) as error:
+        load_evaluator_config(path)
 
     assert error.value.path == path.absolute()
     assert "mine.yaml" in str(error.value)
@@ -110,7 +110,7 @@ def test_a_profile_that_cannot_be_loaded_is_a_setup_error_with_its_path(
     assert_safe(error.value, folder / "profile.yaml")
 
 
-@pytest.mark.parametrize("kind", ["spec", "profile"])
+@pytest.mark.parametrize("kind", ["config", "profile"])
 @pytest.mark.parametrize(
     "text",
     [
@@ -130,33 +130,33 @@ def test_a_profile_that_cannot_be_loaded_is_a_setup_error_with_its_path(
         "key as a value of the wrong type",
     ],
 )
-def test_a_spec_or_profile_error_never_repeats_what_the_file_holds(
+def test_a_config_or_profile_error_never_repeats_what_the_file_holds(
     kind: str, text: str, tmp_path: Path
 ):
     folder = tmp_path / "mine"
     folder.mkdir()
     path = folder / "profile.yaml"
     path.write_text(text)
-    load = load_spec if kind == "spec" else load_profile
+    load = load_evaluator_config if kind == "config" else load_profile
 
     with pytest.raises(gl.SetupError) as error:
-        load(path if kind == "spec" else folder)
+        load(path if kind == "config" else folder)
 
     assert_safe(error.value, path)
 
 
-def test_a_key_pasted_as_a_name_in_a_spec_is_redacted():
-    preset = load_preset("omission_all_opus")
+def test_a_key_pasted_as_a_name_in_a_config_is_redacted():
+    evaluator = load_builtin_config("omission_all_opus")
     stages = [
         stage.model_copy(update={"implementation": SENTINEL_KEY})
         if stage.step == "rank"
         else stage
-        for stage in preset.stages
+        for stage in evaluator.stages
     ]
-    spec = preset.model_copy(update={"stages": stages})
+    config = evaluator.model_copy(update={"stages": stages})
 
-    with pytest.raises(gl.SpecError) as error:
-        evaluate_sync(SOURCE, SUMMARY, spec=spec, client=FakeClient([]))
+    with pytest.raises(gl.EvaluatorConfigError) as error:
+        evaluate_sync(SOURCE, SUMMARY, config=config, client=FakeClient([]))
 
     assert "unknown implementation '<redacted key>'" in str(error.value)
     assert all(SENTINEL_KEY not in problem for problem in error.value.problems)
@@ -205,28 +205,30 @@ def test_a_profile_text_file_that_is_missing_is_named_without_its_folders(
     assert "private-folder-name" not in str(error.value)
 
 
-def test_a_spec_error_names_the_field_at_fault(tmp_path: Path):
+def test_a_config_error_names_the_field_at_fault(tmp_path: Path):
     path = tmp_path / "mine.yaml"
     path.write_text(f"name: mine\nstages: []\nnot_a_field: {SENTINEL_KEY}\n")
 
-    with pytest.raises(gl.SpecError) as error:
-        load_spec(path)
+    with pytest.raises(gl.EvaluatorConfigError) as error:
+        load_evaluator_config(path)
 
     assert "mine.yaml: not_a_field: Extra inputs are not permitted" in (
         error.value.problems
     )
 
 
-@pytest.mark.parametrize("kind", ["spec", "profile"])
-def test_a_spec_or_profile_that_is_not_utf8_is_a_setup_error(kind: str, tmp_path: Path):
+@pytest.mark.parametrize("kind", ["config", "profile"])
+def test_a_config_or_profile_that_is_not_utf8_is_a_setup_error(
+    kind: str, tmp_path: Path
+):
     folder = tmp_path / "mine"
     folder.mkdir()
     path = folder / "profile.yaml"
     path.write_bytes(b"name: caf\xe9\n")
-    load = load_spec if kind == "spec" else load_profile
+    load = load_evaluator_config if kind == "config" else load_profile
 
     with pytest.raises(gl.SetupError) as error:
-        load(path if kind == "spec" else folder)
+        load(path if kind == "config" else folder)
 
     assert error.value.path == path.absolute()
     assert "profile.yaml" in str(error.value)
@@ -279,7 +281,7 @@ def test_a_setting_with_a_bad_value_is_a_settings_error_without_the_value(
 ):
     env_file = tmp_path / "config" / "app.env"
     env_file.parent.mkdir()
-    env_file.write_text(f"GROUNDLINE_CHECK_TIMEOUT_SECONDS={SENTINEL_KEY}\n")
+    env_file.write_text(f"GROUNDLINE_EVALUATION_TIMEOUT_SECONDS={SENTINEL_KEY}\n")
 
     with pytest.raises(gl.SettingsError) as error:
         evaluate_sync(SOURCE, SUMMARY, env_file=env_file)
@@ -336,12 +338,14 @@ def test_a_source_or_summary_that_cannot_be_checked_is_invalid_input(
     assert_safe(error.value)
 
 
-def test_invalid_input_is_reported_before_a_bad_spec():
-    preset = load_preset("omission_all_opus")
-    spec = preset.model_copy(update={"stages": preset.stages[:1]})  # extract only
+def test_invalid_input_is_reported_before_a_bad_config():
+    evaluator = load_builtin_config("omission_all_opus")
+    config = evaluator.model_copy(
+        update={"stages": evaluator.stages[:1]}
+    )  # extract only
 
     with pytest.raises(gl.InvalidInputError):
-        evaluate_sync(SOURCE, "", spec=spec, client=FakeClient([]))
+        evaluate_sync(SOURCE, "", config=config, client=FakeClient([]))
 
 
 # --- model failures ----------------------------------------------------------
@@ -389,7 +393,7 @@ def test_a_reply_that_stays_unusable_is_a_model_failure_without_its_text():
 def test_a_model_that_never_answers_ends_in_a_model_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("GROUNDLINE_CHECK_TIMEOUT_SECONDS", "0.01")
+    monkeypatch.setenv("GROUNDLINE_EVALUATION_TIMEOUT_SECONDS", "0.01")
     check = evaluate(SOURCE, SUMMARY, client=HungClient())
 
     with pytest.raises(gl.ModelTimeoutError):
@@ -413,7 +417,7 @@ class FailingClient:
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can write to any folder")
-def test_a_cache_that_cannot_be_written_warns_and_the_check_still_finishes(
+def test_a_cache_that_cannot_be_written_warns_and_the_evaluation_still_finishes(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ):
     locked = tmp_path / "locked"

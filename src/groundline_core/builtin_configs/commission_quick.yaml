@@ -1,11 +1,11 @@
-# yaml-language-server: $schema=pipeline.schema.json
-# The quick commission check, with the clinical profile.
+# yaml-language-server: $schema=evaluator_config.schema.json
+# The quick commission evaluator, with the clinical profile.
 #
 # This is the configuration omission-pipeline measured, so its results only hold
 # while every setting here, and the clinical profile's prompts, stay unchanged.
 #
 # One Claude Haiku 5.5 call lists the summary's claims that the source doesn't
-# support. Refute, which re-checks the critical ones, was not part of the
+# support. Refute, which takes a second look at the critical ones, was not part of the
 # measured configuration and is switched off. The threshold for flagging was fixed
 # in advance on 30 development pairs.
 #
@@ -13,19 +13,19 @@
 #   151 caught, 1/110 clean notes flagged, about $0.001 per note
 #   ($0.002 per pair).
 #
-# Every setting is written out, so the preset doesn't change if a default does.
+# Every setting is written out, so the evaluator doesn't change if a default does.
 
 name: commission_quick
 profile: clinical
 description: >-
-  Quick commission check (one Haiku call that lists the unsupported or
+  Quick commission evaluator (one Haiku call that lists the unsupported or
   contradicted claims, refute off, flagging). Measured on 172 held-out commission
   pairs: 151 caught, 1/110 clean notes flagged, about $0.001 per note. It
   passed its pre-registered test.
 
 stages:
-  - step: commissions_check
-    implementation: commissions_check.llm_quick
+  - step: assess_support
+    implementation: assess_support.llm_quick
     settings:
       {model: claude-haiku-5-5, effort: medium, max_tokens: 16000, prompt: quick_check_v1}
 

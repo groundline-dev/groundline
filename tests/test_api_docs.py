@@ -9,7 +9,10 @@ from fastapi.testclient import TestClient
 from openapi_spec_validator import validate
 
 from groundline_core._disclaimer import SHORT_DISCLAIMER
-from groundline_core._evaluate import DEFAULT_COMMISSIONS_PRESET, DEFAULT_PRESET
+from groundline_core._evaluate import (
+    DEFAULT_COMMISSIONS_EVALUATOR,
+    DEFAULT_OMISSIONS_EVALUATOR,
+)
 from groundline_core._evaluators.flagging import calculate_score
 from groundline_core._evaluators.omissions.stages.flagging import PARTIAL_WEIGHT
 from groundline_core.api.commissions import CommissionsRequest, CommissionsResponse
@@ -17,7 +20,7 @@ from groundline_core.api.common import ApiModel, ErrorBody, InvalidRequestBody
 from groundline_core.api.errors import DATABASE_UNAVAILABLE
 from groundline_core.api.omissions import OmissionsRequest, OmissionsResponse
 from groundline_core.app import app
-from groundline_core.presets import load_preset
+from groundline_core.builtin_configs import load_builtin_config
 from tests.auth_helpers import ENDPOINTS, HEADERS, FakeKeys
 from tests.disclaimer_helpers import clinical_disclaimer, one_line
 
@@ -58,7 +61,7 @@ def test_the_docs_intro_carries_the_short_disclaimer_and_asks_to_show_the_field(
 
 
 @pytest.mark.parametrize("model", ["OmissionsResponse", "CommissionsResponse"])
-def test_each_checks_example_shows_the_clinical_disclaimer(model: str):
+def test_each_evaluators_example_shows_the_clinical_disclaimer(model: str):
     metadata = schema["components"]["schemas"][model]["examples"][0]["metadata"]
 
     assert metadata.get("disclaimer") == clinical_disclaimer(), metadata
@@ -91,7 +94,7 @@ def _resolve(ref: dict[str, Any]) -> dict[str, Any]:
         ("/v1/commissions", CommissionsRequest, CommissionsResponse),
     ],
 )
-def test_each_check_has_a_valid_example_request_and_response(
+def test_each_evaluator_has_a_valid_example_request_and_response(
     path: str, request_model: type[ApiModel], response_model: type[ApiModel]
 ):
     operation = schema["paths"][path]["post"]
@@ -189,7 +192,7 @@ def test_each_score_is_defined_in_the_docs(model: str, empty_case: str):
 
 
 @pytest.mark.parametrize("path", CHECKS)
-def test_each_check_has_a_valid_example_for_every_error(path: str):
+def test_each_evaluator_has_a_valid_example_for_every_error(path: str):
     responses = schema["paths"][path]["post"]["responses"]
 
     assert set(responses) == {
@@ -241,7 +244,7 @@ def test_a_401_documents_its_bearer_challenge():
 
 
 @pytest.mark.parametrize("path", CHECKS)
-def test_a_checks_503_documents_the_header_that_stops_retries(path: str):
+def test_an_evaluators_503_documents_the_header_that_stops_retries(path: str):
     response = schema["paths"][path]["post"]["responses"]["503"]
 
     assert "X-Should-Retry" in response.get("headers", {})
@@ -249,15 +252,17 @@ def test_a_checks_503_documents_the_header_that_stops_retries(path: str):
 
 
 @pytest.mark.parametrize(
-    ("path", "preset"),
+    ("path", "evaluator"),
     [
-        ("/v1/omissions", DEFAULT_PRESET),
-        ("/v1/commissions", DEFAULT_COMMISSIONS_PRESET),
+        ("/v1/omissions", DEFAULT_OMISSIONS_EVALUATOR),
+        ("/v1/commissions", DEFAULT_COMMISSIONS_EVALUATOR),
     ],
 )
-def test_each_checks_502_examples_name_its_own_first_stage(path: str, preset: str):
-    spec = load_preset(preset)
-    stage = next(s.step for s in spec.stages if s.enabled and "model" in s.settings)
+def test_each_evaluators_502_examples_name_its_own_first_stage(
+    path: str, evaluator: str
+):
+    config = load_builtin_config(evaluator)
+    stage = next(s.step for s in config.stages if s.enabled and "model" in s.settings)
     response = schema["paths"][path]["post"]["responses"]["502"]
     examples = list(response["content"]["application/json"]["examples"].values())
 
@@ -275,25 +280,25 @@ def test_the_503_example_names_the_stages_needing_the_anthropic_key(path: str):
     assert "(no price" not in str(schema["paths"][path]["post"]["responses"]["502"])
 
 
-def test_the_commissions_docs_offer_both_presets_with_quick_as_the_default():
+def test_the_commissions_docs_offer_both_evaluators_with_quick_as_the_default():
     operation = schema["paths"]["/v1/commissions"]["post"]
     body = _resolve(operation["requestBody"]["content"]["application/json"]["schema"])
-    preset = body["properties"]["preset"]
+    evaluator = body["properties"]["evaluator"]
 
-    assert preset["enum"] == ["commission_quick", "commission_reverse_lean"]
-    assert preset["default"] == DEFAULT_COMMISSIONS_PRESET
-    assert "preset" not in body.get("required", [])
-    # Where a caller chooses, the docs say which presets passed their
+    assert evaluator["enum"] == ["commission_quick", "commission_reverse_lean"]
+    assert evaluator["default"] == DEFAULT_COMMISSIONS_EVALUATOR
+    assert "evaluator" not in body.get("required", [])
+    # Where a caller chooses, the docs say which evaluators passed their
     # pre-registered tests: quick did, lean didn't (ADR 0017).
-    assert "It passed its pre-registered test." in preset["description"]
-    assert "isn't confirmed to that standard" in preset["description"]
-    for name in preset["enum"]:
+    assert "It passed its pre-registered test." in evaluator["description"]
+    assert "isn't confirmed to that standard" in evaluator["description"]
+    for name in evaluator["enum"]:
         assert name in operation["description"]
-    assert "an unknown `preset`" in operation["responses"]["422"]["description"]
+    assert "an unknown `evaluator`" in operation["responses"]["422"]["description"]
 
 
 @pytest.mark.parametrize("route", ["/v1/omissions", "/v1/commissions"])
-def test_check_documents_gateway_timeout_with_a_safe_example(route: str):
+def test_evaluation_documents_gateway_timeout_with_a_safe_example(route: str):
     from groundline_core.app import app
 
     responses = app.openapi()["paths"][route]["post"]["responses"]

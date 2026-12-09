@@ -105,10 +105,10 @@ def sync_detailed(
 
      Find the facts a summary leaves out, and whether to flag it.
 
-    Runs the validated all-Opus omission check, which costs about $0.21 for a
+    Runs the built-in all-Opus omission evaluator, which costs about $0.21 for a
     typical clinical note. Set the client timeout above the configured
-    whole-check limit, which defaults to 120 seconds, to allow time for request
-    and response transfer. Answers 200 for every finished check, flagged or
+    whole-evaluation limit, which defaults to 120 seconds, to allow time for request
+    and response transfer. Answers 200 for every finished evaluation, flagged or
     not.
 
     Args:
@@ -142,10 +142,10 @@ def sync(
 
      Find the facts a summary leaves out, and whether to flag it.
 
-    Runs the validated all-Opus omission check, which costs about $0.21 for a
+    Runs the built-in all-Opus omission evaluator, which costs about $0.21 for a
     typical clinical note. Set the client timeout above the configured
-    whole-check limit, which defaults to 120 seconds, to allow time for request
-    and response transfer. Answers 200 for every finished check, flagged or
+    whole-evaluation limit, which defaults to 120 seconds, to allow time for request
+    and response transfer. Answers 200 for every finished evaluation, flagged or
     not.
 
     Args:
@@ -174,10 +174,10 @@ async def asyncio_detailed(
 
      Find the facts a summary leaves out, and whether to flag it.
 
-    Runs the validated all-Opus omission check, which costs about $0.21 for a
+    Runs the built-in all-Opus omission evaluator, which costs about $0.21 for a
     typical clinical note. Set the client timeout above the configured
-    whole-check limit, which defaults to 120 seconds, to allow time for request
-    and response transfer. Answers 200 for every finished check, flagged or
+    whole-evaluation limit, which defaults to 120 seconds, to allow time for request
+    and response transfer. Answers 200 for every finished evaluation, flagged or
     not.
 
     Args:
@@ -209,10 +209,10 @@ async def asyncio(
 
      Find the facts a summary leaves out, and whether to flag it.
 
-    Runs the validated all-Opus omission check, which costs about $0.21 for a
+    Runs the built-in all-Opus omission evaluator, which costs about $0.21 for a
     typical clinical note. Set the client timeout above the configured
-    whole-check limit, which defaults to 120 seconds, to allow time for request
-    and response transfer. Answers 200 for every finished check, flagged or
+    whole-evaluation limit, which defaults to 120 seconds, to allow time for request
+    and response transfer. Answers 200 for every finished evaluation, flagged or
     not.
 
     Args:

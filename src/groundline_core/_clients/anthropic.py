@@ -96,7 +96,7 @@ class AnthropicClient:
 
         `key_path` is the `.env` file the key came from, if any, for a rejected
         key's error to point at. `max_retries=N` allows N+1
-        total groundline attempts, bounded by model and enclosing check limits.
+        total groundline attempts, bounded by model and enclosing evaluation limits.
         SDK retries are disabled so all attempts and waits share those limits.
         """
         self._key_path = key_path
@@ -188,11 +188,11 @@ class AnthropicClient:
                 "or change the stage's model setting.",
             ) from None
         except anthropic.NotFoundError as error:
-            # The model named in the spec doesn't exist, or has been retired:
-            # trying again won't help until the spec changes.
+            # The model named in the config doesn't exist, or has been retired:
+            # trying again won't help until the config changes.
             raise SetupError(
                 f"the Anthropic API has no model {model} ({error.status_code}).\n"
-                "  Fix: change the stage's model setting in the pipeline spec."
+                "  Fix: change the stage's model setting in the pipeline config."
             ) from None
         except anthropic.APIError as error:
             raise ModelFailureError(_sdk_failure_text(error)) from None

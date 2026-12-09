@@ -1,6 +1,6 @@
 # Using groundline from Python
 
-The `groundline-core` package runs groundline's checks inside your own Python code: the omission check, which reports the important facts a summary leaves out, and the commission check, which reports the claims in a summary that its source doesn't support. The [README](../README.md) explains how each check works and how well it did on its benchmark. Read its [Disclaimer](../README.md#disclaimer) before relying on a result.
+The `groundline-core` package runs groundline's evaluators inside your own Python code: the omission evaluator, which reports the important facts a summary leaves out, and the commission evaluator, which reports the claims in a summary that its source doesn't support. The [README](../README.md) explains how each evaluator works and how well it did on its benchmark. Read its [Disclaimer](../README.md#disclaimer) before relying on a result.
 
 groundline is research code, **not for clinical use**, and must not be used with real patient data yet.
 
@@ -16,11 +16,11 @@ groundline can be used three ways, and they differ in who pays for the model cal
 | CLI (`groundline-core omissions` or `commissions`) | You, with your own Anthropic API key | From your machine to Anthropic. Also onto your disk: into a cache if you pass `--cache`, and into the `--json` file if you pass one |
 | API (over HTTP, or from Python with the [SDK](../packages/groundline-client/README.md)) | Whoever runs the deployment, with its Anthropic API key | From your app to the deployment, and from there to Anthropic. The deployment's database holds API-key hashes and metadata, not your text ([ADR 0009](adr/0009-the-database-holds-no-patient-data.md)) |
 
-Use the library when a Python app should run checks with its own Anthropic API key, the CLI to check files from a terminal or a script, and the API when several apps, or apps in other languages, should share one deployment and its Anthropic API key.
+Use the library when a Python app should run evaluations with its own Anthropic API key, the CLI to evaluate files from a terminal or a script, and the API when several apps, or apps in other languages, should share one deployment and its Anthropic API key.
 
 ## Install
 
-The package needs Python 3.13 or later. A plain install brings only what the checks need: `anthropic`, `pydantic-settings` and `pyyaml`. Add an extra for the rest:
+The package needs Python 3.13 or later. A plain install brings only what evaluations need: `anthropic`, `pydantic-settings` and `pyyaml`. Add an extra for the rest:
 
 <!-- not run: installs the package -->
 ```sh
@@ -38,15 +38,15 @@ uv add groundline-core
 
 The package is installed as `groundline-core` and imported as `groundline_core`, because an unrelated project already uses the name `groundline` on PyPI ([ADR 0016](adr/0016-published-as-groundline-core.md)). Without the `cli` extra, the `groundline-core` command says which extra to install, and so does importing `groundline_core.app` without the `server` extra.
 
-## Run a check
+## Run an evaluation
 
-The examples below check the summary in `note.txt` against its source in `transcript.txt`, as for the built-in clinical profile, so put your own text in those two files. They take the Anthropic API key from `ANTHROPIC_API_KEY` in the environment (see [The Anthropic API key](#the-anthropic-api-key) for the other ways).
+The examples below evaluate the summary in `note.txt` against its source in `transcript.txt`, as for the built-in clinical profile, so put your own text in those two files. They take the Anthropic API key from `ANTHROPIC_API_KEY` in the environment (see [The Anthropic API key](#the-anthropic-api-key) for the other ways).
 
-**Each run costs money:** about $0.21 for the omission check on a typical clinical note, and about $0.001 for the quick commission check.
+**Each run costs money:** about $0.21 for the omission evaluator on a typical clinical note, and about $0.001 for the quick commission evaluator.
 
-### The omission check
+### The omission evaluator
 
-`evaluate_sync` runs the omission check unless you pass another spec:
+`evaluate_sync` runs the omission evaluator unless you pass another configuration:
 
 ```python
 from pathlib import Path
@@ -63,24 +63,24 @@ for finding in result.findings:
     print(finding.severity, finding.verdict, finding.confidence, finding.statement)
 print(result.counts)  # for example: total=35 present=29 partial=3 absent=3
 print(result.flagging)  # highest_critical_confidence=0.97 threshold_for_flagging=0.9
-print(result.validated_preset)  # "omission_all_opus", or None for a changed pipeline
+print(result.matching_builtin_evaluator)  # "omission_all_opus", or None for a changed configuration
 print(result.usage.cost_usd)
 ```
 
-### The commission check
+### The commission evaluator
 
-For the commission check, pass its preset as the `spec`. The result has the same fields, and `counts` is `None`:
+For the commission evaluator, pass its configuration as `config`. The result has the same fields, and `counts` is `None`:
 
 ```python
 from pathlib import Path
 
-from groundline_core import DEFAULT_COMMISSIONS_PRESET, evaluate_sync, load_preset
+from groundline_core import DEFAULT_COMMISSIONS_EVALUATOR, evaluate_sync, load_builtin_config
 
 transcript_text = Path("transcript.txt").read_text()
 note_text = Path("note.txt").read_text()
 
 result = evaluate_sync(
-    transcript_text, note_text, spec=load_preset(DEFAULT_COMMISSIONS_PRESET)
+    transcript_text, note_text, config=load_builtin_config(DEFAULT_COMMISSIONS_EVALUATOR)
 )
 
 print(result.flagged, result.score)
@@ -88,7 +88,7 @@ for finding in result.findings:
     print(finding.severity, finding.verdict, finding.confidence, finding.statement)
 ```
 
-`DEFAULT_COMMISSIONS_PRESET` is the quick check. To run the lean one, pass `load_preset("commission_reverse_lean")`. It costs about $0.14 a note and isn't confirmed to its pre-registered standard (see the [README](../README.md#how-it-works)).
+`DEFAULT_COMMISSIONS_EVALUATOR` is the quick evaluator. To run the lean one, pass `load_builtin_config("commission_reverse_lean")`. It costs about $0.14 a note and isn't confirmed to its pre-registered standard (see the [README](../README.md#how-it-works)).
 
 ### From async code
 
@@ -112,13 +112,13 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-The commission check works the same way:
+The commission evaluator works the same way:
 
 ```python
 import asyncio
 from pathlib import Path
 
-from groundline_core import DEFAULT_COMMISSIONS_PRESET, evaluate, load_preset
+from groundline_core import DEFAULT_COMMISSIONS_EVALUATOR, evaluate, load_builtin_config
 
 
 async def main() -> None:
@@ -126,7 +126,7 @@ async def main() -> None:
     note_text = Path("note.txt").read_text()
 
     result = await evaluate(
-        transcript_text, note_text, spec=load_preset(DEFAULT_COMMISSIONS_PRESET)
+        transcript_text, note_text, config=load_builtin_config(DEFAULT_COMMISSIONS_EVALUATOR)
     )
     print(result.flagged, result.score)
 
@@ -136,9 +136,9 @@ asyncio.run(main())
 
 ### What the result holds
 
-The fields mean what the API's do (see [Findings](../README.md#findings) and [Scores](../README.md#scores)), and `None` stands for the API's `null`. What the API puts in `metadata` is in separate fields in Python: `flagging`, `usage`, `pipeline` (the name of the pipeline that ran), `validated_preset` (the preset it matched) and `disclaimer` (the [Disclaimer](../README.md#disclaimer), to show with the result). `result.run` holds every step's output for inspection; its shape follows the pipeline's steps and may change without notice.
+The fields mean what the API's do (see [Findings](../README.md#findings) and [Scores](../README.md#scores)), and `None` stands for the API's `null`. What the API puts in `metadata` is in separate fields in Python: `flagging`, `usage`, `evaluator` (the name of the evaluator that ran), `matching_builtin_evaluator` (the built-in evaluator it matched) and `disclaimer` (the [Disclaimer](../README.md#disclaimer), to show with the result). `result.run` holds every step's output for inspection; its shape follows the pipeline's steps and may change without notice.
 
-A check can take a while, because it makes several model calls, and stops with `ModelTimeoutError` at its time limit: 120 seconds, unless `GROUNDLINE_CHECK_TIMEOUT_SECONDS` in the environment or the `env_file` says otherwise. A spec has to make one full check: the flagging step, plus the steps one check's findings come from. Anything else raises `SpecError` before the Anthropic API key is looked up or a model is called. `evaluate` and `evaluate_sync` also accept `profile`, `cache` and `registry`, but those take internal types, so they aren't part of the public interface yet.
+An evaluation can take a while, because it makes several model calls, and stops with `ModelTimeoutError` at its time limit: 120 seconds, unless `GROUNDLINE_EVALUATION_TIMEOUT_SECONDS` in the environment or the `env_file` says otherwise. A configuration has to make one complete detection: the `flagging` step, plus the steps one kind of detection reads its findings from. Omission detection needs `score` and `rank`, and commission detection needs `commissions_refute`, each with the steps it reads. A configuration with the steps of both, or of neither, raises `EvaluatorConfigError` before the Anthropic API key is looked up or a model is called. `evaluate` and `evaluate_sync` also accept `profile`, `cache` and `registry`, but those take internal types, so they aren't part of the public interface yet.
 
 ## The Anthropic API key
 
@@ -215,7 +215,7 @@ note_text = Path("note.txt").read_text()
 result = evaluate_sync(transcript_text, note_text, client=LoggingModelClient())
 ```
 
-A fake model client works the same way, so your app's tests can run checks without paying for them. Pass `client` or `anthropic_api_key`, not both: a model client makes its own calls, with its own Anthropic API key. The check's time limit still applies to a model client's calls. An exception your model client raises comes out of the check as it was raised; to report a failure as a `ModelFailureError`, raise one yourself (see [Errors](#errors)).
+A fake model client works the same way, so your app's tests can run evaluations without paying for them. Pass `client` or `anthropic_api_key`, not both: a model client makes its own calls, with its own Anthropic API key. The evaluation's time limit still applies to a model client's calls. An exception your model client raises comes out of the evaluation as it was raised; to report a failure as a `ModelFailureError`, raise one yourself (see [Errors](#errors)).
 
 ## Caching
 
@@ -227,9 +227,9 @@ Every error groundline raises on purpose is a `GroundlineError`, of one of three
 
 | Error | Raised when | What to do |
 |---|---|---|
-| `SetupError` | The setup stops the check: an invalid spec (`SpecError`) or a domain profile it can't load (`ProfileError`), a missing Anthropic API key (`MissingAPIKeyError`), a rejected one (`APIKeyRejectedError`), a model the Anthropic API doesn't have, settings that can't be read (`SettingsError`), or both `client` and `anthropic_api_key` passed. | Fix the setup. Trying again won't help. |
+| `SetupError` | The setup stops the evaluation: an invalid evaluator configuration (`EvaluatorConfigError`) or a domain profile it can't load (`ProfileError`), a missing Anthropic API key (`MissingAPIKeyError`), a rejected one (`APIKeyRejectedError`), a model the Anthropic API doesn't have, settings that can't be read (`SettingsError`), or both `client` and `anthropic_api_key` passed. | Fix the setup. Trying again won't help. |
 | `InvalidInputError` | The source or summary isn't text, or is empty or only whitespace. It's raised before the Anthropic API key is looked up or a model is called. | Fix the input. |
-| `ModelFailureError` | Anthropic's API kept failing, the model declined, or its reply stayed unusable. `ModelTimeoutError`, a kind of `ModelFailureError`, means a time limit ran out. `step` names the step that failed, or is `None` when the whole check ran out of time between steps. | Try again later. |
+| `ModelFailureError` | Anthropic's API kept failing, the model declined, or its reply stayed unusable. `ModelTimeoutError`, a kind of `ModelFailureError`, means a time limit ran out. `step` names the step that failed, or is `None` when the whole evaluation ran out of time between steps. | Try again later. |
 
 ```python
 from pathlib import Path
@@ -251,9 +251,9 @@ except InvalidInputError as error:
 print(result.flagged, result.score)
 ```
 
-A message is safe to log or show: it never quotes the source, the summary, the Anthropic API key or Anthropic's own error text, and it names a file only by its name. It does quote names from a spec or profile, such as an unknown step, with anything shaped like an Anthropic or groundline API key replaced by `<redacted key>`; other kinds of secret aren't recognized. When groundline's error comes from another library's error, such as YAML's, pydantic's or the Anthropic SDK's, a traceback doesn't print that original, since its text could quote a file, a setting or the request. `SetupError.path` holds the file's full path, and the CLI prints it on a `File:` line of its own. `SpecError`, `ProfileError` and `InvalidInputError` are also `ValueError`s, but `ModelTimeoutError` isn't a `TimeoutError`.
+A message is safe to log or show: it never quotes the source, the summary, the Anthropic API key or Anthropic's own error text, and it names a file only by its name. It does quote names from an evaluator configuration or profile, such as an unknown step, with anything shaped like an Anthropic or groundline API key replaced by `<redacted key>`; other kinds of secret aren't recognized. When groundline's error comes from another library's error, such as YAML's, pydantic's or the Anthropic SDK's, a traceback doesn't print that original, since its text could quote a file, a setting or the request. `SetupError.path` holds the file's full path, and the CLI prints it on a `File:` line of its own. `EvaluatorConfigError`, `ProfileError` and `InvalidInputError` are also `ValueError`s, but `ModelTimeoutError` isn't a `TimeoutError`.
 
-An exception from your own model client, or from a bug in groundline, comes out as it was raised rather than as a `GroundlineError` ([ADR 0020](adr/0020-only-groundlines-own-failures-are-groundline-errors.md)), and it doesn't say what the check had spent.
+An exception from your own model client, or from a bug in groundline, comes out as it was raised rather than as a `GroundlineError` ([ADR 0020](adr/0020-only-groundlines-own-failures-are-groundline-errors.md)), and it doesn't say what the evaluation had spent.
 
 ## Public interface
 
@@ -261,13 +261,13 @@ Import from `groundline_core` itself. Its names, and the documented fields of th
 
 | Name | What it is |
 |---|---|
-| `evaluate`, `evaluate_sync` | Run a check. |
-| `load_preset`, `builtin_presets` | Load a built-in preset by name, and list the names. |
-| `DEFAULT_PRESET`, `DEFAULT_COMMISSIONS_PRESET`, `CommissionPreset` | The default omission and commission presets, and the commission presets' names as a type. |
-| `PipelineSpec` | A pipeline spec, as `load_preset` returns it. |
+| `evaluate`, `evaluate_sync` | Run an evaluation. |
+| `load_builtin_config`, `builtin_evaluators` | Load a built-in evaluator's configuration by name, and list the evaluators' names. |
+| `DEFAULT_OMISSIONS_EVALUATOR`, `DEFAULT_COMMISSIONS_EVALUATOR`, `CommissionEvaluator` | The default omission and commission evaluators' names, and the commission evaluators' names as a type. |
+| `EvaluatorConfig` | An evaluator configuration, as `load_builtin_config` returns it. |
 | `ModelClient`, `ModelReply` | What a model client implements (an async `complete(prompt, *, model, effort, max_tokens)`), and what it returns. |
 | `EvaluationResult`, `Finding`, `Counts`, `Flagging`, `Usage` | The result and its parts. |
-| `GroundlineError`, `SetupError`, `SpecError`, `ProfileError`, `MissingAPIKeyError`, `APIKeyRejectedError`, `SettingsError`, `InvalidInputError`, `ModelFailureError`, `ModelTimeoutError` | What a check raises (see [Errors](#errors)). |
-| `EvaluationType`, `Severity` | The types of `evaluation_type` (`omissions` or `commissions`) and of a finding's `severity` (`critical`, `supporting` or `peripheral`). |
+| `GroundlineError`, `SetupError`, `EvaluatorConfigError`, `ProfileError`, `MissingAPIKeyError`, `APIKeyRejectedError`, `SettingsError`, `InvalidInputError`, `ModelFailureError`, `ModelTimeoutError` | What an evaluation raises (see [Errors](#errors)). |
+| `ErrorType`, `Severity` | The types of `detects` (`omissions` or `commissions`) and of a finding's `severity` (`critical`, `supporting` or `peripheral`). |
 
 The package includes its type information, so type checkers such as pyright and mypy check your code against these names.

@@ -9,7 +9,7 @@ from tests.fakes import FakeClient, ScriptedReplies, run_stages
 
 EXTRACT = {"step": "extract", "implementation": "extract.llm"}
 RANK = {"step": "rank", "implementation": "rank.llm"}
-CHECK = {"step": "check", "implementation": "check.llm_batch"}
+CHECK = {"step": "assess_coverage", "implementation": "assess_coverage.llm_batch"}
 REFUTE = {"step": "refute", "implementation": "refute.llm"}
 SCORE = {"step": "score", "implementation": "score.basic"}
 FLAGGING = {"step": "flagging", "implementation": "flagging.critical_max"}
@@ -36,7 +36,7 @@ def step_of(prompt: str) -> str:
     if "<rubric>" in prompt:
         return "rank"
     if "<note>" in prompt:
-        return "check"
+        return "assess_coverage"
     return "extract"
 
 
@@ -90,7 +90,7 @@ def rank_reply(*rows: tuple[str, str]) -> str:
 RANKED = rank_reply(("f3", "critical"), ("f1", "supporting"), ("f2", "supporting"))
 
 
-def check_reply(confidence: dict[str, Any] | None = None) -> str:
+def assess_coverage_reply(confidence: dict[str, Any] | None = None) -> str:
     c = {"f3": 5, "f1": 60, "f2": 95, **(confidence or {})}
     return json.dumps(
         {
@@ -166,30 +166,30 @@ def not_flagged_script() -> Script:
     return Script(
         extract=EXTRACTED,
         rank=RANKED,
-        check=check_reply(),
+        assess_coverage=assess_coverage_reply(),
         refute=refute_reply(("f1", "no", None), ("f2", "no", None)),
     )
 
 
 def flagged_script() -> Script:
     """A full run that flags the summary: the critical fact (f3) is absent, at 95."""
-    check = json.loads(check_reply({"f3": 95}))
+    check = json.loads(assess_coverage_reply({"f3": 95}))
     check["facts"][0].update(verdict="absent", quote=None)
     return Script(
         extract=EXTRACTED,
         rank=RANKED,
-        check=json.dumps(check),
+        assess_coverage=json.dumps(check),
         refute=refute_reply(("f3", "no", None), ("f1", "no", None), ("f2", "no", None)),
     )
 
 
 def clear_script() -> Script:
     """Every fact is present in CLEAR_SUMMARY, so refute needs no model call."""
-    checked = json.loads(check_reply())
+    checked = json.loads(assess_coverage_reply())
     for row in checked["facts"]:
         row.update(verdict="present", missing_confidence=0)
         if row["id"] == "f2":
             row["quote"] = "Pain is worse with movement."
     script = not_flagged_script()
-    script.replies["check"] = [json.dumps(checked)]
+    script.replies["assess_coverage"] = [json.dumps(checked)]
     return script
