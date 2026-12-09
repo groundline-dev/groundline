@@ -108,6 +108,7 @@ SummaryArg = Annotated[
 OmissionsConfigOpt = Annotated[
     Path | None,
     typer.Option(
+        "--config",
         exists=True,
         dir_okay=False,
         help=(
@@ -119,6 +120,7 @@ OmissionsConfigOpt = Annotated[
 CommissionsConfigOpt = Annotated[
     Path | None,
     typer.Option(
+        "--config",
         exists=True,
         dir_okay=False,
         help="An evaluator configuration file to run instead of a built-in evaluator.",
@@ -186,7 +188,7 @@ COMMISSIONS = DetectionCommand(
 def omissions(
     source: SourceArg,
     summary: SummaryArg,
-    config: OmissionsConfigOpt = None,
+    config_file: OmissionsConfigOpt = None,
     profile: ProfileOpt = None,
     cache: CacheOpt = False,
     json_path: JsonOpt = None,
@@ -194,7 +196,7 @@ def omissions(
     """Find the facts a summary leaves out, and whether to flag it."""
     _finish(
         lambda: _run_detection(
-            OMISSIONS, source, summary, config, profile, cache, json_path
+            OMISSIONS, source, summary, config_file, profile, cache, json_path
         )
     )
 
@@ -204,7 +206,7 @@ def commissions(
     source: SourceArg,
     summary: SummaryArg,
     evaluator: CommissionsEvaluatorOpt = None,
-    config: CommissionsConfigOpt = None,
+    config_file: CommissionsConfigOpt = None,
     profile: ProfileOpt = None,
     cache: CacheOpt = False,
     json_path: JsonOpt = None,
@@ -213,10 +215,10 @@ def commissions(
     to flag it."""
     _finish(
         lambda: _run_detection(
-            _commissions_command(evaluator, config),
+            _commissions_command(evaluator, config_file),
             source,
             summary,
-            config,
+            config_file,
             profile,
             cache,
             json_path,
@@ -241,14 +243,14 @@ class JSONWriteError(Exception):
 
 
 def _commissions_command(
-    evaluator: str | None, config: Path | None
+    evaluator: str | None, config_file: Path | None
 ) -> DetectionCommand:
     """The commission command with the built-in evaluator the caller chose, if any.
     Raises before anything runs if it is unknown or comes with a configuration
     file."""
     if evaluator is None:
         return COMMISSIONS
-    if config:
+    if config_file:
         raise UsageError(
             "use --evaluator or --config, not both: "
             "an evaluator configuration file replaces the built-in evaluator."

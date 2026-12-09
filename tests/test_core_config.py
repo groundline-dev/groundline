@@ -20,9 +20,9 @@ UPPER = {"step": "upper", "implementation": "upper.basic"}
 JOIN = {"step": "join", "implementation": "join.basic"}
 
 
-def problems(pipeline_spec: EvaluatorConfig) -> list[str]:
+def problems(evaluator_config: EvaluatorConfig) -> list[str]:
     with pytest.raises(EvaluatorConfigError) as error:
-        build_pipeline(pipeline_spec, make_registry())
+        build_pipeline(evaluator_config, make_registry())
     return error.value.problems
 
 

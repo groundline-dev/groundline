@@ -50,14 +50,14 @@ SECRET = "patient is HIV positive and takes tenofovir"
 MAX_SOURCE_CHARS = common.LIMITS.max_source_chars
 
 
-def check(**body: object) -> dict[str, object]:
+def request_body(**body: object) -> dict[str, object]:
     return {"source": SOURCE, "summary": SUMMARY, **body}
 
 
 def test_a_flagged_summary_answers_200_with_its_commissions_most_important_first():
     use_client(Script(assess_support=issues_reply(EXAM_ISSUE, DOSE_ISSUE)))
 
-    response = http.post("/v1/commissions", json=check())
+    response = http.post("/v1/commissions", json=request_body())
 
     assert response.status_code == 200
     body = response.json()
@@ -85,7 +85,7 @@ def test_a_flagged_summary_answers_200_with_its_commissions_most_important_first
 def test_the_response_has_only_the_documented_fields():
     use_client(Script(assess_support=ISSUES))
 
-    body = http.post("/v1/commissions", json=check()).json()
+    body = http.post("/v1/commissions", json=request_body()).json()
 
     assert set(body) == {
         "detects",
@@ -112,7 +112,7 @@ def test_the_response_has_only_the_documented_fields():
 def test_a_summary_with_nothing_unsupported_is_not_flagged():
     use_client(Script(assess_support=issues_reply()))
 
-    response = http.post("/v1/commissions", json=check())
+    response = http.post("/v1/commissions", json=request_body())
 
     assert response.status_code == 200
     body = response.json()
@@ -128,7 +128,7 @@ def test_a_summary_with_nothing_unsupported_is_not_flagged():
 def test_a_commission_that_isnt_critical_is_listed_but_doesnt_flag():
     use_client(Script(assess_support=issues_reply(EXAM_ISSUE)))
 
-    body = http.post("/v1/commissions", json=check()).json()
+    body = http.post("/v1/commissions", json=request_body()).json()
 
     assert body["flagged"] is False
     assert [f["statement"] for f in body["findings"]] == [EXAM]
@@ -138,7 +138,7 @@ def test_a_quote_that_skips_the_scribes_tags_is_listed_but_not_found():
     tagged = SOURCE.replace("600 mg", "<UNSURE> 600 </UNSURE> mg")
     use_client(Script(assess_support=issues_reply(DOSE_ISSUE)))
 
-    response = http.post("/v1/commissions", json=check(source=tagged))
+    response = http.post("/v1/commissions", json=request_body(source=tagged))
 
     assert response.status_code == 200
     (found,) = response.json()["findings"]
@@ -150,7 +150,7 @@ def test_a_quote_that_isnt_in_the_source_at_all_is_not_found():
     reworded = issue(DOSE, "contradicted", 95, "critical", "take ibuprofen daily")
     use_client(Script(assess_support=issues_reply(reworded)))
 
-    (found,) = http.post("/v1/commissions", json=check()).json()["findings"]
+    (found,) = http.post("/v1/commissions", json=request_body()).json()["findings"]
 
     assert found["evidence_found"] is False
 
@@ -172,7 +172,7 @@ def test_each_endpoint_describes_its_own_highest_critical_confidence():
 def test_the_route_runs_the_quick_evaluator():
     use_client(Script(assess_support=issues_reply()))
 
-    body = http.post("/v1/commissions", json=check()).json()
+    body = http.post("/v1/commissions", json=request_body()).json()
 
     assert body["metadata"]["evaluator"] == load_builtin_config("commission_quick").name
 
@@ -180,12 +180,12 @@ def test_the_route_runs_the_quick_evaluator():
 @pytest.mark.parametrize(
     "body",
     [
-        check(threshold="default"),
-        check(source=""),
-        check(summary="  \n "),
-        check(source="x" * (MAX_SOURCE_CHARS + 1)),
-        check(pipeline="custom.yaml"),
-        check(preset="commission_quick"),
+        request_body(threshold="default"),
+        request_body(source=""),
+        request_body(summary="  \n "),
+        request_body(source="x" * (MAX_SOURCE_CHARS + 1)),
+        request_body(pipeline="custom.yaml"),
+        request_body(preset="commission_quick"),
         {"source": SOURCE},
     ],
     ids=[
@@ -211,12 +211,12 @@ def test_unusable_input_is_a_422_before_any_call(body: dict[str, object]):
     ("body", "loc"),
     [
         (
-            check(source=SECRET + "x" * MAX_SOURCE_CHARS),
+            request_body(source=SECRET + "x" * MAX_SOURCE_CHARS),
             ["body", "source"],
         ),
-        (check(source={"text": SECRET}), ["body", "source"]),
-        (check(notes=SECRET), ["body"]),
-        (check(**{SECRET: "x"}), ["body"]),
+        (request_body(source={"text": SECRET}), ["body", "source"]),
+        (request_body(notes=SECRET), ["body"]),
+        (request_body(**{SECRET: "x"}), ["body"]),
     ],
     ids=["too long", "not text", "extra value", "extra name"],
 )
@@ -236,7 +236,7 @@ def test_a_missing_key_is_a_503_with_the_clis_message(
     use_client(None)  # the real Anthropic client
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
 
-    response = http.post("/v1/commissions", json=check())
+    response = http.post("/v1/commissions", json=request_body())
 
     assert response.status_code == 503
     detail = response.json()["detail"]
@@ -251,7 +251,7 @@ def test_a_rejected_key_is_a_503():
 
     use_client(rejected)
 
-    response = http.post("/v1/commissions", json=check())
+    response = http.post("/v1/commissions", json=request_body())
 
     assert response.status_code == 503
     assert response.json()["detail"] == "ANTHROPIC_API_KEY was rejected"
@@ -261,7 +261,7 @@ def test_unreadable_settings_are_a_503_without_their_text(tmp_path: Path):
     (tmp_path / ".env").write_bytes(b"ANTHROPIC_API_KEY=\xff\xfe" + SECRET.encode())
     use_client(None)  # the real Anthropic client, which needs the settings
 
-    response = http.post("/v1/commissions", json=check())
+    response = http.post("/v1/commissions", json=request_body())
 
     assert response.status_code == 503
     detail = response.json()["detail"]
@@ -272,7 +272,7 @@ def test_unreadable_settings_are_a_503_without_their_text(tmp_path: Path):
 def test_an_unusable_reply_is_a_502_naming_the_stage_and_cost():
     use_client(Script(assess_support="not json"))
 
-    response = http.post("/v1/commissions", json=check())
+    response = http.post("/v1/commissions", json=request_body())
 
     assert response.status_code == 502
     detail = response.json()["detail"]
@@ -313,7 +313,7 @@ def test_an_anthropic_api_error_is_a_502_without_its_message(
     use_real_anthropic(monkeypatch, reply)
 
     with caplog.at_level(logging.INFO):
-        response = http.post("/v1/commissions", json=check())
+        response = http.post("/v1/commissions", json=request_body())
 
     assert response.status_code == 502
     assert response.json() == {"detail": detail}
@@ -330,7 +330,7 @@ def test_a_stage_failure_of_our_own_is_a_generic_500(
     use_client(broken)
 
     with caplog.at_level(logging.INFO):
-        response = http.post("/v1/commissions", json=check())
+        response = http.post("/v1/commissions", json=request_body())
 
     assert response.status_code == 500
     assert response.json() == {"detail": "unexpected error; see the server log"}
@@ -371,7 +371,7 @@ def test_an_unexpected_error_is_a_generic_500(
     monkeypatch.setattr(api, target, broken)
 
     with caplog.at_level(logging.INFO):
-        response = http.post("/v1/commissions", json=check())
+        response = http.post("/v1/commissions", json=request_body())
 
     assert response.status_code == 500
     assert response.json() == {"detail": "unexpected error; see the server log"}
@@ -387,7 +387,7 @@ def test_a_finished_evaluation_is_logged_without_its_input(
     use_client(Script(assess_support=ISSUES))
 
     with caplog.at_level(logging.DEBUG):
-        http.post("/v1/commissions", json=check(source=SOURCE + "\n" + SECRET))
+        http.post("/v1/commissions", json=request_body(source=SOURCE + "\n" + SECRET))
 
     (line,) = [r.getMessage() for r in caplog.records if "evaluated" in r.getMessage()]
     assert line.startswith(
@@ -406,10 +406,10 @@ LEAN = "commission_reverse_lean"
 
 def test_choosing_quick_by_name_is_the_same_as_leaving_evaluator_out():
     use_client(Script(assess_support=ISSUES))
-    left_out = http.post("/v1/commissions", json=check()).json()
+    left_out = http.post("/v1/commissions", json=request_body()).json()
     use_client(Script(assess_support=ISSUES))
     named = http.post(
-        "/v1/commissions", json=check(evaluator="commission_quick")
+        "/v1/commissions", json=request_body(evaluator="commission_quick")
     ).json()
 
     assert named == left_out
@@ -419,7 +419,7 @@ def test_choosing_quick_by_name_is_the_same_as_leaving_evaluator_out():
 def test_the_lean_evaluator_answers_in_the_same_shape_with_its_own_metadata():
     client = use_client(lean_script())
 
-    response = http.post("/v1/commissions", json=check(evaluator=LEAN))
+    response = http.post("/v1/commissions", json=request_body(evaluator=LEAN))
 
     assert response.status_code == 200
     body = response.json()
@@ -471,7 +471,7 @@ def test_the_score_is_rescaled_around_the_evaluators_own_threshold(
         dose = issue(DOSE, "contradicted", 82, "critical", DOSE_SOURCE)
         use_client(Script(assess_support=issues_reply(dose)))
 
-    body = http.post("/v1/commissions", json=check(evaluator=evaluator)).json()
+    body = http.post("/v1/commissions", json=request_body(evaluator=evaluator)).json()
 
     assert body["metadata"]["flagging"]["highest_critical_confidence"] == 0.82
     assert body["flagged"] is flagged
@@ -486,7 +486,7 @@ def test_the_score_is_rescaled_around_the_evaluators_own_threshold(
 def test_an_unknown_evaluator_is_a_422_listing_the_allowed_values(evaluator: object):
     client = use_client(lambda prompt: "unused")
 
-    response = http.post("/v1/commissions", json=check(evaluator=evaluator))
+    response = http.post("/v1/commissions", json=request_body(evaluator=evaluator))
 
     assert response.status_code == 422
     assert client is not None and client.requests == []

@@ -111,7 +111,7 @@ Not fully recorded (rank order):
   supporting  partial  0.70       Intermittent nausea and lack of motivation.
 
 35 facts: 29 present · 3 partial · 3 absent
-Cost             $0.29 · 4 calls · 31,620 input / 8,140 output tokens · 48.3 s
+Cost                $0.29 · 4 calls · 31,620 input / 8,140 output tokens · 48.3 s
 
 groundline's results help a person review a summary. They aren't medical advice
 or a clinical decision. A summary that isn't flagged can still leave out or
@@ -201,7 +201,7 @@ The [library guide](https://github.com/groundline-dev/groundline/blob/main/docs/
 
 ## Using the API
 
-Complete the [development setup](https://github.com/groundline-dev/groundline/blob/main/DEVELOPMENT.md#getting-started) first. Start the API with `make dev`; it serves at http://127.0.0.1:8000, with interactive docs at `/docs` (also at `/api`) and a read-only reference at `/redoc`. The docs list each endpoint with example requests and responses, and explain how the API is versioned. To run the API and Postgres together in Docker instead, see [Running the whole stack in Docker](https://github.com/groundline-dev/groundline/blob/main/DEVELOPMENT.md#running-the-whole-stack-in-docker); to run them as a test deployment in your AWS project, see [Deploying to AWS](https://github.com/groundline-dev/groundline/blob/main/docs/deploying-to-aws.md). Both evaluation endpoints require a groundline API key, and every check spends your Anthropic credit. `/health` and `/ready` are public. `/health` answers 200 while the app is running, and `/ready` answers 503 while the database is unavailable.
+Complete the [development setup](https://github.com/groundline-dev/groundline/blob/main/DEVELOPMENT.md#getting-started) first. Start the API with `make dev`; it serves at http://127.0.0.1:8000, with interactive docs at `/docs` (also at `/api`) and a read-only reference at `/redoc`. The docs list each endpoint with example requests and responses, and explain how the API is versioned. To run the API and Postgres together in Docker instead, see [Running the whole stack in Docker](https://github.com/groundline-dev/groundline/blob/main/DEVELOPMENT.md#running-the-whole-stack-in-docker); to run them as a test deployment in your AWS project, see [Deploying to AWS](https://github.com/groundline-dev/groundline/blob/main/docs/deploying-to-aws.md). Both evaluation endpoints require a groundline API key, and every evaluation spends your Anthropic credit. `/health` and `/ready` are public. `/health` answers 200 while the app is running, and `/ready` answers 503 while the database is unavailable.
 
 ### Request limits and timeouts
 

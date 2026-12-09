@@ -25,7 +25,7 @@ class FlaggingCriticalUnsupportedMax(FlaggingStep):
 
     threshold_for_flagging: float = 0.85
     """The highest critical confidence at or above which the summary is flagged.
-    Only meaningful for the pipeline it was calibrated on."""
+    Only meaningful for the evaluator configuration it was calibrated on."""
 
     def highest_critical_confidence(self, ctx: StageContext) -> float:
         return highest_critical_confidence(

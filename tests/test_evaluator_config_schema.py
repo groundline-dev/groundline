@@ -1,4 +1,4 @@
-"""The JSON schema editors use to check pipeline configs, such as evaluators."""
+"""The JSON schema editors use to validate evaluator configurations."""
 
 import json
 from typing import Any

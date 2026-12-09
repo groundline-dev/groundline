@@ -38,7 +38,7 @@ _Avoid_: check (as a noun), verification
 
 **Evaluation**:
 One execution of an evaluator on a source and summary.
-_Avoid_: run, check (as a noun)
+_Avoid_: check (as a noun)
 
 **Evaluator**:
 A configured procedure that performs detection, such as omission_all_opus or commission_quick. The omission evaluator is the first, and the commission evaluator is the second.

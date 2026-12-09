@@ -110,13 +110,15 @@ def load_profile(folder: str | Path) -> DomainProfile:
     if not _is_file(manifest, label):
         raise ProfileError(f"{label} has no profile.yaml", path=manifest)
     try:
-        config = _ProfileFile.model_validate(yaml.safe_load(_text(manifest, label)))
+        profile_file = _ProfileFile.model_validate(
+            yaml.safe_load(_text(manifest, label))
+        )
     except (yaml.YAMLError, ValidationError) as error:
         problems = "; ".join(file_problems(error))
         raise ProfileError(f"{label}: {problems}", path=manifest) from None
 
     texts: dict[str, str] = {}
-    for name, relative in config.texts.items():
+    for name, relative in profile_file.texts.items():
         path = folder / relative
         if not _is_file(path, label):
             raise ProfileError(
@@ -126,9 +128,9 @@ def load_profile(folder: str | Path) -> DomainProfile:
         texts[name] = _text(path, label)
 
     return DomainProfile(
-        name=config.name,
-        description=config.description,
-        disclaimer_sentence=config.disclaimer_sentence,
-        placeholders=config.placeholders,
+        name=profile_file.name,
+        description=profile_file.description,
+        disclaimer_sentence=profile_file.disclaimer_sentence,
+        placeholders=profile_file.placeholders,
         texts=texts,
     )

@@ -224,20 +224,20 @@ def _compare_with_builtin_evaluators(
     a built-in evaluator it differs from."""
     fingerprint = pipeline_fingerprint(pipeline)
     builtins = default_registry()  # built-in evaluators use only built-in stages
-    built_in: dict[str, Pipeline] = {}
+    builtin_pipelines: dict[str, Pipeline] = {}
     for name in builtin_evaluators():
         config = load_builtin_config(name)
         profile = load_builtin_profile(config.profile) if config.profile else None
-        built_in[name] = build_pipeline(config, builtins, profile)
-        if pipeline_fingerprint(built_in[name]) == fingerprint:
+        builtin_pipelines[name] = build_pipeline(config, builtins, profile)
+        if pipeline_fingerprint(builtin_pipelines[name]) == fingerprint:
             return name, []
 
     warnings: list[str] = []
-    for name, evaluator in built_in.items():
-        evaluator_stages = {s.implementation.name: s for s in evaluator.stages}
+    for name, builtin in builtin_pipelines.items():
+        builtin_stages = {s.implementation.name: s for s in builtin.stages}
         for stage in pipeline.stages:
             impl = stage.implementation
-            match = evaluator_stages.get(impl.name)
+            match = builtin_stages.get(impl.name)
             if match is None:
                 continue
             for setting in impl.calibrated_settings:

@@ -407,7 +407,7 @@ def evaluation_failures() -> Generator[None]:
 def _where(error: ModelFailureError) -> str:
     """Where a model failure happened, for the log: a stage, or the whole
     evaluation when it ran out of time between stages."""
-    return f"stage '{error.step}'" if error.step else "assess_coverage"
+    return f"stage '{error.step}'" if error.step else "evaluation"
 
 
 def _spent(error: ModelFailureError) -> str:

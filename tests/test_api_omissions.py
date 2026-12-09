@@ -43,14 +43,14 @@ SECRET = "patient is HIV positive and takes tenofovir"
 MAX_SOURCE_CHARS = common.LIMITS.max_source_chars
 
 
-def check(**body: object) -> dict[str, object]:
+def request_body(**body: object) -> dict[str, object]:
     return {"source": SOURCE, "summary": SUMMARY, **body}
 
 
 def test_a_summary_that_is_not_flagged():
     use_client(not_flagged_script())
 
-    response = http.post("/v1/omissions", json=check())
+    response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 200
     body = response.json()
@@ -70,7 +70,7 @@ def test_a_summary_that_is_not_flagged():
 def test_a_flagged_summary_still_answers_200():
     use_client(flagged_script())
 
-    response = http.post("/v1/omissions", json=check())
+    response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 200
     body = response.json()
@@ -82,7 +82,7 @@ def test_a_flagged_summary_still_answers_200():
 def test_a_source_with_no_facts_answers_200_with_a_score_of_one():
     use_client(Script(extract='{"facts": []}'))
 
-    response = http.post("/v1/omissions", json=check())
+    response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 200
     body = response.json()
@@ -100,12 +100,12 @@ def test_a_source_with_no_facts_answers_200_with_a_score_of_one():
 @pytest.mark.parametrize(
     "body",
     [
-        check(threshold="strict"),
-        check(threshold="moderate"),
-        check(source=""),
-        check(summary="  \n "),
-        check(source="x" * (MAX_SOURCE_CHARS + 1)),
-        check(pipeline="custom.yaml"),
+        request_body(threshold="strict"),
+        request_body(threshold="moderate"),
+        request_body(source=""),
+        request_body(summary="  \n "),
+        request_body(source="x" * (MAX_SOURCE_CHARS + 1)),
+        request_body(pipeline="custom.yaml"),
         {"source": SOURCE},
     ],
     ids=[
@@ -131,12 +131,12 @@ def test_unusable_input_is_a_422_before_any_call(body: dict[str, object]):
     ("body", "loc"),
     [
         (
-            check(source=SECRET + "x" * MAX_SOURCE_CHARS),
+            request_body(source=SECRET + "x" * MAX_SOURCE_CHARS),
             ["body", "source"],
         ),
-        (check(source={"text": SECRET}), ["body", "source"]),
-        (check(notes=SECRET), ["body"]),
-        (check(**{SECRET: "x"}), ["body"]),
+        (request_body(source={"text": SECRET}), ["body", "source"]),
+        (request_body(notes=SECRET), ["body"]),
+        (request_body(**{SECRET: "x"}), ["body"]),
     ],
     ids=["too long", "not text", "extra value", "extra name"],
 )
@@ -158,7 +158,7 @@ def test_the_anthropic_key_comes_from_the_servers_dotenv(
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     Path(".env").write_text("ANTHROPIC_API_KEY=sk-dotenv\n")
 
-    response = http.post("/v1/omissions", json=check())
+    response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 200
     assert keys_sent(sent) == {"sk-dotenv"}
@@ -170,7 +170,7 @@ def test_a_missing_key_is_a_503_with_the_clis_message(
     use_client(None)  # the real Anthropic client
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
 
-    response = http.post("/v1/omissions", json=check())
+    response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 503
     detail = response.json()["detail"]
@@ -184,7 +184,7 @@ def test_a_rejected_key_is_a_503():
 
     use_client(rejected)
 
-    response = http.post("/v1/omissions", json=check())
+    response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 503
     assert response.json()["detail"] == "ANTHROPIC_API_KEY was rejected"
@@ -193,7 +193,7 @@ def test_a_rejected_key_is_a_503():
 def test_an_unusable_reply_is_a_502_naming_the_stage_and_cost():
     use_client(Script(extract="not json"))
 
-    response = http.post("/v1/omissions", json=check())
+    response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 502
     detail = response.json()["detail"]
@@ -232,7 +232,7 @@ def test_an_anthropic_api_error_is_a_502_without_its_message(
     use_real_anthropic(monkeypatch, reply)
 
     with caplog.at_level(logging.INFO):
-        response = http.post("/v1/omissions", json=check())
+        response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 502
     assert response.json() == {"detail": detail}
@@ -254,7 +254,7 @@ def test_an_anthropic_api_error_after_some_calls_says_what_they_cost(
     use_client(None)
     use_real_anthropic(monkeypatch, failing_at_rank)
 
-    response = http.post("/v1/omissions", json=check())
+    response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 502
     detail = response.json()["detail"]
@@ -275,7 +275,7 @@ def test_a_stage_failure_of_our_own_is_a_generic_500(
     use_client(broken)
 
     with caplog.at_level(logging.INFO):
-        response = http.post("/v1/omissions", json=check())
+        response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 500
     assert response.json() == {"detail": "unexpected error; see the server log"}
@@ -326,7 +326,7 @@ def test_an_unexpected_error_is_a_generic_500(
     monkeypatch.setattr(api, target, broken)
 
     with caplog.at_level(logging.INFO):
-        response = http.post("/v1/omissions", json=check())
+        response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 500
     assert response.json() == {"detail": "unexpected error; see the server log"}
@@ -375,7 +375,7 @@ def test_unreadable_settings_are_a_503_without_their_text(tmp_path: Path):
     (tmp_path / ".env").write_bytes(b"ANTHROPIC_API_KEY=\xff\xfe" + SECRET.encode())
     use_client(None)  # the real Anthropic client, which needs the settings
 
-    response = http.post("/v1/omissions", json=check())
+    response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 503
     detail = response.json()["detail"]
@@ -390,7 +390,7 @@ def test_a_finished_evaluation_is_logged_without_its_input(
     use_client(flagged_script())
 
     with caplog.at_level(logging.DEBUG):
-        http.post("/v1/omissions", json=check(source=SOURCE + "\n" + SECRET))
+        http.post("/v1/omissions", json=request_body(source=SOURCE + "\n" + SECRET))
 
     (line,) = [r.getMessage() for r in caplog.records if "evaluated" in r.getMessage()]
     assert line.startswith(

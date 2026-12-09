@@ -192,7 +192,8 @@ class AnthropicClient:
             # trying again won't help until the config changes.
             raise SetupError(
                 f"the Anthropic API has no model {model} ({error.status_code}).\n"
-                "  Fix: change the stage's model setting in the pipeline config."
+                "  Fix: change the stage's model setting in the evaluator "
+                "configuration."
             ) from None
         except anthropic.APIError as error:
             raise ModelFailureError(_sdk_failure_text(error)) from None

@@ -108,14 +108,14 @@ def test_each_evaluator_has_a_valid_example_request_and_response(
             model.model_validate(example)
 
 
-CHECK_RESPONSES: list[type[ApiModel]] = [OmissionsResponse, CommissionsResponse]
+EVALUATION_RESPONSES: list[type[ApiModel]] = [OmissionsResponse, CommissionsResponse]
 
 
 def _example(model: type[ApiModel]) -> dict[str, Any]:
     return schema["components"]["schemas"][model.__name__]["examples"][0]
 
 
-@pytest.mark.parametrize("model", CHECK_RESPONSES)
+@pytest.mark.parametrize("model", EVALUATION_RESPONSES)
 def test_each_response_examples_numbers_agree_with_each_other(model: type[ApiModel]):
     example = _example(model)
     flagging = example["metadata"]["flagging"]
@@ -153,7 +153,7 @@ def test_each_response_examples_numbers_agree_with_each_other(model: type[ApiMod
         )
 
 
-@pytest.mark.parametrize("model", CHECK_RESPONSES)
+@pytest.mark.parametrize("model", EVALUATION_RESPONSES)
 def test_each_response_examples_usage_fits_the_short_example_request(
     model: type[ApiModel],
 ):

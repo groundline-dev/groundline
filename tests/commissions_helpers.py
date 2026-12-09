@@ -39,7 +39,7 @@ DOSE_SOURCE = "take motrin 600 mg every 6 hours for a week"
 
 def step_of(prompt: str) -> str:
     """Which step a clinical prompt belongs to, from its section tags. The quick
-    check and the lean support check both fill the assess_support step."""
+    assessment and the lean support assessment both fill the assess_support step."""
     if "<flagged_claims>" in prompt:
         return "commissions_refute"
     if "<transcript>" not in prompt:
@@ -161,7 +161,7 @@ def verdict_entry(
     importance: str = "supporting",
     evidence: str | None = None,
 ) -> dict[str, Any]:
-    """One claim's verdict, as an entry of the lean support check's reply."""
+    """One claim's verdict, as an entry of the lean support assessment's reply."""
     return {
         "id": claim_id,
         "label": label,

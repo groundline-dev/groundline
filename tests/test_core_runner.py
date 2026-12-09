@@ -23,10 +23,10 @@ INPUTS = Inputs(source="the source", summary="a summary")
 def pipeline(*stages: dict[str, Any]) -> Pipeline:
     registry = make_registry()
     registry.register(WrongType)
-    pipeline_spec = EvaluatorConfig(
+    evaluator_config = EvaluatorConfig(
         name="test", stages=[StageConfig(**s) for s in stages]
     )
-    return build_pipeline(pipeline_spec, registry)
+    return build_pipeline(evaluator_config, registry)
 
 
 def run(p: Pipeline) -> RunResult:

@@ -621,7 +621,7 @@
       "properties": {
         "threshold_for_flagging": {
           "default": 0.9,
-          "description": "The highest critical confidence at or above which the summary is flagged.\nOnly meaningful for the pipeline it was calibrated on.",
+          "description": "The highest critical confidence at or above which the summary is flagged.\nOnly meaningful for the evaluator configuration it was calibrated on.",
           "title": "Threshold For Flagging",
           "type": "number"
         }
@@ -634,7 +634,7 @@
       "properties": {
         "threshold_for_flagging": {
           "default": 0.85,
-          "description": "The highest critical confidence at or above which the summary is flagged.\nOnly meaningful for the pipeline it was calibrated on.",
+          "description": "The highest critical confidence at or above which the summary is flagged.\nOnly meaningful for the evaluator configuration it was calibrated on.",
           "title": "Threshold For Flagging",
           "type": "number"
         }

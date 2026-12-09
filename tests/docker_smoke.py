@@ -207,7 +207,7 @@ def verify_evaluation(endpoint: str, evaluator: str, body: dict[str, Any]) -> No
     assert usage["input_tokens"] == 100 * calls, body
     assert usage["output_tokens"] == 20 * calls, body
     assert usage["cost_usd"] > 0, body
-    # Only the omission check counts facts.
+    # Only the omission evaluator counts facts.
     assert (body["counts"] is None) == (endpoint == "commissions"), body
 
 

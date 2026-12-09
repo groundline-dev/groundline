@@ -366,6 +366,8 @@ def test_timeout_logging_names_reason_and_recorded_usage(
     assert "12,345 input / 300 output tokens" in logged
     if in_a_stage:
         assert "stage 'extract'" in logged
+    else:
+        assert logged.startswith("evaluation timed out")
     for secret in (SECRET, API_KEY, PRIVATE):
         assert secret not in logged + str(response.value.detail)
     assert records[0].exc_info is None

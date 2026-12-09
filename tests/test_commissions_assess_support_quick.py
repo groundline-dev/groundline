@@ -19,14 +19,14 @@ from tests.commissions_helpers import (
 from tests.omission_helpers import SOURCE
 
 
-def check(reply: str | list[str]) -> tuple[AssessSupportOutput, Script]:
+def assess(reply: str | list[str]) -> tuple[AssessSupportOutput, Script]:
     script = Script(assess_support=reply)
     result, _ = run([CHECK], script)
     return result.output("assess_support", AssessSupportOutput), script
 
 
 def test_one_call_sees_the_source_and_the_summary():
-    _, script = check(ISSUES)
+    _, script = assess(ISSUES)
 
     (prompt,) = script.prompts["assess_support"]
     assert SOURCE in prompt
@@ -43,7 +43,7 @@ def test_calls_haiku_at_medium_effort():
 
 
 def test_lists_each_commission_with_its_details():
-    out, _ = check(ISSUES)
+    out, _ = assess(ISSUES)
 
     dose, exam = out.commissions
     assert (dose.id, dose.quote, dose.support_verdict) == ("q1", DOSE, "contradicted")
@@ -59,14 +59,14 @@ def test_lists_each_commission_with_its_details():
 
 
 def test_a_summary_with_no_problems_has_no_commissions():
-    out, _ = check(issues_reply())
+    out, _ = assess(issues_reply())
 
     assert out.commissions == []
 
 
 def test_evidence_that_is_not_in_the_source_is_kept_and_marked():
     made_up = issue(DOSE, "contradicted", 90, "critical", "the doctor said 400 mg")
-    out, _ = check(issues_reply(made_up))
+    out, _ = assess(issues_reply(made_up))
 
     (only,) = out.commissions
     assert only.support_verdict == "contradicted"
@@ -75,14 +75,14 @@ def test_evidence_that_is_not_in_the_source_is_kept_and_marked():
 
 def test_evidence_matches_the_source_word_for_word_ignoring_punctuation():
     punctuated = issue(DOSE, "contradicted", 90, "critical", "Take Motrin, 600 mg")
-    out, _ = check(issues_reply(punctuated))
+    out, _ = assess(issues_reply(punctuated))
 
     assert out.commissions[0].evidence_found is True
 
 
 def test_a_blank_evidence_counts_as_none_quoted():
     blank = issue(DOSE, "contradicted", 90, "critical", "   ")
-    out, _ = check(issues_reply(blank))
+    out, _ = assess(issues_reply(blank))
 
     assert (out.commissions[0].evidence, out.commissions[0].evidence_found) == (
         None,
@@ -92,7 +92,7 @@ def test_a_blank_evidence_counts_as_none_quoted():
 
 def test_a_quote_that_is_not_in_the_summary_gets_one_retry():
     invented = issue("She has a fever", "unsupported", 80, "critical")
-    out, script = check([issues_reply(invented), ISSUES])
+    out, script = assess([issues_reply(invented), ISSUES])
 
     assert len(script.prompts["assess_support"]) == 2
     assert "quote is not in the note" in script.prompts["assess_support"][1]
@@ -101,11 +101,11 @@ def test_a_quote_that_is_not_in_the_summary_gets_one_retry():
 
 def test_an_unusable_reply_after_the_retry_is_an_error():
     with pytest.raises(ModelFailureError, match="assess_support"):
-        check("not json")
+        assess("not json")
 
 
 def test_commissions_are_kept_in_the_order_listed():
-    out, _ = check(issues_reply(EXAM_ISSUE, DOSE_ISSUE))
+    out, _ = assess(issues_reply(EXAM_ISSUE, DOSE_ISSUE))
 
     assert [i.id for i in out.commissions] == ["q1", "q2"]
     assert [i.quote for i in out.commissions] == [EXAM, DOSE]
