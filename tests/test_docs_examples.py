@@ -93,7 +93,7 @@ QUICK_COMMISSIONS_REPLY = issues_reply(
     # The transcript says the finger "bent back", never which one.
     issue("hyperextended her right index finger", "unsupported", 70, "supporting")
 )
-"""The quick commission check's one reply, quoting the sample note."""
+"""The quick commission evaluator's one reply, quoting the sample note."""
 
 
 # --- reading the code blocks ---------------------------------------------------
@@ -207,7 +207,7 @@ def anthropic_api_key_origin(
 
 def reply_for(prompt: str, omission_script: Script) -> str:
     """The scripted reply for one step of the default omission or commission
-    check. The quick commission check's prompt is the only one with both the
+    check. The quick commission evaluator's prompt is the only one with both the
     transcript and the note. The omission steps get the replies of a full run
     that doesn't flag the sample, told apart as the omission tests do.
     (commissions_helpers.step_of can't help here: it would also claim the

@@ -1,4 +1,4 @@
-"""Parity with the measured lean commission check.
+"""Parity with the measured lean commission evaluator.
 
 omission-pipeline's recorded lean run on the same note as the quick parity test (a
 hedged "presumptive diagnosis, to be excluded" turned into a firm "confirmed

@@ -1,4 +1,4 @@
-"""Parity with the measured quick commission check.
+"""Parity with the measured quick commission evaluator.
 
 One recorded run of the quick check on a note with a planted commission (a hedged
 "presumptive diagnosis, to be excluded" turned into a firm "confirmed diagnosis")

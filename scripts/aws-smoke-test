@@ -6,7 +6,7 @@
 #     server checks the API key before the body, so 422 shows the key was
 #     accepted, which needs the app, Postgres and its migrations. The empty body
 #     is rejected before any model call.
-#   - with --live, one real commission check answers 200 (under a cent)
+#   - with --live, one real commission run answers 200 (under a cent)
 #
 # Usage: scripts/aws-smoke-test          (make aws-smoke)
 #        scripts/aws-smoke-test --live   (make aws-smoke-live)
@@ -187,8 +187,8 @@ from tests.commissions_helpers import SUMMARY
 from tests.omission_helpers import SOURCE
 print(json.dumps({"source": SOURCE, "summary": SUMMARY}))
 ')"
-  expect 200 "a real commission check got an answer from Claude (200)" \
-    "the commission check failed; a 503 means the server has no Anthropic API key" \
+  expect 200 "a real commission run got an answer from Claude (200)" \
+    "the commission run failed; a 503 means the server has no Anthropic API key" \
     POST /v1/commissions --json "$body" --header "Authorization: Bearer $api_key"
 fi
 

@@ -16,7 +16,7 @@ OmissionBench requires this upstream attribution to travel with the data:
 > repaired; single-error variants were generated from the repaired notes.
 
 `recorded.json` holds the prompts sent and replies received when the all-Opus
-omission pipeline (extract, rank, batched check, refute) ran on this row, with
+omission pipeline (extract, rank, batched coverage assessment, refute) ran on this row, with
 the facts, verdicts and score it produced. groundline's parity test replays those
 replies and checks it sends identical prompts and reaches identical results.
 
