@@ -176,6 +176,23 @@ def test_an_unknown_source_field_fails_when_the_metric_is_created(
     assert SECRET_KEY not in with_locals
 
 
+def test_the_url_and_key_can_only_be_passed_by_name():
+    with pytest.raises(TypeError):
+        GroundlineOmissionMetric(
+            SECRET_KEY,  # pyright: ignore[reportCallIssue]
+            "https://groundline.example.com",
+        )
+
+
+@pytest.mark.parametrize("key", [12345, b"bytes-key", object()])
+def test_a_key_that_is_not_a_string_fails_naming_api_key(key: object):
+    with pytest.raises(sdk.GroundlineSetupError, match="api_key"):
+        GroundlineOmissionMetric(
+            api_url="https://groundline.example.com",
+            api_key=key,  # pyright: ignore[reportArgumentType]
+        )
+
+
 def test_the_threshold_is_fixed_at_the_pass_line(fake_groundline: FakeGroundline):
     metric = make_metric(fake_groundline)
     assert metric.threshold == 0.5

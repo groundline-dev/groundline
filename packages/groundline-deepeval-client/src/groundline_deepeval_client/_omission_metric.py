@@ -4,6 +4,7 @@ from typing import Any
 
 from deepeval.metrics import BaseMetric
 from deepeval.test_case import LLMTestCase
+from groundline_client import GroundlineSetupError
 
 from ._adapter import (
     FLAGGED_BELOW,
@@ -38,9 +39,9 @@ class GroundlineOmissionMetric(BaseMetric):
 
     def __init__(
         self,
+        *,
         api_url: str | None = None,
         api_key: str | Secret | None = None,
-        *,
         source_field: SourceField | None = None,
         allow_insecure_http: bool = False,
         verbose_mode: bool = False,
@@ -49,6 +50,9 @@ class GroundlineOmissionMetric(BaseMetric):
         # key, so it's hidden in a Secret and removed from this frame before
         # anything below can raise. A copy made by evaluate() receives the
         # stored Secret as `api_key`.
+        if api_key is not None and not isinstance(api_key, str | Secret):  # pyright: ignore[reportUnnecessaryIsInstance]
+            del api_key
+            raise GroundlineSetupError("api_key= must be a string.")
         secret = Secret(api_key) if isinstance(api_key, str) else api_key
         del api_key
         if source_field is not None and source_field not in SOURCE_FIELDS:
