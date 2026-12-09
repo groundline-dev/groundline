@@ -102,13 +102,13 @@ from groundline_deepeval_client import GroundlineOmissionMetric
 
 # What your app summarized: here, a scribe's visit transcript.
 transcript = (
-    "Doctor: You can go home today, on day 3. "
+    "Doctor: You can go home today, on day three. "
     "You're allergic to penicillin, so don't take amoxicillin."
 )
 
 test_case = LLMTestCase(
     input=transcript,  # the text your app summarized
-    actual_output="Patient discharged on day 3.",  # the summary your app wrote
+    actual_output="Patient discharged on day three.",  # the summary your app wrote
 )
 
 evaluate([test_case], [GroundlineOmissionMetric()])
