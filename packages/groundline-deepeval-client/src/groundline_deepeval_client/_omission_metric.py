@@ -76,7 +76,11 @@ class GroundlineOmissionMetric(BaseMetric):
         self.async_mode = True
         self.strict_mode = False
         self.include_reason = True
-        self.evaluation_model = None
+        # DeepEval's report names each metric's model, and says "using None"
+        # when this is empty. Its cache compares this value too, so it's set
+        # here once: a value set during an evaluation would make every cached
+        # rerun miss.
+        self.evaluation_model = "groundline"
         self.score: float | None = None
         self.success: bool | None = None
         self.reason: str | None = None
