@@ -208,10 +208,11 @@ def test_the_reason_lists_each_omission_on_its_own_line(
     assert outcome_from(result(omissions=omissions)).reason == expected
 
 
-# Each fact is written as the API sent it, except for whitespace and square
-# brackets: a line break inside a fact would start a line that looks like a
-# separate omission, and DeepEval 4.3.7's terminal report reads square brackets
-# as style tags.
+# Each fact is written as the API sent it, except for whitespace, square
+# brackets and pipes: a line break inside a fact would start a line that looks
+# like a separate omission, DeepEval 4.3.7's terminal report reads square
+# brackets as style tags, and its Markdown export reads a pipe as the end of a
+# table cell.
 @pytest.mark.parametrize(
     ("fact", "line"),
     [
@@ -233,6 +234,11 @@ def test_the_reason_lists_each_omission_on_its_own_line(
         ),
         pytest.param(
             "Fluids 2 L [/day].", "Fluids 2 L (/day).", id="closing-tag-brackets"
+        ),
+        # A Markdown viewer would drop everything after the pipe, including
+        # the omissions on the lines below.
+        pytest.param(
+            "Dose 600 mg | twice daily.", "Dose 600 mg / twice daily.", id="pipe"
         ),
     ],
 )

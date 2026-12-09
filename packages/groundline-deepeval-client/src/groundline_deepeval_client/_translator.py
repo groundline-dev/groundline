@@ -109,22 +109,25 @@ def choose_summary(test_case: LLMTestCase) -> str:
     return summary
 
 
-_SQUARE_TO_ROUND = str.maketrans("[]", "()")
+_PLAIN_LOOK_ALIKES = str.maketrans("[]|", "()/")
 
 
 def _reason_text(text: str) -> str:
     """Return text from the API as it goes in the reason: on one line, with
-    round brackets in place of square ones.
+    round brackets in place of square ones and "/" in place of "|".
 
     DeepEval 4.3.7 draws its terminal report with `rich`, which reads square
     brackets as style tags. It drops "[per chart]" from the table, and a
     closing tag such as "[/day]" raises an error that stops the whole run after
-    every evaluation has been paid for. Escaping the brackets instead would show
-    backslashes in `.deepeval/`, the Markdown export and Confident AI.
+    every evaluation has been paid for. DeepEval's Markdown export puts the
+    reason in a table cell without escaping "|", so a pipe ends the cell and a
+    Markdown viewer drops the rest of the reason. Escaping either character
+    instead would show backslashes where the reason isn't read as formatting,
+    such as `.deepeval/` and Confident AI.
     Whitespace, line breaks included, becomes single spaces, so the text can't
     start a line that looks like another omission.
     """
-    return " ".join(text.translate(_SQUARE_TO_ROUND).split())
+    return " ".join(text.translate(_PLAIN_LOOK_ALIKES).split())
 
 
 def _omission_line(number: int, omission: Omission) -> str:

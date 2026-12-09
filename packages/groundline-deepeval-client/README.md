@@ -220,6 +220,8 @@ The omission_all_opus evaluator found 2 omissions, most important first:
 - Square brackets in a fact show as round ones, such as `(per chart)`.
   DeepEval 4.3.7's terminal report reads square brackets as formatting, so it
   would drop the text or stop the run.
+- A `|` in a fact shows as `/`. DeepEval's Markdown report puts the reason in a
+  table cell, and a `|` would end the cell and hide the rest of the reason.
 - With no omissions, the reason is the first line alone: "The omission_all_opus
   evaluator found no omissions."
 
