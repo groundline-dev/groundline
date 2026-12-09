@@ -45,3 +45,18 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 def work_in_a_temporary_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Run each test in a temporary folder, where DeepEval writes `.deepeval/`."""
     monkeypatch.chdir(tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def empty_deepeval_cache() -> None:
+    """Start each test with an empty DeepEval cache.
+
+    DeepEval also keeps its cache in memory for the whole test run, and doesn't
+    reload it when the folder changes. Without this, a test with the cache on
+    could reuse a result that an earlier test saved.
+    """
+    # Imported here so the os.environ settings above apply first.
+    from deepeval.test_run.cache import global_test_run_cache_manager
+
+    global_test_run_cache_manager.cached_test_run = None
+    global_test_run_cache_manager.temp_cached_test_run = None
