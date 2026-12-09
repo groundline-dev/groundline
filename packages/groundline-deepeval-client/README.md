@@ -205,7 +205,7 @@ and the fact:
 ```text
 The omission_all_opus evaluator found 2 omissions, most important first:
 1. (critical, absent) The patient is allergic to penicillin.
-2. (supporting, partial) Patient is being discharged home today, on day 3.
+2. (supporting, partial) Patient is being discharged home on day three.
 ```
 
 - The severity is how much it would matter to leave the fact out: critical,
@@ -252,7 +252,7 @@ Status ┃ Metric              ┃ Score ┃ Threshold ┃ Reason
 ━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
  FAIL  │ Groundline Omission │ 0.25  │ 0.50      │ The omission_all_opus evaluator found 2 omissions, most important first:
        │                     │       │           │ 1. (critical, absent) The patient is allergic to penicillin.
-       │                     │       │           │ 2. (supporting, partial) Patient is being discharged home today, on day 3.
+       │                     │       │           │ 2. (supporting, partial) Patient is being discharged home on day three.
 ```
 
 DeepEval 3.7 and 4.0 print the reason inside the metric's bullet, so the
@@ -261,7 +261,7 @@ lines after the first start at the left margin:
 ```text
   - ❌ Groundline Omission (score: 0.25, threshold: 0.5, strict: False, evaluation model: groundline, reason: The omission_all_opus evaluator found 2 omissions, most important first:
 1. (critical, absent) The patient is allergic to penicillin.
-2. (supporting, partial) Patient is being discharged home today, on day 3., error: None)
+2. (supporting, partial) Patient is being discharged home on day three., error: None)
 ```
 
 Confident AI shows the reason on one cut-off line in the test case's row:
