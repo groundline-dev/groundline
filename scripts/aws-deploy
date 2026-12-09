@@ -279,12 +279,53 @@ case "$existing" in
     ;;
 esac
 set_cancel_note "$canceled"
+# approve_server_changes: with no plan approved in this run, Terraform has
+# nothing to change in AWS, but the server can still change: a server that was
+# running is upgraded in place below, and a new Anthropic API key is stored.
+# Those need the same one approval, so it asks for them. A server that already
+# finished this commit, with no key to store, has nothing to change: it sets
+# unchanged to yes, and nothing on the server changes. Runs once.
+unchanged="" server_changes_approved=""
+approve_server_changes() {
+  local changes=() server_state server_ref why=""
+  if [ -n "$server_changes_approved" ] || plan_approved; then
+    return 0
+  fi
+  server_changes_approved=yes
+  if [ -n "$previous_instance" ]; then
+    read -r server_state server_ref _ <<<"$(server_commit)"
+    if [ "$server_state" = finished ] && [ -n "$server_ref" ]; then
+      [ "$server_ref" = "$commit" ] || why="$name's server runs ${server_ref:0:7}."
+    else
+      # A server that can't say it finished this commit is upgraded, as a
+      # retry does.
+      why="$(capitalized "$(server_state_words "$server_state" "$server_ref" reason)")"
+    fi
+    # The server reads a new key when it's upgraded.
+    if [ -n "$why" ] || [ "${GROUNDLINE_KEY_ON_FD3:-}" = yes ]; then
+      changes+=("upgrade $name's server ($previous_instance) in place to ${commit:0:7}. It keeps its data and address; the app is down for a minute or two.")
+    fi
+  fi
+  [ "${GROUNDLINE_KEY_ON_FD3:-}" != yes ] || changes+=("store your new Anthropic API key.")
+  if [ "${#changes[@]}" = 0 ]; then
+    unchanged=yes
+    return 0
+  fi
+  if [ -n "$why" ]; then
+    echo
+    explain "$why"
+  fi
+  approve_changes ${changes[@]+"${changes[@]}"}
+}
 # before_server_apply: what waits for the server's plan to be approved and
 # comes before it's applied: the pre-upgrade snapshot, then a new Anthropic API
 # key from make aws-up, so a failed snapshot leaves the server and the stored
-# key as they were. Each runs once, however often this is called. Record
-# when the server can start changing, so a failed apply can roll back.
+# key as they were. With no plan to approve, approve_server_changes asks first.
+# Each runs once, however often this is called. Record when the server can
+# start changing, so a failed apply can roll back.
 before_server_apply() {
+  approve_server_changes
+  [ -z "$unchanged" ] || return 0
   snapshot_before_upgrade
   store_pending_key
   record_result server_changing yes
@@ -294,7 +335,8 @@ approved_in_advance="$server_approved" \
   -var "region=$region" ${tester_args[@]+"${tester_args[@]}"} -var "git_ref=$commit" \
   -var "access_mode=$access_mode" \
   -var "repository_url=$repository_url"
-# With nothing to approve, they run now, before the upgrade below.
+# With nothing for Terraform to apply, they run now, before the upgrade below,
+# once approve_server_changes has asked.
 before_server_apply
 # What the server's apply left it running, under its result.
 if [ -n "$plan_changed" ]; then
@@ -334,12 +376,17 @@ aws ec2 modify-instance-attribute --region "$region" --instance-id "$instance" \
 # access settings, waiting for a Caddy that just started. A disposable
 # server's time limit starts again, as a new server's would, unless
 # GROUNDLINE_KEEP_DEADLINE=yes: make aws-settings sets it, since changing
-# settings isn't an upgrade, so the server keeps its deadline. Run every time,
-# so a run that was interrupted, or one that changes nothing in Terraform,
-# still leaves the server on this commit.
+# settings isn't an upgrade, so the server keeps its deadline. Run every time
+# the server can change, so a run that was interrupted, or one that changes
+# nothing in Terraform, still leaves the server on this commit. A server that
+# already finished it, with nothing else to change, is left as it is, and
+# keeps its deadline.
 keep_deadline=""
-[ "${GROUNDLINE_KEEP_DEADLINE:-}" != yes ] || keep_deadline=yes
-if [ "$instance" = "$previous_instance" ]; then
+[ "${GROUNDLINE_KEEP_DEADLINE:-}" != yes ] && [ -z "$unchanged" ] || keep_deadline=yes
+if [ -n "$unchanged" ]; then
+  echo
+  ok "$name already runs ${commit:0:7}; nothing to change."
+elif [ "$instance" = "$previous_instance" ]; then
   reset_deadline=""
   [ "$hours" = 0 ] || [ -n "$keep_deadline" ] \
     || reset_deadline="echo \$((\$(date +%s) + $hours * 3600)) >$deadline_file.new && mv $deadline_file.new $deadline_file"

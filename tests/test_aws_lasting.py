@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from tests import aws_fakes
-from tests.test_aws_access_modes import checkout, invoke, stub_children
+from tests.test_aws_access_modes import UPGRADE, checkout, invoke, stub_children
 
 __all__ = ["checkout"]  # the fixture, which pytest finds by its name here
 
@@ -164,7 +164,9 @@ def test_a_disposable_deployment_in_another_project_doesnt_block_a_lasting_one(
     lasting(checkout)
     held(checkout, "alice", "disposable", account="999999999999")
 
-    result, _ = invoke(checkout, "aws-deploy", aws_fakes.new_world(outputs=RUNNING))
+    result, _ = invoke(
+        checkout, "aws-deploy", aws_fakes.new_world(outputs=RUNNING), UPGRADE
+    )
 
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -173,7 +175,9 @@ def test_the_folder_still_deploys_its_own_lasting_deployment(checkout: Path):
     lasting(checkout)
     held(checkout, "staging", "lasting")
 
-    result, _ = invoke(checkout, "aws-deploy", aws_fakes.new_world(outputs=RUNNING))
+    result, _ = invoke(
+        checkout, "aws-deploy", aws_fakes.new_world(outputs=RUNNING), UPGRADE
+    )
 
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -220,7 +224,7 @@ def test_an_upgrade_takes_a_snapshot_first_and_keeps_only_the_newest(checkout: P
         outputs=RUNNING, snapshots=["snap-old"], newer_commit=True
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     [created] = calls(world, "ec2", "create-snapshot")
@@ -248,7 +252,7 @@ def test_a_disposable_upgrade_takes_no_snapshot(checkout: Path):
         outputs={"instance_id": "i-test", "auto_terminate_hours": "8"}
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert not calls(world, "ec2", "create-snapshot")
@@ -263,7 +267,7 @@ def test_a_failed_snapshot_stops_the_upgrade(checkout: Path):
         snapshot_create_error="SnapshotLimitExceeded",
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode != 0
     assert "couldn't take a snapshot" in result.stderr
@@ -279,7 +283,7 @@ def test_a_snapshot_that_doesnt_complete_keeps_the_older_one_and_stops(
         outputs=RUNNING, snapshots=["snap-old"], newer_commit=True, snapshot_fails=True
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode != 0
     assert "didn't complete, so the server wasn't changed" in aws_fakes.flat(
@@ -299,13 +303,13 @@ def test_a_retry_upgrades_only_once_the_earlier_runs_snapshot_completes(
     world = aws_fakes.new_world(
         outputs=RUNNING, snapshots=["snap-old"], newer_commit=True, snapshot_fails=True
     )
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
     assert result.returncode != 0
     started = "snap-00000000000000002"
     assert world["snapshot_states"][started] == "pending"
 
     # The snapshot is still pending: the retry waits for it again, and stops.
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode != 0
     assert f"Finishing the snapshot {started}" in result.stdout
@@ -314,7 +318,7 @@ def test_a_retry_upgrades_only_once_the_earlier_runs_snapshot_completes(
 
     # Once it completes, the retry upgrades.
     world["snapshot_fails"] = False
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert len(calls(world, "ec2", "create-snapshot")) == 1
@@ -347,7 +351,7 @@ def test_a_deploy_checks_the_server_is_free_before_changing_anything(
         newer_commit=True,
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "no other deploy is changing it" in result.stdout
@@ -400,7 +404,7 @@ def test_a_server_that_isnt_running_isnt_checked(checkout: Path, state: str):
     lasting(checkout)
     world = aws_fakes.new_world(outputs=RUNNING, existing={"i-test": state})
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     # A stopped server stops the deploy before anything changes; a terminated
     # one gets a new server.
@@ -421,13 +425,13 @@ def test_a_snapshot_that_completes_after_its_run_stopped_is_the_only_one_kept(
     world = aws_fakes.new_world(
         outputs=RUNNING, snapshots=["snap-old"], newer_commit=True, snapshot_fails=True
     )
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
     assert result.returncode != 0
     started = "snap-00000000000000002"
     world["snapshot_states"][started] = "completed"
     world["snapshot_fails"] = False
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     shown = aws_fakes.flat(result.stdout)
@@ -452,7 +456,7 @@ def test_a_snapshot_that_cant_be_deleted_when_one_is_kept_is_reported(
         snapshot_delete_errors=["snap-older"],
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "couldn't delete the older snapshot snap-older" in result.stderr
@@ -475,7 +479,7 @@ def test_a_snapshot_that_failed_is_taken_again(checkout: Path, snapshots: list[s
         newer_commit=True,
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert len(calls(world, "ec2", "create-snapshot")) == 1
@@ -499,7 +503,7 @@ def test_a_run_that_keeps_the_snapshot_deletes_an_unfinished_one(
         snapshot_states={"snap-left": state},
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert not calls(world, "ec2", "create-snapshot")
@@ -522,7 +526,7 @@ def test_an_unfinished_snapshot_that_cant_be_deleted_stops_the_upgrade(
         snapshot_delete_errors=["snap-left"],
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode != 0
     assert "couldn't delete snap-left" in result.stderr
@@ -638,7 +642,7 @@ def test_kept_data_with_no_snapshot_yet_gets_one(checkout: Path):
     lasting(checkout)
     world = aws_fakes.new_world(outputs=RUNNING)
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert world["snapshots"] == ["snap-00000000000000001"]
@@ -674,7 +678,7 @@ def test_a_run_that_doesnt_move_past_the_snapshot_keeps_it(
         snapshot_commits={"snap-old": snapshot_commit},
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert not calls(world, "ec2", "create-snapshot")
@@ -703,7 +707,7 @@ def test_the_run_record_keeps_the_snapshot_to_restore(
         newer_commit=newer,
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     [path] = (checkout / "infra" / "runs").glob("*.json")
@@ -948,7 +952,7 @@ def test_what_next_says_destroy_keeps_a_lasting_deployments_data(checkout: Path)
         outputs={**RUNNING, "app_url": "https://1.1.1.1", "access_mode": "unrestricted"}
     )
 
-    result, _ = invoke(checkout, "aws-deploy", world)
+    result, _ = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "It's a lasting deployment, so it has no time limit" in aws_fakes.flat(
@@ -970,7 +974,7 @@ def test_the_kept_data_cost_follows_the_volume_size(checkout: Path):
         server_commit="a" * 40,
     )
 
-    result, _ = invoke(checkout, "aws-deploy", world)
+    result, _ = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "$5.25 a month; make aws-destroy DATA=delete" in result.stdout

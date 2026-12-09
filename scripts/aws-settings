@@ -25,17 +25,11 @@ instance="$(optional_output instance_id)"
 [ -n "$instance" ] || fail "$name has no server in $(project_label) to change: run make aws-up to deploy it"
 require_running
 set_cancel_note "$(canceled_message "$name" running)"
-read -r server_state server_ref _ <<<"$(server_commit)"
-case "$server_state" in
-  finished) running_ref="$server_ref" ;;
-  unfinished) fail "the upgrade to ${server_ref:0:7} didn't finish. Run make aws-up first." ;;
-  starting) fail "the server is still starting. Try make aws-settings again shortly." ;;
-  failed) fail "the server's first start failed. Run make aws-up to retry." ;;
-  *)
-    warn "couldn't check which commit the server runs. Using Terraform's record."
-    running_ref="$(optional_output git_ref)"
-    ;;
-esac
+running_ref="$(running_commit or-nothing)"
+if [ -z "$running_ref" ]; then
+  warn "$(server_state_words "" "" reason) Using Terraform's record."
+  running_ref="$(optional_output git_ref)"
+fi
 [ -n "$running_ref" ] \
   || fail "the server doesn't say which commit it runs, so applying settings would change its code too. Run make aws-up instead."
 

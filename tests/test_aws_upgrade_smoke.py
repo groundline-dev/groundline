@@ -234,13 +234,30 @@ def test_the_settings_limit_is_the_one_in_app_settings(tmp_path: Path):
     assert "(50000 characters)" in result.stdout
 
 
-def test_an_upgrade_the_server_didnt_finish_fails(tmp_path: Path):
-    unfinished = f"unfinished {COMMIT} {RUNNING}\n"
-    server_says = [{"when": aws_fakes.COMMIT_PROBE, "stdout": unfinished}]
+@pytest.mark.parametrize(
+    ("reply", "says"),
+    [
+        (
+            f"unfinished {COMMIT} {RUNNING}\n",
+            "the upgrade to aaaaaaa didn't finish, or is still running. "
+            "Run make aws-up to apply the upgrade.",
+        ),
+        (
+            f"finished {RUNNING}\n",
+            "the server doesn't say it finished upgrading to aaaaaaa: it finished "
+            "bbbbbbb",
+        ),
+    ],
+    ids=["unfinished", "finished another commit"],
+)
+def test_an_upgrade_the_server_didnt_finish_fails(
+    tmp_path: Path, reply: str, says: str
+):
+    server_says = [{"when": aws_fakes.COMMIT_PROBE, "stdout": reply}]
     result, world = run(tmp_path, server_says=server_says)
 
     assert result.returncode != 0
-    assert "doesn't say it finished upgrading to aaaaaaa" in result.stderr
+    assert says in aws_fakes.flat(result.stderr)
     assert revoked(world)
 
 

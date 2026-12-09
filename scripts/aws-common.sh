@@ -1204,6 +1204,7 @@ edit_setting() {
       confirm_no "Sign in to a different AWS project? Your browser opens to choose it." || return 0
       choose_project
       use_project
+      refuse_existing_deployment
       s_project_why="the project you just signed in to" src_project=chosen
       taken="$(taken_names)"
       if [ "$src_name" = default ]; then
@@ -1310,6 +1311,26 @@ deployment_state() {
   fi
 }
 
+# refuse_existing_deployment: after the summary's AWS project row changed, stop
+# if this folder's deployment already exists in that project, since the
+# summary and the name were worked out for a new one. The project stays
+# chosen, so the next make aws-up starts from what exists there.
+refuse_existing_deployment() {
+  local found name what
+  found="$(deployment_state)"
+  case "$found" in
+    running) what="a running server" ;;
+    stopped) what="a stopped server" ;;
+    kept-data) what="kept data" ;;
+    expired-disposable) what="an expired server" ;;
+    *) return 0 ;;
+  esac
+  name="$(optional_output deployment_name infra/data)"
+  name="${name:-$(deployment_name)}"
+  [ -n "$name" ] || name="this folder's deployment"
+  cancel "canceled: $name already has $what in $(project_label). Run make aws-up again to work with it there."
+}
+
 # refuse_stopped NAME: stop, changing nothing, because deployment_state found
 # NAME's server stopped: an upgrade can't reach it over SSM, and a new server
 # would leave it behind.
@@ -1396,9 +1417,10 @@ deployed_access_mode() {
 # store_pending_key: store the Anthropic API key make aws-up handed this script
 # on file descriptor 3, once. aws-deploy calls it once the server's plan is
 # approved, before Terraform applies it, so canceling stores nothing, and
-# canceling a run that would replace a key keeps the old one. With nothing to
-# approve, it's stored after the apply. The key goes from the pipe to the AWS
-# CLI's stdin: never in an argument, an environment variable or a file.
+# canceling a run that would replace a key keeps the old one. With nothing for
+# Terraform to change, aws-deploy asks before storing it all the same. The key
+# goes from the pipe to the AWS CLI's stdin: never in an argument, an
+# environment variable or a file.
 store_pending_key() {
   [ "${GROUNDLINE_KEY_ON_FD3:-}" = yes ] && [ -z "${key_stored:-}" ] || return 0
   key_stored=yes
@@ -1652,6 +1674,56 @@ fi'
   fi
   reply="$(on_server "$command" 15 2>/dev/null)" || return 0
   printf '%s\n' "$reply"
+}
+
+# server_state_words STATE TARGET [reason]: what server_commit's STATE means
+# when the server hasn't finished a commit, then what to do, so every command
+# says it the same way: unfinished (an upgrade to TARGET), starting, failed,
+# or anything else for no answer. With reason, only what it means, for a
+# caller that acts on it itself, such as make aws-up, which retries.
+server_state_words() {
+  local reason next
+  case "$1" in
+    unfinished)
+      reason="the upgrade to ${2:0:7} didn't finish, or is still running."
+      next="Run make aws-up to apply the upgrade."
+      ;;
+    starting)
+      reason="the server is still starting for the first time."
+      next="Try again shortly."
+      ;;
+    failed)
+      reason="the server's first start failed."
+      next="Run make aws-up to retry."
+      ;;
+    *)
+      reason="couldn't ask the server which commit it runs."
+      next="If it just started, try again shortly."
+      ;;
+  esac
+  if [ "${3:-}" = reason ]; then echo "$reason"; else echo "$reason $next"; fi
+}
+
+# running_commit [or-nothing]: print the commit the server finished applying
+# (server_commit), or fail with why it can't say (server_state_words). With
+# or-nothing, print nothing instead when SSM can't answer, for a caller that
+# has somewhere else to look.
+running_commit() {
+  local server_state ref
+  read -r server_state ref _ <<<"$(server_commit)"
+  if [ "$server_state" = finished ] && [ -n "$ref" ]; then
+    echo "$ref"
+  elif [ -z "$server_state" ] && [ "${1:-}" = or-nothing ]; then
+    return 0
+  else
+    fail "$(server_state_words "$server_state" "$ref")"
+  fi
+}
+
+# capitalized TEXT: TEXT with its first letter in upper case, such as one of
+# server_state_words' phrases used as a sentence of its own.
+capitalized() {
+  printf '%s%s\n' "$(printf %s "${1:0:1}" | tr '[:lower:]' '[:upper:]')" "${1:1}"
 }
 
 # what_next [DEADLINE]: what you can do with your running server. Each command
@@ -2008,10 +2080,7 @@ apply_plans() {
     for ((index = 0; index + 1 < ${#pairs[@]}; index += 2)); do
       [ -z "${pairs[index + 1]}" ] || show_plan "${pairs[index]}" "${pairs[index + 1]}"
     done
-    echo
-    option 1 "Make these changes"
-    option 2 "Cancel, changing nothing"
-    choose "Make the changes above? (1 make them, 2 cancel)" 2
+    choose_make_or_cancel
     [ "$answer" = 1 ] || answer=3
   fi
   # An earlier approval still counts if its changes went ahead before this question.
@@ -2033,6 +2102,47 @@ apply_plans() {
   done
 }
 
+# choose_make_or_cancel: ask whether to make the changes said above, with no
+# default, and read 1 (make them) or 2 (cancel) into $answer.
+choose_make_or_cancel() {
+  echo
+  option 1 "Make these changes"
+  option 2 "Cancel, changing nothing"
+  choose "Make the changes above? (1 make them, 2 cancel)" 2
+}
+
+# Why a rollback goes ahead without asking (GROUNDLINE_PREAPPROVED=yes).
+rollback_approved="The plan you approved said it would do this if the upgrade failed, so it goes ahead without asking."
+
+# approve_changes CHANGE...: ask the one approval for changes no Terraform
+# plan shows, such as an in-place upgrade when Terraform has nothing to
+# change, as apply_plans does: say what each CHANGE does, record them as the
+# plan, and record the approval, or cancel. A rollback goes ahead without
+# asking.
+approve_changes() {
+  local change
+  echo
+  explain "Making these changes will:"
+  for change in "$@"; do
+    bullet "$change"
+    record '.plan.summary += [$line]' --arg line "$change"
+  done
+  if [ "${GROUNDLINE_PREAPPROVED:-}" = yes ]; then
+    echo
+    explain "$rollback_approved"
+  else
+    choose_make_or_cancel
+    [ "$answer" = 1 ] || cancel "$(current_cancel_note)"
+  fi
+  record '.plan.approved = true'
+}
+
+# plan_approved: true once this run approved a plan, or approve_changes.
+plan_approved() {
+  [ -n "${GROUNDLINE_RUN_STATE:-}" ] && [ -f "$GROUNDLINE_RUN_STATE" ] \
+    && [ "$(jq -r '.plan.approved' "$GROUNDLINE_RUN_STATE")" = true ]
+}
+
 # plan_and_apply ROOT NOTHING_TO_DO TERRAFORM_PLAN_ARGUMENTS...: make_plan and
 # apply_plans for one Terraform folder. summary_next, if set, is one more
 # bullet for the summary: what a later plan in the same run does, so one
@@ -2049,7 +2159,7 @@ plan_and_apply() {
     planned_summary+=$'\n'"$(bullet "$summary_next")"
   fi
   if [ "${GROUNDLINE_PREAPPROVED:-}" = yes ]; then
-    why="The plan you approved said it would do this if the upgrade failed, so it goes ahead without asking."
+    why="$rollback_approved"
   elif [ "${approved_in_advance:-}" = yes ] && [ "$planned_only_creates" = yes ]; then
     why="You approved this above, and it only creates things, so it goes ahead without asking again."
   fi

@@ -22,12 +22,14 @@ import pytest
 
 from tests import aws_fakes
 from tests.test_aws_access_modes import (
+    UPGRADE,
     checkout,
     invocation_env,
     invoke,
     settings,
     stub_children,
 )
+from tests.test_aws_key_after_approval import KEY, deploy_with_key
 from tests.test_aws_lasting import RUNNING, lasting, upgrade_to
 
 __all__ = ["checkout"]  # the fixture, which pytest finds by its name here
@@ -216,7 +218,7 @@ def test_a_failed_commit_probe_warns_and_uses_terraform(checkout: Path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert (
         aws_fakes.flat(result.stderr).count(
-            "warning: couldn't check which commit the server runs. "
+            "warning: couldn't ask the server which commit it runs. "
             "Using Terraform's record."
         )
         == 1
@@ -287,6 +289,74 @@ def test_status_reports_the_server_commit_in_the_deadline_call(
         assert result.returncode == 0, result.stdout + result.stderr
         assert "all good: the server is running bbbbbbb." in result.stdout
         assert "aaaaaaa" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("reply", "says"),
+    [
+        (
+            f"unfinished {NEW} {OLD}\n",
+            "the upgrade to aaaaaaa didn't finish, or is still running. "
+            "Run make aws-up to apply the upgrade.",
+        ),
+        (
+            "starting\n",
+            "the server is still starting for the first time. Try again shortly.",
+        ),
+        ("failed\n", "the server's first start failed. Run make aws-up to retry."),
+    ],
+    ids=["unfinished", "starting", "failed"],
+)
+def test_status_and_settings_give_the_same_reason_for_a_server_that_isnt_ready(
+    checkout: Path, reply: str, says: str
+):
+    lasting(checkout)
+    world = running_world(
+        ssm_replies=[{"when": aws_fakes.COMMIT_PROBE, "stdout": f"{reply}none\n"}],
+    )
+
+    status, _ = invoke(checkout, "aws-status", world)
+    settings_run, _ = invoke(checkout, "aws-settings", world)
+
+    for result in (status, settings_run):
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert f"error: {says}" in aws_fakes.flat(result.stderr)
+    assert status.stderr.endswith("Needs attention: see above.\n\n")
+
+
+def test_status_says_when_the_server_cant_say_which_commit_it_runs(checkout: Path):
+    lasting(checkout)
+    world = running_world(
+        ssm_replies=[{"when": aws_fakes.COMMIT_PROBE, "status": "Failed"}],
+    )
+
+    result, _ = invoke(checkout, "aws-status", world)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert (
+        "error: couldn't ask the server which commit it runs. If it just started, "
+        "try again shortly."
+    ) in aws_fakes.flat(result.stderr)
+
+
+def test_a_failed_rollback_gives_the_shared_reason_for_an_unfinished_upgrade(
+    checkout: Path,
+):
+    lasting(checkout)
+    stand_ins(checkout, ["snapshot", "ok", "ok"], ["fail", "fail", "fail"])
+    world = running_world(
+        ssm_replies=[
+            {"when": aws_fakes.COMMIT_PROBE, "stdout": f"unfinished {NEW} {OLD}\n"}
+        ],
+    )
+
+    result, _ = invoke(checkout, "aws-up", world)
+
+    assert result.returncode == 1
+    assert (
+        "going back to bbbbbbb failed too. It stopped after one try. The upgrade to "
+        "aaaaaaa didn't finish, or is still running."
+    ) in aws_fakes.flat(result.stderr)
 
 
 UNCOMMITTED = "You have uncommitted changes."
@@ -570,14 +640,18 @@ def test_ctrl_c_during_the_in_place_upgrade_doesnt_go_back(checkout: Path):
     )
     env = invocation_env(checkout, world, NO_COLOR="1")
     out_file, err_file = checkout / "stdout", checkout / "stderr"
+    # Approve the upgrade.
+    answers = checkout / "answers"
+    answers.write_text(UPGRADE)
     with (
+        answers.open("rb") as answer,
         out_file.open("wb") as out,
         err_file.open("wb") as err,
         subprocess.Popen(
             [str(checkout / "scripts" / "aws-up")],
             cwd=checkout,
             env=env,
-            stdin=subprocess.DEVNULL,
+            stdin=answer,
             stdout=out,
             stderr=err,
             # A session of its own, so Ctrl-C goes to the whole process group,
@@ -644,7 +718,8 @@ def test_ctrl_c_during_the_check_says_what_the_server_runs_now(
         answers, before = "\n1\n", "no server was started"
     else:
         url, world = "https://203.0.113.7", running_world()
-        answers, before = "", "keeps running what it runs now"
+        # Approve the upgrade.
+        answers, before = UPGRADE, "keeps running what it runs now"
 
     result, world = invoke(checkout, "aws-up", world, answers)
 
@@ -668,7 +743,7 @@ def test_an_upgrade_by_aws_up_restarts_a_disposable_servers_time_limit(
     world = running_world()
     world["outputs"].update(lifetime="disposable", auto_terminate_hours="8")
 
-    result, world = invoke(checkout, "aws-up", world)
+    result, world = invoke(checkout, "aws-up", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     [upgrade] = [
@@ -1049,3 +1124,160 @@ def test_the_server_plan_still_asks(checkout: Path, world: dict[str, Any], absen
     assert result.returncode != 0
     assert absent not in result.stdout
     assert applies(world) == ["-chdir=infra/data"]
+
+
+# --- One approval when Terraform has nothing to change ---
+
+UPGRADE_LINE = (
+    "upgrade staging's server (i-test) in place to aaaaaaa. It keeps its data and "
+    "address; the app is down for a minute or two."
+)
+KEY_LINE = "store your new Anthropic API key."
+
+
+def upgrades(world: dict[str, Any]) -> list[str]:
+    """The in-place upgrades sent to the server."""
+    return [
+        c["script"] for c in world["commands"] if "infra/server/apply" in c["script"]
+    ]
+
+
+def on_new(**fields: Any) -> dict[str, Any]:
+    """A lasting deployment that Terraform records as running NEW, the commit
+    aws-deploy deploys, so its plans are empty."""
+    return running_world(
+        outputs=dict(running_world()["outputs"], git_ref=NEW), **fields
+    )
+
+
+def test_a_new_key_with_nothing_for_terraform_to_change_is_asked_about(
+    checkout: Path,
+):
+    lasting(checkout)
+
+    # No answer: it has to ask before storing the key or upgrading.
+    result, world = deploy_with_key(
+        checkout, on_new(), "", GROUNDLINE_KEY_OVERWRITE="yes"
+    )
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    shown = aws_fakes.flat(result.stdout)
+    assert f"Making these changes will: · {UPGRADE_LINE} · {KEY_LINE}" in shown
+    assert "canceled: staging keeps running what it runs now" in result.stderr
+    assert not any("put-parameter" in call for call in world["calls"])
+    assert "stored_key_length" not in world
+    assert not world["snapshots"]
+    assert not upgrades(world)
+    run = record(checkout)
+    assert run["outcome"] == "canceled"
+    assert run["plan"]["approved"] is False
+    assert "server_changing" not in run["result"]
+
+
+def test_approving_a_new_key_with_nothing_for_terraform_to_change_stores_it(
+    checkout: Path,
+):
+    lasting(checkout)
+
+    result, world = deploy_with_key(
+        checkout, on_new(), "1\n", GROUNDLINE_KEY_OVERWRITE="yes"
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert world["stored_key_length"] == len(KEY)
+    [stored] = [i for i, call in enumerate(world["calls"]) if "put-parameter" in call]
+    [upgrade] = [
+        i
+        for i, call in enumerate(world["calls"])
+        if call[1:3] == ["ssm", "send-command"] and "server/apply" in " ".join(call)
+    ]
+    assert stored < upgrade
+    run = record(checkout)
+    assert run["plan"]["approved"] is True
+    assert run["plan"]["summary"] == [UPGRADE_LINE, KEY_LINE]
+    assert run["result"]["snapshot"] in world["snapshots"]
+
+
+@pytest.mark.parametrize(
+    ("reply", "why"),
+    [
+        (
+            f"unfinished {NEW} {OLD}\n",
+            "The upgrade to aaaaaaa didn't finish, or is still running.",
+        ),
+        (f"finished {OLD}\n", "staging's server runs bbbbbbb."),
+        # SSM can't answer: a retry still has to be able to upgrade it.
+        ("", "Couldn't ask the server which commit it runs."),
+    ],
+    ids=["unfinished upgrade", "another finished commit", "no answer"],
+)
+def test_an_upgrade_with_nothing_for_terraform_to_change_is_asked_about(
+    checkout: Path, reply: str, why: str
+):
+    lasting(checkout)
+    probe: dict[str, str] = {"when": aws_fakes.COMMIT_PROBE, "stdout": reply}
+    if not reply:
+        probe["status"] = "Failed"
+
+    # No answer: it has to ask before upgrading.
+    result, world = invoke(checkout, "aws-deploy", on_new(ssm_replies=[probe]))
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    shown = aws_fakes.flat(result.stdout)
+    assert f"{why} Making these changes will: · {UPGRADE_LINE}" in shown
+    assert KEY_LINE not in shown
+    assert not world["snapshots"]
+    assert not upgrades(world)
+    run = record(checkout)
+    assert run["outcome"] == "canceled"
+    assert "server_changing" not in run["result"]
+
+
+@pytest.mark.parametrize("lifetime", ["lasting", "disposable"])
+def test_a_server_that_already_runs_the_commit_has_nothing_to_change(
+    checkout: Path, lifetime: str
+):
+    world = on_new()
+    if lifetime == "lasting":
+        lasting(checkout)
+    else:
+        lasting(checkout, name="staging", lifetime="disposable")
+        world["outputs"].update(lifetime="disposable", auto_terminate_hours="8")
+
+    # No input: a question would fail for want of an answer.
+    result, world = invoke(checkout, "aws-deploy", world)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    shown = aws_fakes.flat(result.stdout)
+    assert "ok: staging already runs aaaaaaa; nothing to change." in shown
+    assert "Making these changes will:" not in shown
+    assert not upgrades(world)
+    assert not world["snapshots"]
+    # Nothing changed, so a disposable server keeps its deadline.
+    assert not any("terminate-at.new" in c["script"] for c in world["commands"])
+    if lifetime == "disposable":
+        assert "make aws-status shows when it terminates itself." in shown
+        assert "It terminates itself, with its data, at" not in shown
+    run = record(checkout)
+    assert run["outcome"] == "succeeded"
+    assert run["plan"]["approved"] is False
+    assert "server_changing" not in run["result"]
+
+
+def test_a_rollback_with_nothing_for_terraform_to_change_goes_ahead(checkout: Path):
+    lasting(checkout)
+
+    # The server finished OLD; going to NEW needs no answer for a rollback.
+    result, world = invoke(
+        checkout, "aws-deploy", running_world(), GROUNDLINE_PREAPPROVED="yes"
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    shown = aws_fakes.flat(result.stdout)
+    assert f"Making these changes will: · {UPGRADE_LINE}" in shown
+    assert (
+        "The plan you approved said it would do this if the upgrade failed, so it "
+        "goes ahead without asking."
+    ) in shown
+    assert len(upgrades(world)) == 1
+    assert record(checkout)["plan"]["approved"] is True

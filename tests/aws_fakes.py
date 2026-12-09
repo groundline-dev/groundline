@@ -16,7 +16,10 @@ They answer only the calls the scripts make, the way the real tools answer:
   plan that isn't a destroy adds `pending_outputs` (or `data_pending_outputs`)
   to the outputs, as creating its resources would. With
   `destroy_terminates` set, applying infra/'s destroy plan also terminates the
-  instance it names in `existing`, as real Terraform does.
+  instance it names in `existing`, as real Terraform does. With `workspaces`
+  mapping an account ID to {"outputs": ..., "data_outputs": ...}, `terraform
+  output` in that account's workspace (TF_WORKSPACE) reads those instead, as
+  for this folder's deployment in another AWS project.
 - `terraform plan -destroy -out=FILE` writes a plan deleting each resource the
   outputs name, which `terraform show -json FILE` prints and `terraform apply
   FILE` carries out. `terraform show -no-color FILE` prints SHORT_PLAN_SAMPLE.
@@ -33,7 +36,10 @@ They answer only the calls the scripts make, the way the real tools answer:
   may read the key. `aws ssm delete-parameter` deletes it, or fails with
   ParameterNotFound, or with `delete_parameter_error` when that is set.
 - `aws configure get region` prints `region`, and `aws account
-  get-account-information` gives `account_name` as the project's name.
+  get-account-information` gives `account_name` as the project's name. `aws
+  configure set region` sets `region`, and `aws login` signs in to the
+  project `login_account` names, if set, with `login_account_name` as its
+  name, as choosing another project's session in the browser does.
 - `aws ec2 describe-instances`, `describe-security-groups`, `describe-volumes`,
   `describe-addresses`, `aws iam get-role`, `get-instance-profile` and `aws
   budgets describe-budget` find what `existing` lists, or fail with that
@@ -191,14 +197,20 @@ def _terraform(world: dict[str, Any], args: list[str]) -> int:
         f"{prefix}destroyed",
         f"{prefix}plan",
     )
+    # What `terraform output` reads: another project's workspace, if the
+    # world has one for it.
+    space = world.get("workspaces", {}).get(os.environ.get("TF_WORKSPACE", ""))
+    state: dict[str, Any] = (
+        world if space is None else {outputs_key: {}, destroyed_key: False, **space}
+    )
     if args == ["output", "-json"]:
-        print(json.dumps({k: {"value": v} for k, v in world[outputs_key].items()}))
+        print(json.dumps({k: {"value": v} for k, v in state[outputs_key].items()}))
         return 0
     if args[:2] == ["output", "-json"] and len(args) == 3:
-        if world[destroyed_key] or args[2] not in world[outputs_key]:
+        if state[destroyed_key] or args[2] not in state[outputs_key]:
             print(f'Error: Output "{args[2]}" not found', file=sys.stderr)
             return 1
-        print(json.dumps(world[outputs_key][args[2]]))
+        print(json.dumps(state[outputs_key][args[2]]))
         return 0
     if args[:1] == ["console"]:
         # Answers only what scripts/aws-common.sh asks: the saved app_settings,
@@ -217,8 +229,8 @@ def _terraform(world: dict[str, Any], args: list[str]) -> int:
         Path(out).write_text(json.dumps(plan))
         return 2 if plan["resource_changes"] else 0
     if args[:2] == ["output", "-raw"] and len(args) == 3:
-        outputs: dict[str, str] = world[outputs_key]
-        if world[destroyed_key] or args[2] not in outputs:
+        outputs: dict[str, str] = state[outputs_key]
+        if state[destroyed_key] or args[2] not in outputs:
             print(f'Error: Output "{args[2]}" not found', file=sys.stderr)
             return 1
         sys.stdout.write(outputs[args[2]])
@@ -359,6 +371,11 @@ def _aws(world: dict[str, Any], args: list[str]) -> int:
         print("aws-cli/2.31.0 Python/3.13.7 Darwin/25.5.0 source/arm64")
         return 0
     positional, options = _parse(args)
+    if positional == ["login"]:
+        if world.get("login_account"):
+            world["account"] = world["login_account"]
+            world["account_name"] = world.get("login_account_name", "")
+        return 0
     if len(positional) < 2:
         return _unsupported(args)
     service, operation = positional[0], positional[1]
@@ -367,6 +384,9 @@ def _aws(world: dict[str, Any], args: list[str]) -> int:
         if not world["region"]:
             return 1
         print(world["region"])
+        return 0
+    if positional[:3] == ["configure", "set", "region"] and len(positional) == 4:
+        world["region"] = positional[3]
         return 0
     try:
         if world["error"]:

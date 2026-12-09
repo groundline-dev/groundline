@@ -49,21 +49,16 @@ require_running
 explain "The server ($instance) is running in $(project_label) at $(terraform -chdir=infra output -raw app_url)"
 lifetime="$(deployed_lifetime)"
 server="$(server_commit with-deadline)"
-[ -n "$server" ] || fail "couldn't check the commit or deadline on the server. If it just started, try again shortly."
 {
   read -r server_state running last_ref
   read -r deadline || true
 } <<<"$server"
-case "$server_state" in
-  finished) explain "It's a $lifetime deployment, running ${running:0:7}." ;;
-  unfinished)
-    explain "It's a $lifetime deployment.${last_ref:+ The last commit it finished applying was ${last_ref:0:7}.}"
-    fail "the upgrade to ${running:0:7} didn't finish, or is still running. Run make aws-up to apply the upgrade."
-    ;;
-  starting) fail "the server is still starting for the first time. Try make aws-status again shortly." ;;
-  failed) fail "the server's first start failed. Run make aws-up to retry." ;;
-  *) fail "couldn't tell which commit the server runs. Try make aws-status again shortly." ;;
-esac
+if [ "$server_state" != finished ] || [ -z "$running" ]; then
+  [ "$server_state" != unfinished ] \
+    || explain "It's a $lifetime deployment.${last_ref:+ The last commit it finished applying was ${last_ref:0:7}.}"
+  fail "$(server_state_words "$server_state" "$running")"
+fi
+explain "It's a $lifetime deployment, running ${running:0:7}."
 [ "$deadline" = none ] || [[ "$deadline" =~ ^[0-9]+$ ]] \
   || fail "the server's deadline file holds '$deadline', not a time"
 # Says where your other deployments are before What next, so What next comes last.

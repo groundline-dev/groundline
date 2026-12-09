@@ -4,7 +4,8 @@ aws-up keeps the key in its shell and hands it to aws-deploy on a pipe, file
 descriptor 3: not in an argument, an environment variable or a file. aws-deploy
 stores it once the server's plan is approved, before Terraform applies it, so
 canceling stores nothing, and a canceled run that would replace a key keeps
-the old one. With nothing to approve, it's stored after the apply.
+the old one. With nothing for Terraform to change, aws-deploy still asks
+before it stores the key.
 """
 
 from pathlib import Path
@@ -101,14 +102,17 @@ def test_replacing_a_key_overwrites_only_once_approved(checkout: Path):
     assert "--overwrite" in approved["calls"][stored]
 
 
-def test_with_nothing_to_approve_the_key_is_still_stored(checkout: Path):
+def test_with_nothing_for_terraform_to_change_the_key_is_stored_once_approved(
+    checkout: Path,
+):
     settings(checkout, "unrestricted")
     world = aws_fakes.new_world(
         outputs={"instance_id": "i-test", "auto_terminate_hours": "8"},
         parameter_exists=False,
     )
 
-    result, world = deploy_with_key(checkout, world, "")
+    # Make the changes: the upgrade, and storing the key.
+    result, world = deploy_with_key(checkout, world, "1\n")
 
     assert result.returncode == 0, result.stdout + result.stderr
     [stored] = calls_named(world, "put-parameter")

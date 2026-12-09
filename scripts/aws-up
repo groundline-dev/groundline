@@ -390,13 +390,11 @@ if [ "$state" = running ]; then
         upgrade_reason="The server runs ${running_ref:0:7}, but Terraform recorded ${terraform_ref:0:7}."
       fi
       ;;
-    unfinished)
-      running_ref="${last_ref:-$terraform_ref}"
-      upgrade_reason="The upgrade to ${server_ref:0:7} didn't finish, or is still running."
+    unfinished | starting | failed)
+      [ "$server_state" != unfinished ] || running_ref="${last_ref:-$terraform_ref}"
+      upgrade_reason="$(capitalized "$(server_state_words "$server_state" "$server_ref" reason)")"
       ;;
-    starting) upgrade_reason="The server is still starting for the first time." ;;
-    failed) upgrade_reason="The server's first start failed." ;;
-    *) warn "couldn't check which commit the server runs. Using Terraform's record." ;;
+    *) warn "$(server_state_words "" "" reason) Using Terraform's record." ;;
   esac
   [ -z "$upgrade_reason" ] || differs=yes
   [ "$REF" = "$running_ref" ] || differs=yes
@@ -532,11 +530,11 @@ roll_back() {
   if [ "$status" != 0 ]; then
     record_result rollback failed
     read -r server_state server_ref _ <<<"$(server_commit)"
-    case "$server_state" in
-      finished) commit_words="The server runs ${server_ref:0:7}." ;;
-      unfinished) commit_words="The server is partway through an upgrade to ${server_ref:0:7}." ;;
-      *) commit_words="Couldn't tell which commit the server runs." ;;
-    esac
+    if [ "$server_state" = finished ] && [ -n "$server_ref" ]; then
+      commit_words="The server runs ${server_ref:0:7}."
+    else
+      commit_words="$(capitalized "$(server_state_words "$server_state" "$server_ref" reason)")"
+    fi
     fail "going back to ${running_ref:0:7} failed too. It stopped after one try. $commit_words The snapshot $snapshot from before the upgrade is kept. See \"Rolling back\" in docs/deploying-to-aws.md to restore it."
   fi
   record_result rollback succeeded

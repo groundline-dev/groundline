@@ -212,6 +212,103 @@ def test_a_lasting_deployment_of_your_branch_needs_its_name_typed(checkout: Path
     assert not (checkout / "infra/terraform.tfvars").exists()
 
 
+# --- Changing the AWS project ---
+
+OTHER_ACCOUNT = "210987654321"
+# The AWS project row (1), yes to signing in to another project, Enter once
+# signed in, Enter to keep the Region, and Enter to open the browser.
+CHANGE_PROJECT = "1\ny\n\n\n\n"
+
+
+def other_project(outputs: dict[str, str], data_outputs: dict[str, str], **fields: Any):
+    """A world where this project holds nothing of this folder's, and signing in
+    to Project B finds OUTPUTS and DATA_OUTPUTS in this folder's state there."""
+    return aws_fakes.new_world(
+        data_outputs={},
+        login_account=OTHER_ACCOUNT,
+        login_account_name="Project B",
+        workspaces={OTHER_ACCOUNT: {"outputs": outputs, "data_outputs": data_outputs}},
+        **fields,
+    )
+
+
+def test_changing_the_project_to_one_where_this_folders_deployment_runs_stops(
+    checkout: Path,
+):
+    stub_children(checkout)
+    world = other_project(
+        {"instance_id": "i-b", "lifetime": "disposable"},
+        {**aws_fakes.DATA_OUTPUTS, "deployment_name": "shannon"},
+        existing={"i-b": "running"},
+        running=[{"name": "shannon", "lifetime": "disposable"}],
+    )
+
+    # A first run: no infra/terraform.tfvars yet.
+    result, world = invoke(checkout, "aws-up", world, CHANGE_PROJECT)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert (
+        "error: canceled: shannon already has a running server in Project B "
+        f"({OTHER_ACCOUNT}). Run make aws-up again to work with it there."
+    ) in aws_fakes.flat(result.stderr)
+    assert record(checkout)["outcome"] == "canceled"
+    assert not (checkout / "infra/terraform.tfvars").exists()
+    assert not (checkout / "aws-deploy-called").exists()
+    # Nothing went on to guess a name for a new deployment there.
+    assert "Here they are with your change" not in result.stdout
+    assert "already used" not in result.stdout + result.stderr
+    # The project stays chosen, so the next run works with it.
+    assert world["account"] == OTHER_ACCOUNT
+
+
+def test_changing_the_project_to_one_with_this_folders_kept_data_stops(
+    checkout: Path,
+):
+    stub_children(checkout)
+    tfvars = checkout / "infra/terraform.tfvars"
+    tfvars.write_text(LASTING_SETTINGS)
+    world = other_project(
+        {},
+        {
+            **aws_fakes.DATA_OUTPUTS,
+            "deployment_name": "production",
+            "lifetime": "lasting",
+        },
+    )
+
+    result, _ = invoke(checkout, "aws-up", world, CHANGE_PROJECT)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert (
+        "error: canceled: production already has kept data in Project B "
+        f"({OTHER_ACCOUNT}). Run make aws-up again to work with it there."
+    ) in aws_fakes.flat(result.stderr)
+    assert record(checkout)["outcome"] == "canceled"
+    assert tfvars.read_text() == LASTING_SETTINGS
+    assert not (checkout / "aws-deploy-called").exists()
+    assert "Here they are with your change" not in result.stdout
+
+
+def test_changing_the_project_to_an_empty_one_carries_on(checkout: Path):
+    stub_children(checkout)
+    world = other_project({}, {})
+
+    # Then Enter keeps the summary and the stored key.
+    result, world = invoke(checkout, "aws-up", world, CHANGE_PROJECT + "\n\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        f"1) AWS project Project B ({OTHER_ACCOUNT}), in eu-north-1 (the project you "
+        "just signed in to)"
+    ) in last_summary(result.stdout)
+    assert (checkout / "aws-deploy-called").exists()
+    assert 'deployment_name = "production"' in saved(checkout)
+    assert record(checkout)["decisions"]["project"] == {
+        "value": f"Project B ({OTHER_ACCOUNT}), eu-north-1",
+        "source": "chosen",
+    }
+
+
 # --- make aws-settings ---
 
 
@@ -302,11 +399,12 @@ def test_settings_keep_the_commit_the_server_reports(checkout: Path):
     [
         (
             f"unfinished {RUNNING_COMMIT} {'c' * 40}\n",
-            "the upgrade to bbbbbbb didn't finish. Run make aws-up first.",
+            "the upgrade to bbbbbbb didn't finish, or is still running. "
+            "Run make aws-up to apply the upgrade.",
         ),
         (
             "starting\n",
-            "the server is still starting. Try make aws-settings again shortly.",
+            "the server is still starting for the first time. Try again shortly.",
         ),
         ("failed\n", "the server's first start failed. Run make aws-up to retry."),
     ],
@@ -339,7 +437,7 @@ def test_settings_use_terraform_if_ssm_cant_answer(checkout: Path):
 
     assert result.returncode == 0, result.stdout + result.stderr
     warning = (
-        "warning: couldn't check which commit the server runs. "
+        "warning: couldn't ask the server which commit it runs. "
         "Using Terraform's record."
     )
     assert aws_fakes.flat(result.stderr).count(warning) == 1

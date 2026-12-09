@@ -136,6 +136,13 @@ def server_plans(world: dict[str, Any]) -> list[list[str]]:
     ]
 
 
+# The answer that approves an in-place upgrade aws-deploy asks about when
+# Terraform's fake plan has nothing to change. The fake's servers don't say
+# they finished the commit deployed, so it asks, as a real plan would for a
+# new commit.
+UPGRADE = "1\n"
+
+
 def settings(checkout: Path, mode: str | None):
     text = 'deployment_name = "alice"\nbudget_alert_email = "alerts@example.com"\n'
     if mode is not None:
@@ -153,7 +160,7 @@ def test_deploy_defaults_and_discovers_only_the_restricted_tester(
     world = aws_fakes.new_world(
         outputs={"instance_id": "i-test", "auto_terminate_hours": "0"}
     )
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
     assert result.returncode == 0, result.stdout + result.stderr
     effective = "unrestricted" if mode == "unrestricted" else "restricted"
     plans = server_plans(world)
@@ -161,7 +168,9 @@ def test_deploy_defaults_and_discovers_only_the_restricted_tester(
     assert f"access_mode={effective}" in plans[0]
     assert (checkout / "curl-calls").exists() == (effective == "restricted")
     assert tfvars.read_bytes() == original
-    command = world["commands"][0]["script"]
+    [command] = [
+        c["script"] for c in world["commands"] if "server/apply" in c["script"]
+    ]
     assert "caddy reload --config /etc/caddy/Caddyfile" in command
     assert f"refresh-address '{effective}'" in command
 
@@ -320,7 +329,7 @@ def test_failed_access_reload_is_not_success(checkout: Path):
         outputs={"instance_id": "i-test", "auto_terminate_hours": "0"},
         ssm_replies=[{"when": "caddy reload --config", "status": "Failed"}],
     )
-    result, _ = invoke(checkout, "aws-deploy", world)
+    result, _ = invoke(checkout, "aws-deploy", world, UPGRADE)
     assert result.returncode != 0
     assert (
         "couldn't upgrade the server to aaaaaaa. If this stopped watching an upgrade "
@@ -468,8 +477,8 @@ def test_a_changed_ip_and_new_code_are_one_upgrade(checkout: Path):
         },
         existing={"i-test": "running"},
     )
-    # Nothing to answer: Terraform's plan changes only what it shows.
-    result, world = invoke(checkout, "aws-up", world)
+    # One answer: the upgrade's one question.
+    result, world = invoke(checkout, "aws-up", world, UPGRADE)
     assert result.returncode == 0, result.stdout + result.stderr
     plans = server_plans(world)
     assert len(plans) == 1
@@ -503,7 +512,7 @@ def test_deploy_makes_the_data_volume_first_then_attaches_the_server(checkout: P
         outputs={"instance_id": "i-test", "auto_terminate_hours": "8"}
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     plans = [call for call in world["calls"] if "plan" in call]
@@ -531,7 +540,7 @@ def test_the_data_plan_checks_the_saved_app_settings(checkout: Path):
         saved_app_settings={"GROUNDLINE_MAX_SOURCE_CHARS": 150000},
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     [data_plan] = [
@@ -613,7 +622,7 @@ def test_a_running_server_is_upgraded_in_place(checkout: Path, hours: str):
         outputs={"instance_id": "i-test", "auto_terminate_hours": hours}
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Upgrading your server (i-test) in place to aaaaaaa" in result.stdout
@@ -653,7 +662,7 @@ def test_an_upgrade_records_its_target_before_checkout_and_commit_after_reload(
         outputs={"instance_id": "i-test", "auto_terminate_hours": "0"}
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     [upgrade] = [
@@ -692,7 +701,7 @@ def test_rolling_back_to_a_commit_without_the_caddy_reload_still_reloads_it(
     world = aws_fakes.new_world(
         outputs={"instance_id": "i-test", "auto_terminate_hours": "0"}
     )
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
     assert result.returncode == 0, result.stdout + result.stderr
     [upgrade] = [
         c["script"] for c in world["commands"] if "server/apply" in c["script"]
@@ -755,7 +764,7 @@ def test_an_upgrade_that_reports_another_commit_is_not_success(checkout: Path):
         ssm_replies=[{"when": "server/apply", "stdout": "groundline: running bbbb\n"}],
     )
 
-    result, _ = invoke(checkout, "aws-deploy", world)
+    result, _ = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode != 0
     assert "didn't report running aaaaaaa" in result.stderr
@@ -849,7 +858,7 @@ def test_a_deploy_with_no_settings_says_it_uses_the_defaults(checkout: Path):
         }
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "It runs with the app's default settings" in result.stdout
