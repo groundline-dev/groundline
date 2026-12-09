@@ -142,9 +142,9 @@ def outcome_from(result: OmissionEvaluationResult) -> Outcome:
     """Return DeepEval's pass or fail, score and reason. A flagged result fails.
 
     The reason's first line names the evaluator and counts the omissions, and
-    each omission follows on its own line, in the order the API sent them. When
-    any omission has no severity, the evaluator didn't rank them, and the first
-    line says so. The package README shows an example.
+    each omission follows on its own line, in the order the API sent them. With
+    two or more omissions, the first line also says whether they're ranked by
+    importance.
     """
     omissions = result.omissions
     heading = f"The {_reason_text(result.evaluator)} evaluator found"
