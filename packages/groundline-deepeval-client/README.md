@@ -225,12 +225,20 @@ The omission_all_opus evaluator found 2 omissions, most important first:
 - With no omissions, the reason is the first line alone: "The omission_all_opus
   evaluator found no omissions."
 
-DeepEval 4.3.7 also reads square brackets in a failing test case's `input` and
+DeepEval 4.3.7 also reads square brackets in a test case's `input` and
 `actual_output` as formatting. Text such as `[/day]` makes `evaluate()` stop
-with a `MarkupError` after every evaluation has been paid for. To avoid it,
-pass `display_config=DisplayConfig(print_results=False)`, with `DisplayConfig`
-imported from `deepeval.evaluate`, and read the results that `evaluate()`
-returns. The setting turns off the HTML or Markdown report from
+with a `MarkupError` after every evaluation has been paid for:
+
+- The terminal report shows each failing test case's text, so that text can
+  stop the run. A passing test case shrinks to one line and can't, unless you
+  pass `truncate_passing_cases=False`.
+- The HTML report from `file_output_dir` shows every test case in full, so any
+  test case's text can stop the run while DeepEval writes the report. The
+  Markdown report isn't affected.
+
+To avoid it, pass `display_config=DisplayConfig(print_results=False)`, with
+`DisplayConfig` imported from `deepeval.evaluate`, and read the results that
+`evaluate()` returns. The setting turns off the HTML or Markdown report from
 `file_output_dir` as well. DeepEval tracks a fix in
 [issue 3642](https://github.com/confident-ai/deepeval/issues/3642).
 
