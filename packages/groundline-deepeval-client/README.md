@@ -223,6 +223,14 @@ The omission_all_opus evaluator found 2 omissions, most important first:
 - With no omissions, the reason is the first line alone: "The omission_all_opus
   evaluator found no omissions."
 
+DeepEval 4.3.7 also reads square brackets in a failing test case's `input` and
+`actual_output` as formatting. Text such as `[/day]` makes `evaluate()` stop
+with a `MarkupError` after every evaluation has been paid for. To avoid it,
+pass `display_config=DisplayConfig(print_results=False)`, with `DisplayConfig`
+imported from `deepeval.evaluate`, and read the results that `evaluate()`
+returns. DeepEval tracks a fix in
+[issue 3642](https://github.com/confident-ai/deepeval/issues/3642).
+
 ### How each tool shows the lines
 
 DeepEval 4.3.7's terminal report puts the lines one under another in the
