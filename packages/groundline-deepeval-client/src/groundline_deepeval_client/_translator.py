@@ -7,7 +7,7 @@ from typing import Literal, cast, get_args
 from deepeval.errors import MissingTestCaseParamsError
 from deepeval.test_case import LLMTestCase
 
-from ._adapter import OmissionResult
+from ._adapter import CommissionResult, OmissionResult
 
 SourceField = Literal["retrieval_context", "context", "input"]
 # Without `source_field`, the metric reads the first of these fields that has
@@ -114,4 +114,34 @@ def outcome_from(result: OmissionResult) -> Outcome:
         reason = "Omitted: " + " ".join(result.omitted_facts)
     else:
         reason = "No omissions."
+    return Outcome(success=not result.flagged, score=result.score, reason=reason)
+
+
+NOT_FOUND_HEADING = "Not found in the source, check each one (severity order):"
+NEEDS_A_LOOK = "A flag means the summary needs a look, not that a statement is wrong."
+NO_CLAIMS = "No claims to check."
+
+
+def commission_outcome_from(result: CommissionResult) -> Outcome:
+    """Return DeepEval's pass or fail, score and reason. A flagged result fails.
+
+    The reason numbers each claim the evaluator couldn't find in the source, with
+    its severity and commission verdict, in the API's order. It is one line:
+    DeepEval prints each reason inside a one-line summary of the metric's
+    result, and a line break would split that summary. A flagged result adds
+    that a flag means the summary needs a look. A result can pass and still
+    list claims, when none of them is critical.
+    """
+    if not result.commissions:
+        reason = NO_CLAIMS
+    else:
+        claims = "; ".join(
+            f"{number}. {commission.severity or 'ungraded'}, "
+            # The claim is the summary's own words, which can span lines.
+            f'{commission.commission_verdict}: "{" ".join(commission.claim.split())}"'
+            for number, commission in enumerate(result.commissions, 1)
+        )
+        reason = f"{NOT_FOUND_HEADING} {claims}."
+        if result.flagged:
+            reason += f" {NEEDS_A_LOOK}"
     return Outcome(success=not result.flagged, score=result.score, reason=reason)
