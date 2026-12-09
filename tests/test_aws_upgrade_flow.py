@@ -422,7 +422,7 @@ def test_a_failed_upgrade_goes_back_without_asking(
         [OLD, "approved=yes", "rolls_back="],
     ]
     assert (
-        "error: rolled back to bbbbbbb: the upgrade to aaaaaaa failed. If aaaaaaa "
+        "error: went back to bbbbbbb: the upgrade to aaaaaaa failed. If aaaaaaa "
         "changed the database, bbbbbbb may not work with it. The snapshot snap-1 from "
         "before the upgrade is kept"
     ) in aws_fakes.flat(result.stderr)
@@ -439,7 +439,7 @@ def test_a_403_from_restricted_access_doesnt_go_back(checkout: Path):
 
     assert result.returncode == 1
     assert deploys(checkout) == [[NEW, "approved=", "rolls_back=yes"]]
-    assert "That isn't the upgrade's fault, so it wasn't rolled back." in (
+    assert "That isn't the upgrade's fault, so it didn't go back." in (
         aws_fakes.flat(result.stderr)
     )
     assert record(checkout)["outcome"] == "failed"
@@ -500,7 +500,7 @@ def test_a_disposable_deployment_doesnt_go_back(checkout: Path):
 
     assert result.returncode == 1
     assert deploys(checkout) == [[NEW, "approved=", "rolls_back="]]
-    assert "rolled back" not in result.stderr
+    assert "went back" not in result.stderr
 
 
 def test_an_upgrade_that_stops_before_its_snapshot_doesnt_go_back(checkout: Path):
@@ -523,7 +523,7 @@ def test_a_failed_key_store_after_the_snapshot_doesnt_go_back(checkout: Path):
     assert result.returncode != 0
     shown = aws_fakes.flat(result.stdout + result.stderr)
     assert "couldn't store your Anthropic API key" in shown
-    assert "rolled back" not in shown
+    assert "went back" not in shown
     assert not applies(world)
     run = record(checkout)
     assert run["outcome"] == "failed"
@@ -542,7 +542,7 @@ def test_an_older_commit_that_fails_says_how_to_go_forward_again(checkout: Path)
     assert result.returncode == 1
     assert len(deploys(checkout)) == 1
     assert (
-        "It wasn't rolled back, because this moved to an older commit. To go back "
+        "It didn't go back, because this moved to an older commit. To go back "
         "to bbbbbbb, run make aws-upgrade TO=bbbbbbb."
     ) in aws_fakes.flat(result.stderr)
 

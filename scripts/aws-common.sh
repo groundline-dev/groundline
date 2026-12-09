@@ -216,11 +216,20 @@ detail() { say "$out_width" 6 "      " "$*"; }
 # everything else and the answer goes after its last line. Like read -p, it
 # prints to stderr, and only when the answer comes from a terminal.
 prompt_line() {
-  local index
-  # Said once a run, before its first question, where someone is typing.
-  if [ -t 0 ] && [ -z "${GROUNDLINE_ENTER_HINT:-}" ]; then
-    export GROUNDLINE_ENTER_HINT=shown
-    say "$err_width" 2 "  " "Press Enter to keep the value in [brackets]. Ctrl-C cancels, changing nothing." >&2
+  local index hint=""
+  # Said once a run each, where someone is typing: Ctrl-C before the first
+  # question, and Enter before the first question that shows a default in
+  # [brackets], which is the last thing in its text.
+  if [ -t 0 ]; then
+    if [ -z "${GROUNDLINE_ENTER_HINT:-}" ] && [[ "$1" == *"["*"]:" ]]; then
+      export GROUNDLINE_ENTER_HINT=shown
+      hint="Press Enter to keep the value shown in [brackets]."
+    fi
+    if [ -z "${GROUNDLINE_CANCEL_HINT:-}" ]; then
+      export GROUNDLINE_CANCEL_HINT=shown
+      hint="${hint:+$hint }Ctrl-C cancels, changing nothing."
+    fi
+    [ -z "$hint" ] || say "$err_width" 2 "  " "$hint" >&2
   fi
   wrap_text "$err_width" 2 "$1"
   if [ -t 0 ]; then
@@ -335,8 +344,14 @@ cancel_on_interrupt() {
   cancel "$(current_cancel_note)" 130
 }
 
+# cancel_because REASON: stop with "canceled: REASON", then what the run
+# leaves, from the cancel note.
+cancel_because() {
+  cancel "canceled: $1"$'\n'"$(current_cancel_note)"
+}
+
 cancel_unanswered() {
-  cancel "canceled: no answer to \"$1\""$'\n'"$(current_cancel_note)"
+  cancel_because "no answer to \"$1\""
 }
 
 # run_result NAME: a result this run recorded, such as snapshot, or nothing.
@@ -601,9 +616,9 @@ choose_project() {
   bullet "No project yet? Create one at https://settings.aws.com > Project > Create project, then sign in to it."
   echo
   prompt_line "Press Enter once you're signed in to the project in your browser:"
-  read -rp "$prompt" _ || cancel "canceled: no project chosen"$'\n'"$(current_cancel_note)"
+  read -rp "$prompt" _ || cancel_because "no project chosen"
   echo
-  explain "Each project has its own Region. To copy it, in the console go to Manage projects > Overview > Additional Info > Region, and use its Copy button."
+  explain "Each project has its own Region. To copy it, in the console go to View all projects > Overview > Additional Info > Region, and use its Copy button."
   while :; do
     ask "The project's Region code, such as us-east-2" "$current"
     [[ "$answer" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]+$ ]] && break
@@ -614,7 +629,7 @@ choose_project() {
   bullet "Choose the session of the project you just signed in to."
   echo
   prompt_line "Press Enter to open the browser and choose the project's session:"
-  read -rp "$prompt" _ || cancel "canceled: no project chosen"$'\n'"$(current_cancel_note)"
+  read -rp "$prompt" _ || cancel_because "no project chosen"
   aws configure set region "$answer" --profile "$AWS_PROFILE"
   aws_login
 }
@@ -703,7 +718,7 @@ keep_tfvars_until_approved() {
     on_exit 'rm -f -- "$saved_tfvars"'
     cp -p infra/terraform.tfvars "$saved_tfvars"
   fi
-  exit_actions=(put_back_tfvars "${exit_actions[@]}")
+  exit_actions=(put_back_tfvars ${exit_actions[@]+"${exit_actions[@]}"})
 }
 
 put_back_tfvars() {
@@ -1056,9 +1071,14 @@ guess_row() {
 # previous. An unrecognized access_mode fails, or with ask, is asked about, as
 # configured_access_mode does.
 load_settings() {
-  s_name="$(deployment_name)" s_email="$(tfvars_value budget_alert_email)"
-  s_lifetime="$(configured_lifetime)" s_budget="$(tfvars_value budget_amount)"
-  s_access="$(configured_access_mode "${1:-fail}")" s_project_why="" s_name_taken="" s_lifetime_why=""
+  # One assignment per line: a statement with several command substitutions
+  # takes its exit status from the last, which would lose a fail in an earlier.
+  s_name="$(deployment_name)"
+  s_email="$(tfvars_value budget_alert_email)"
+  s_lifetime="$(configured_lifetime)"
+  s_budget="$(tfvars_value budget_amount)"
+  s_access="$(configured_access_mode "${1:-fail}")"
+  s_project_why="" s_name_taken="" s_lifetime_why=""
   [ -n "$s_budget" ] || s_budget="$([ "$s_lifetime" = lasting ] && echo 35 || echo 5)"
   src_project=previous src_name=previous src_email=previous src_lifetime=previous
   src_budget=previous src_access=previous src_branch=previous
@@ -1189,7 +1209,7 @@ edit_setting() {
       if [ "$src_name" = default ]; then
         guess_name "$s_lifetime"
       elif name_taken "$s_name"; then
-        answer_warn "$s_name is already used in $(project_label), so the name is a guess again."
+        answer_warn "$s_name is already used in $(project_label), so it suggests another name."
         src_name=default
         guess_name "$s_lifetime"
       fi
@@ -1723,6 +1743,10 @@ friendly_name() {
     *) echo "$1" ;;
   esac
 }
+
+# same_amount A B: true if two amounts are equal as numbers. Terraform can
+# print a number differently from how it was saved, such as 35.00 for 35.
+same_amount() { awk -v a="$1" -v b="$2" 'BEGIN { exit (a != b) }'; }
 
 # join_names: turn names on stdin, one a line, into "a, b and c", without repeats.
 join_names() {

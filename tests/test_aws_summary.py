@@ -182,7 +182,7 @@ def test_a_saved_name_running_elsewhere_is_guessed_again(checkout: Path):
     assert result.returncode == 0, result.stdout + result.stderr
     shown = aws_fakes.flat(result.stdout)
     assert (
-        "production is already used in this project, so the name is a guess again."
+        "production is already used in this project, so it suggests another name."
         in aws_fakes.flat(result.stderr)
     )
     assert "2) Deployment name production-2" in shown
@@ -265,6 +265,11 @@ def test_settings_lock_what_cant_change_and_keep_the_commit(checkout: Path):
     assert "Lifetime lasting" in shown and "1) Lifetime" not in shown
     assert "budget: $35 → $50 a month" in shown
     assert "ok: production runs with its new settings at https://203.0.113.7" in shown
+    # It leaves the server running, so it ends with what to do next.
+    assert "\nWhat next\n" in result.stdout
+    assert result.stdout.index("runs with its new settings") < result.stdout.index(
+        "\nWhat next\n"
+    )
     # Applied on the commit it runs, with the new budget saved first.
     assert (checkout / "deploy-ref").read_text().strip() == RUNNING_COMMIT
     assert 'budget_amount = "50"' in (checkout / "deploy-tfvars").read_text()
@@ -394,6 +399,7 @@ def test_settings_with_nothing_changed_deploy_nothing(
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "ok: nothing changed: production keeps its settings." in result.stdout
+    assert "\nWhat next\n" in result.stdout
     assert not (checkout / "deploy-ref").exists()
     assert record(checkout)["plan"]["summary"] == ["nothing to change"]
 

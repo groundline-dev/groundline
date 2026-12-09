@@ -85,6 +85,21 @@ def test_the_wizard_saves_nothing_if_stopped_after_the_lifetime(checkout: Path):
     assert not (checkout / "infra/terraform.tfvars").exists()
 
 
+def test_an_unrecognized_lifetime_stops_aws_up_and_leaves_the_file_alone(
+    checkout: Path,
+):
+    stub_children(checkout)
+    lasting(checkout, lifetime="lastng")
+    tfvars = checkout / "infra/terraform.tfvars"
+    before = tfvars.read_text()
+
+    result, _ = invoke(checkout, "aws-up", aws_fakes.new_world(), "\n\n\n")
+
+    assert result.returncode != 0
+    assert "Unrecognized lifetime: lastng" in result.stderr
+    assert tfvars.read_text() == before
+
+
 def test_a_disposable_deployment_saves_its_time_limit_and_default_budget(
     checkout: Path,
 ):
@@ -1052,12 +1067,24 @@ def test_data_delete_needs_the_name_typed_exactly(checkout: Path):
     result, world = destroy(checkout, world, "stagin\n", "--data", "delete")
 
     assert result.returncode != 0
-    assert (
-        "canceled: no server was started. staging's data and address are unchanged."
-        in (aws_fakes.flat(result.stderr))
+    assert "canceled: staging and its data are unchanged." in (
+        aws_fakes.flat(result.stderr)
     )
     assert not world["destroyed"] and not world["data_destroyed"]
     assert world["parameter_exists"]
+
+
+def test_canceling_destroy_of_a_running_server_says_it_keeps_running(checkout: Path):
+    lasting(checkout)
+    world = aws_fakes.new_world(outputs=DESTROYABLE, existing={"i-test": "running"})
+
+    result, world = destroy(checkout, world, "3\n")
+
+    assert result.returncode != 0
+    assert "canceled: staging keeps running, with its data." in aws_fakes.flat(
+        result.stderr
+    )
+    assert not world["destroyed"]
 
 
 def test_data_delete_deletes_everything_once_the_name_is_typed(checkout: Path):

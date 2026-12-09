@@ -53,11 +53,11 @@ lifetime="$(deployed_lifetime)"
 size="$(optional_output data_volume_gib infra/data)"
 public_ip="$(optional_output public_ip infra/data)"
 state="$(deployment_state)"
-if [ "$state" = expired-disposable ]; then
-  set_cancel_note "canceled: nothing changed. There is no running server."
-else
-  set_cancel_note "$(canceled_message "$name" "$state")"
-fi
+case "$state" in
+  expired-disposable) set_cancel_note "canceled: nothing changed. There is no running server." ;;
+  running) set_cancel_note "canceled: $name keeps running, with its data." ;;
+  *) set_cancel_note "canceled: $name and its data are unchanged." ;;
+esac
 
 keep_data=""
 if [ -n "$delete_data" ]; then

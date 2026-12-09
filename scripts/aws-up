@@ -168,7 +168,7 @@ case "$state" in
         explain "$s_name's server has terminated, probably because its time limit passed. Enter deploys it again with these settings."
         explain "To change the locked settings, run make aws-destroy to remove what's left, then make aws-up to start fresh."
       elif name_taken "$s_name"; then
-        answer_warn "$s_name is already used in this project, so the name is a guess again."
+        answer_warn "$s_name is already used in this project, so it suggests another name."
         src_name=default
         guess_name "$s_lifetime"
       fi
@@ -405,7 +405,7 @@ if [ "$state" = running ]; then
   saved_email="$(optional_output budget_alert_email)"
   saved_budget="$(optional_output budget_amount)"
   [ "${saved_email:-$s_email}" = "$s_email" ] || differs=yes
-  awk -v saved="${saved_budget:-$s_budget}" -v wanted="$s_budget" 'BEGIN { exit (saved != wanted) }' || differs=yes
+  same_amount "${saved_budget:-$s_budget}" "$s_budget" || differs=yes
   [ -z "${pending_key:-}" ] || differs=yes
   # Restricted access allows one IP, so a new IP needs it changed.
   if [ "$access_mode" = restricted ] && [ -z "$differs" ]; then
@@ -452,10 +452,11 @@ if [ "$kind" = same ]; then
   echo
   # Only what was compared: the email and budget have no outputs on a server
   # last deployed before they existed.
-  matched="access, app settings"
-  [ -z "$saved_budget" ] || matched+=", budget"
-  [ -z "$saved_email" ] || matched+=", email alerts"
-  matched="$(sed 's/\(.*\), /\1 and /' <<<"$matched")"
+  matched="access"$'\n'"app settings"
+  [ -z "$saved_budget" ] || matched+=$'\n'"budget"
+  [ -z "$saved_email" ] || matched+=$'\n'"email alerts"
+  # join_names sorts, which keeps this order.
+  matched="$(join_names <<<"$matched")"
   ok "Already up to date: $name runs $target_words, with your $matched."
   explain "Other changes to infra/terraform.tfvars, such as instance_type, wait for the next upgrade. REF=${running_ref:0:7} make aws-deploy applies them now."
 elif [ "$kind" = upgraded ]; then
@@ -540,7 +541,7 @@ roll_back() {
   record_result rollback succeeded
   record '.outcome = "rolled-back"'
   echo >&2
-  error "rolled back to ${running_ref:0:7}: the upgrade to ${REF:0:7} failed. If ${REF:0:7} changed the database, ${running_ref:0:7} may not work with it. The snapshot $snapshot from before the upgrade is kept; docs/deploying-to-aws.md, \"Rolling back\", says how to restore it."
+  error "went back to ${running_ref:0:7}: the upgrade to ${REF:0:7} failed. If ${REF:0:7} changed the database, ${running_ref:0:7} may not work with it. The snapshot $snapshot from before the upgrade is kept; docs/deploying-to-aws.md, \"Rolling back\", says how to restore it."
   echo >&2
   exit 1
 }
@@ -586,14 +587,14 @@ if [ "$status" != 0 ]; then
   if [ "$status" != 130 ] && [ "$(run_result access_denied)" = yes ] && [ "$kind" = upgraded ]; then
     # A 403 means this computer's IP changed, not that the upgrade broke it.
     echo >&2
-    error "$name runs ${REF:0:7}, but the check couldn't reach it from this computer's IP. That isn't the upgrade's fault, so it wasn't rolled back. To allow your current IP, run make aws-up again."
+    error "$name runs ${REF:0:7}, but the check couldn't reach it from this computer's IP. That isn't the upgrade's fault, so it didn't go back. To allow your current IP, run make aws-up again."
     echo >&2
   elif [ "$status" != 130 ] && rollback_ready; then
     roll_back "The upgrade to ${REF:0:7} failed its check"
   elif [ "$status" != 130 ] && [ "$kind" = upgraded ] && [ "$lifetime" = lasting ] && [ -n "$running_ref" ] \
     && [ "$(commit_change "$running_ref" "$REF")" = rollback ]; then
     echo >&2
-    error "${REF:0:7} failed its check, and $name runs it. It wasn't rolled back, because this moved to an older commit. To go back to ${running_ref:0:7}, run make aws-upgrade TO=${running_ref:0:7}."
+    error "${REF:0:7} failed its check, and $name runs it. It didn't go back, because this moved to an older commit. To go back to ${running_ref:0:7}, run make aws-upgrade TO=${running_ref:0:7}."
     echo >&2
   fi
   exit "$status"

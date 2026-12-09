@@ -59,14 +59,14 @@ access_words() {
 }
 changes=()
 [ "$s_email" = "$saved_email" ] || changes+=("email alerts to: $saved_email → $s_email")
-# Terraform can print a number differently from how it was saved in the file.
-awk -v saved="$saved_budget" -v wanted="$s_budget" 'BEGIN { exit (saved != wanted) }' \
+same_amount "$saved_budget" "$s_budget" \
   || changes+=("budget: $(budget_threshold "$saved_budget" 100) → $(budget_threshold "$s_budget" 100) a month")
 [ "$s_access" = "$saved_access" ] || changes+=("access: $(access_words "$saved_access") → $(access_words "$s_access")")
 if [ "${#changes[@]}" = 0 ]; then
   record '.plan.summary = ["nothing to change"]'
   echo
   ok "nothing changed: $name keeps its settings."
+  what_next
   exit 0
 fi
 
@@ -95,3 +95,4 @@ record_result smoke_test passed
 app_url="$(optional_output app_url)"
 echo
 ok "$name runs with its new settings${app_url:+ at $app_url}"
+what_next

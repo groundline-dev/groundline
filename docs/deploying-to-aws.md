@@ -169,7 +169,7 @@ The server goes in your Region's default VPC, which every new AWS project has. I
 
 ### 2. Sign in and set your Region
 
-The scripts sign in with their own AWS CLI profile, `groundline-deploy`, so they don't change your other profiles. `make aws-up` and `make aws-project` set it up for you. To find the project's Region, open the AWS Management Console, go to Manage projects > Overview > Additional Info > Region, and use its Copy button. Set the profile's Region to that code, such as `us-east-2`. Then sign in, and choose that project's session in the browser:
+The scripts sign in with their own AWS CLI profile, `groundline-deploy`, so they don't change your other profiles. `make aws-up` and `make aws-project` set it up for you. To find the project's Region, open the AWS Management Console, go to View all projects > Overview > Additional Info > Region, and use its Copy button. Set the profile's Region to that code, such as `us-east-2`. Then sign in, and choose that project's session in the browser:
 
 ```sh
 aws configure set region us-east-2 --profile groundline-deploy   # the project's Region code
@@ -270,7 +270,7 @@ To change anything else, edit `infra/terraform.tfvars`. `make aws-up` notices a 
 | `REPLACE_KEY` | Unset, so a stored Anthropic API key is reused | `make aws-up REPLACE_KEY=1` |
 | `DATA` | Unset, so `make aws-destroy` keeps a lasting deployment's data | `make aws-destroy DATA=delete` |
 
-`infra/terraform.tfvars.example` lists the `terraform.tfvars` settings, and `.env.example` lists `AWS_ANTHROPIC_API_KEY` next to the local settings. `make aws-deploy` fills in the rest of Terraform's variables: the Region, the selected mode, the developer's public IP only for restricted mode, and the commit. If `access_mode` is missing, the scripts use restricted HTTPS by default. The mode is written when settings are saved. For an unrecognized saved value, `make aws-up` presents the two supported modes and saves your selection; cancellation or EOF preserves the setting. `make aws-deploy` and `make aws-settings` stop with instructions to choose through `make aws-up` or correct the file. The deployment scripts pass the mode to Terraform themselves, so an environment variable or an auto-tfvars file can't open up access without you knowing. This corrects local settings; it does not change a running server until deployment changes are approved and applied. Calling Terraform directly requires valid input values.
+`infra/terraform.tfvars.example` lists the `terraform.tfvars` settings, and `.env.example` lists `AWS_ANTHROPIC_API_KEY` next to the local settings. `make aws-deploy` fills in the rest of Terraform's variables: the Region, the selected mode, the developer's public IP only for restricted mode, and the commit. If `access_mode` is missing, the scripts use restricted HTTPS by default. The mode is written when settings are saved. If the saved value isn't one of the two modes, `make aws-up` asks you to pick one and saves your choice. If you cancel or give no answer, the setting stays as it was. `make aws-deploy` and `make aws-settings` stop instead and tell you to choose through `make aws-up` or fix the file. The scripts pass the mode to Terraform themselves, so an environment variable or an auto-tfvars file can't open up access without you knowing. Fixing the setting changes only your local file: a running server changes only once you approve and apply a deployment. If you run Terraform yourself, you have to give it valid values.
 
 ### App settings
 

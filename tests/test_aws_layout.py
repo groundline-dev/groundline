@@ -265,12 +265,44 @@ def test_a_long_question_wraps_and_keeps_its_last_line_for_the_answer(shell: str
 
 @pytest.mark.parametrize("shell", shells())
 def test_how_enter_and_ctrl_c_work_is_said_once(shell: str):
-    hint = "Press Enter to keep the value in [brackets]. Ctrl-C cancels"
+    enter = "Press Enter to keep the value shown in [brackets]."
+    cancel = "Ctrl-C cancels, changing nothing."
+    both = f"{enter} {cancel}"
+    reset = {"GROUNDLINE_ENTER_HINT": "", "GROUNDLINE_CANCEL_HINT": ""}
+    # Each is said once, even though two questions show a default.
     body = 'prompt_line "First? [Y/n]:"; prompt_line "Second? [Y/n]:"'
-    typed = run_typing(shell, body, GROUNDLINE_ENTER_HINT="")
-    assert typed.count(hint) == 1, typed
+    # The line may wrap, so compare the words.
+    typed = " ".join(run_typing(shell, body, **reset).split())
+    assert typed.count(enter) == 1, typed
+    assert typed.count(cancel) == 1, typed
+    # Both before the same first question are said as one line.
+    assert typed.count(both) == 1, typed
     # Nobody is typing, so there's nobody to tell.
-    assert hint not in run(shell, body)
+    unseen = " ".join(run(shell, body).split())
+    assert enter not in unseen
+    assert cancel not in unseen
+
+
+@pytest.mark.parametrize("shell", shells())
+def test_the_enter_hint_waits_for_a_question_that_shows_a_default(shell: str):
+    enter = "Press Enter to keep the value shown in [brackets]."
+    cancel = "Ctrl-C cancels, changing nothing."
+    body = (
+        'prompt_line "Press Enter once you are signed in:"; echo PLAIN-DONE >&2; '
+        'prompt_line "Second? [Y/n]:"; prompt_line "Third? [Y/n]:"'
+    )
+    reset = {"GROUNDLINE_ENTER_HINT": "", "GROUNDLINE_CANCEL_HINT": ""}
+    # The lines may wrap, so compare the words.
+    typed = " ".join(run_typing(shell, body, **reset).split())
+    before, after = typed.split("PLAIN-DONE")
+    # The first question has no brackets, so it only says how Ctrl-C works.
+    assert cancel in before
+    assert enter not in before
+    # The first question with a default says how Enter works, once.
+    assert enter in after
+    assert cancel not in after
+    assert typed.count(enter) == 1, typed
+    assert typed.count(cancel) == 1, typed
 
 
 @pytest.mark.parametrize("shell", shells())
