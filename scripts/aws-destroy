@@ -56,6 +56,7 @@ state="$(deployment_state)"
 case "$state" in
   expired-disposable) set_cancel_note "canceled: nothing changed. There is no running server." ;;
   running) set_cancel_note "canceled: $name keeps running, with its data." ;;
+  stopped) set_cancel_note "canceled: $name keeps its stopped server and its data." ;;
   *) set_cancel_note "canceled: $name and its data are unchanged." ;;
 esac
 

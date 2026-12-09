@@ -1280,16 +1280,26 @@ edit_setting() {
 
 # deployment_state: what exists of this folder's deployment in this AWS
 # project, from its Terraform state and AWS: running (a server starting or
-# running), kept-data (a lasting deployment's data and address, which make
+# running), stopped (a server stopping or stopped, such as in the EC2
+# console), kept-data (a lasting deployment's data and address, which make
 # aws-destroy kept, with no server), expired-disposable (a disposable
 # deployment whose server has terminated, probably at its time limit), or none.
+# Fails if AWS can't say whether the server is there.
 deployment_state() {
   local instance state
   instance="$(optional_output instance_id)"
   if [ -n "$instance" ]; then
-    state="$(aws ec2 describe-instances --region "$region" --instance-ids "$instance" \
-      --query 'Reservations[0].Instances[0].State.Name' --output text 2>/dev/null || true)"
-    case "$state" in pending | running) echo running && return ;; esac
+    if ! state="$(aws ec2 describe-instances --region "$region" --instance-ids "$instance" \
+      --query 'Reservations[0].Instances[0].State.Name' --output text 2>&1)"; then
+      case "$state" in
+        *NotFound*) state=terminated ;;
+        *) fail "couldn't check instance $instance: $state" ;;
+      esac
+    fi
+    case "$state" in
+      pending | running) echo running && return ;;
+      stopping | stopped) echo stopped && return ;;
+    esac
   fi
   if [ -n "$(optional_output volume_id infra/data)" ] && [ "$(deployed_lifetime)" = lasting ]; then
     echo kept-data
@@ -1298,6 +1308,13 @@ deployment_state() {
   else
     echo none
   fi
+}
+
+# refuse_stopped NAME: stop, changing nothing, because deployment_state found
+# NAME's server stopped: an upgrade can't reach it over SSM, and a new server
+# would leave it behind.
+refuse_stopped() {
+  fail "$1's server ($(optional_output instance_id)) is stopped: start it in the EC2 console and run make aws-up again, or run make aws-destroy to remove it."
 }
 
 # commits_between FROM TO: the commits TO adds to FROM, one a line under the
@@ -1342,10 +1359,12 @@ lasting_branch_guard() {
 }
 
 # canceled_message NAME STATE: what stopping now leaves, from what exists:
-# running (a server), kept-data (data make aws-destroy kept), or none.
+# running (a server), stopped (a stopped server), kept-data (data make
+# aws-destroy kept), or none.
 canceled_message() {
   case "$2" in
     running) echo "canceled: $1 keeps running what it runs now" ;;
+    stopped) echo "canceled: $1 keeps its stopped server and its data." ;;
     kept-data) echo "canceled: no server was started. $1's data and address are unchanged." ;;
     expired-disposable) echo "canceled: no server was started." ;;
     *) echo "canceled: nothing was created." ;;
@@ -1541,6 +1560,7 @@ require_running() {
       echo >&2
       exit 1
       ;;
+    stopping | stopped) fail "the server ($instance) is stopped: start it in the EC2 console, or run make aws-destroy to remove it." ;;
     *) fail "the server ($instance) is $state, not running: run make aws-deploy to replace it" ;;
   esac
 }

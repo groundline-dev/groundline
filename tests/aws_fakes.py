@@ -14,7 +14,9 @@ They answer only the calls the scripts make, the way the real tools answer:
   and destroyed flag are `data_outputs`, `data_plan` and `data_destroyed`; any
   other folder is infra/, with `outputs`, `plan` and `destroyed`. Applying a
   plan that isn't a destroy adds `pending_outputs` (or `data_pending_outputs`)
-  to the outputs, as creating its resources would.
+  to the outputs, as creating its resources would. With
+  `destroy_terminates` set, applying infra/'s destroy plan also terminates the
+  instance it names in `existing`, as real Terraform does.
 - `terraform plan -destroy -out=FILE` writes a plan deleting each resource the
   outputs name, which `terraform show -json FILE` prints and `terraform apply
   FILE` carries out. `terraform show -no-color FILE` prints SHORT_PLAN_SAMPLE.
@@ -23,7 +25,9 @@ They answer only the calls the scripts make, the way the real tools answer:
   error output (`status`, `stdout`, `stderr`) of the first entry in
   `ssm_replies` whose `when` text it contains. With none, an
   upgrade reports running the commit it checks out, and the commit probe
-  reports the commit from Terraform's outputs.
+  reports the commit from Terraform's outputs. With `upgrade_sent_marker` set
+  to a path, sending an in-place upgrade (a command that runs
+  infra/server/apply) creates that file, so a test can wait for it.
 - `aws ssm get-parameter` finds the Anthropic parameter or fails with
   ParameterNotFound. With --with-decryption it fails the test run: no script
   may read the key. `aws ssm delete-parameter` deletes it, or fails with
@@ -34,6 +38,8 @@ They answer only the calls the scripts make, the way the real tools answer:
   `describe-addresses`, `aws iam get-role`, `get-instance-profile` and `aws
   budgets describe-budget` find what `existing` lists, or fail with that
   service's not-found error. `aws ec2 modify-instance-attribute` is recorded.
+  With `describe_instances_error` set, `describe-instances --instance-ids`
+  fails with that error code instead.
 - `aws ec2 describe-instances` without --instance-ids lists `running`, each
   {"name": ..., "lifetime": ...}, as servers with those tags.
 - `aws ec2 create-snapshot` adds to `snapshots` (the ids of the deployment's
@@ -163,7 +169,11 @@ def main(argv: list[str]) -> int:
             return _terraform(world, args)
         return _aws(world, args)
     finally:
-        path.write_text(json.dumps(world, indent=2))
+        # Written whole or not at all, so a Ctrl-C a test sends mid-call
+        # leaves the world readable.
+        partial = path.with_name(f"{path.name}.{os.getpid()}")
+        partial.write_text(json.dumps(world, indent=2))
+        os.replace(partial, path)
 
 
 def _terraform(world: dict[str, Any], args: list[str]) -> int:
@@ -252,6 +262,9 @@ def _terraform(world: dict[str, Any], args: list[str]) -> int:
         print(f"Apply complete! Resources: {len(plan['resource_changes'])} changed.")
         if plan.get("destroy") and plan["resource_changes"]:
             world[destroyed_key] = True
+            instance = world[outputs_key].get("instance_id")
+            if world.get("destroy_terminates") and instance in world["existing"]:
+                world["existing"][instance] = "terminated"
         elif plan["resource_changes"]:
             # What creating the plan's resources would add to the outputs.
             world[outputs_key].update(world.pop(f"{prefix}pending_outputs", {}))
@@ -412,6 +425,9 @@ def _reply(
             command_id = f"cmd-{len(world['commands']) + 1}"
             script = str(options.get("--parameters") or "")
             world["commands"].append({"id": command_id, "script": script})
+            marker = world.get("upgrade_sent_marker")
+            if marker and "infra/server/apply" in script:
+                Path(marker).touch()
             if "lifecycle" in world:
                 _lifecycle_command(world, command_id, script)
             return {"Command": {"CommandId": command_id, "Status": "Pending"}}
@@ -516,6 +532,10 @@ def _reply(
                 raise AWSError("InvalidSnapshot.InUse", "DeleteSnapshot")
             world["snapshots"].remove(snapshot_id)
             return {}
+        case ("ec2", "describe-instances") if world.get("describe_instances_error"):
+            raise AWSError(
+                world["describe_instances_error"], "DescribeInstances", "rate exceeded"
+            )
         case ("ec2", "describe-instances"):
             instance_id = options.get("--instance-ids")
             state = existing.get(str(instance_id))

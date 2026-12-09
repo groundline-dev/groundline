@@ -448,3 +448,81 @@ def test_settings_need_a_running_server(checkout: Path):
         aws_fakes.flat(result.stderr)
     )
     assert not (checkout / "deploy-ref").exists()
+
+
+@pytest.mark.parametrize(
+    ("allowed", "changed"),
+    [("203.0.113.5/32", True), ("198.51.100.20/32", False)],
+    ids=["another IP", "this computer's IP"],
+)
+def test_settings_compare_the_allowed_ip_with_this_computers(
+    checkout: Path, allowed: str, changed: bool
+):
+    settings_checkout(checkout, APPROVE)
+    restricted = LASTING_SETTINGS.replace('"unrestricted"', '"restricted"')
+    (checkout / "infra/terraform.tfvars").write_text(restricted)
+    world = running_world()
+    world["outputs"].update(
+        access_mode="restricted",
+        allowed_cidr=allowed,
+        budget_alert_email="alerts@example.com",
+        budget_amount="35",
+    )
+
+    # Enter keeps every row; the fake's public IP is 198.51.100.20.
+    result, _ = invoke(checkout, "aws-settings", world, "\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    shown = aws_fakes.flat(result.stdout)
+    if changed:
+        assert "allowed IP: 203.0.113.5 → 198.51.100.20 (this computer)" in shown
+        assert "nothing changed" not in shown
+        assert (checkout / "deploy-ref").read_text().strip() == RUNNING_COMMIT
+    else:
+        assert "allowed IP" not in shown
+        assert "ok: nothing changed: production keeps its settings." in shown
+        assert not (checkout / "deploy-ref").exists()
+
+
+def test_settings_keep_a_disposable_servers_deadline(checkout: Path):
+    (checkout / "infra/terraform.tfvars").write_text(
+        'deployment_name = "alice"\n'
+        'budget_alert_email = "alerts@example.com"\n'
+        'access_mode = "unrestricted"\n'
+        'lifetime = "disposable"\n'
+        'auto_terminate_hours = "8"\n'
+    )
+    (checkout / "scripts/aws-smoke-test").write_text("#!/bin/sh\n")
+    world = running_world(
+        plan={
+            "variables": {},
+            "resource_changes": [
+                {
+                    "mode": "managed",
+                    "type": "aws_budgets_budget",
+                    "change": {"actions": ["update"]},
+                }
+            ],
+        },
+    )
+    world["outputs"].update(
+        auto_terminate_hours="8",
+        budget_alert_email="alerts@example.com",
+        budget_amount="5",
+        access_mode="unrestricted",
+        lifetime="disposable",
+    )
+
+    # A $10 budget, Enter, then make the changes.
+    result, world = invoke(checkout, "aws-settings", world, "2\n10\n\n1\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    [upgrade] = [
+        c["script"] for c in world["commands"] if "infra/server/apply" in c["script"]
+    ]
+    steps = json.loads(upgrade)["commands"][0]
+    assert "terminate-at" not in steps
+    # Nor does it say the time limit starts again.
+    shown = aws_fakes.flat(result.stdout)
+    assert "It terminates itself, with its data, at" not in shown
+    assert "make aws-status shows when it terminates itself." in shown

@@ -62,6 +62,15 @@ changes=()
 same_amount "$saved_budget" "$s_budget" \
   || changes+=("budget: $(budget_threshold "$saved_budget" 100) → $(budget_threshold "$s_budget" 100) a month")
 [ "$s_access" = "$saved_access" ] || changes+=("access: $(access_words "$saved_access") → $(access_words "$s_access")")
+# Restricted access allows one IP, so a new IP for this computer is a change.
+if [ "$s_access" = restricted ] && [ "$saved_access" = restricted ]; then
+  # Assigned first, so failing to find the IP stops here.
+  current_ip="$(public_ipv4)"
+  allowed_cidr="$(optional_output allowed_cidr)"
+  allowed_ip="${allowed_cidr%/32}"
+  [ "$current_ip/32" = "$allowed_cidr" ] \
+    || changes+=("allowed IP: ${allowed_ip:-unknown} → $current_ip (this computer)")
+fi
 if [ "${#changes[@]}" = 0 ]; then
   record '.plan.summary = ["nothing to change"]'
   echo
@@ -83,8 +92,9 @@ save_setting budget_alert_email "$s_email"
 save_setting budget_amount "$s_budget"
 save_access_mode "$s_access"
 
+# Changing settings isn't an upgrade, so a disposable server keeps its deadline.
 REF="$running_ref" REF_NAME="the commit it runs now" REPOSITORY_URL="$(optional_output repository_url)" \
-  scripts/aws-deploy
+  GROUNDLINE_KEEP_DEADLINE=yes scripts/aws-deploy
 
 echo
 step "Checking the server"

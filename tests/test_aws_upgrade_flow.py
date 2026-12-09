@@ -11,13 +11,23 @@ data. Canceling says what exists.
 """
 
 import json
+import os
+import signal
+import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tests import aws_fakes
-from tests.test_aws_access_modes import checkout, invoke, settings, stub_children
+from tests.test_aws_access_modes import (
+    checkout,
+    invocation_env,
+    invoke,
+    settings,
+    stub_children,
+)
 from tests.test_aws_lasting import RUNNING, lasting, upgrade_to
 
 __all__ = ["checkout"]  # the fixture, which pytest finds by its name here
@@ -547,6 +557,127 @@ def test_an_older_commit_that_fails_says_how_to_go_forward_again(checkout: Path)
     ) in aws_fakes.flat(result.stderr)
 
 
+def test_ctrl_c_during_the_in_place_upgrade_doesnt_go_back(checkout: Path):
+    # A lasting deployment moving forward takes a snapshot first, so a failed
+    # upgrade would go back; Ctrl-C while aws-deploy waits for the upgrade on
+    # the server only stops the waiting.
+    lasting(checkout)
+    sent = checkout / "upgrade-sent"
+    world = running_world(
+        upgrade_sent_marker=str(sent),
+        # Still upgrading when Ctrl-C comes.
+        ssm_replies=[{"when": "infra/server/apply", "status": "InProgress"}],
+    )
+    env = invocation_env(checkout, world, NO_COLOR="1")
+    out_file, err_file = checkout / "stdout", checkout / "stderr"
+    with (
+        out_file.open("wb") as out,
+        err_file.open("wb") as err,
+        subprocess.Popen(
+            [str(checkout / "scripts" / "aws-up")],
+            cwd=checkout,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=out,
+            stderr=err,
+            # A session of its own, so Ctrl-C goes to the whole process group,
+            # as a terminal sends it.
+            start_new_session=True,
+        ) as process,
+    ):
+        try:
+            deadline = time.monotonic() + 30
+            while not sent.exists():
+                assert process.poll() is None and time.monotonic() < deadline, (
+                    out_file.read_text() + err_file.read_text()
+                )
+                time.sleep(0.05)
+            os.killpg(process.pid, signal.SIGINT)
+            status = process.wait(timeout=30)
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+    shown = aws_fakes.flat(out_file.read_text() + err_file.read_text())
+    world = json.loads((checkout / "world.json").read_text())
+
+    assert status == 130, shown
+    assert (
+        "stopped waiting. The server keeps upgrading to aaaaaaa on its own, and a "
+        "retry waits for it"
+    ) in shown
+    assert "Going back" not in shown and "went back" not in shown
+    # One upgrade, and no second deploy to go back.
+    upgrades = [c for c in world["commands"] if "infra/server/apply" in c["script"]]
+    assert len(upgrades) == 1
+    run = record(checkout)
+    assert run["outcome"] == "canceled"
+    # It could have gone back: the snapshot was taken and the server changing.
+    assert run["result"]["snapshot"] in world["snapshots"]
+    assert run["result"]["server_changing"] == "yes"
+    assert "rolled_back_to" not in run["result"]
+
+
+# --- Ctrl-C once the server has changed ---
+
+# A stand-in check that presses Ctrl-C in make aws-up, as a terminal would.
+INTERRUPTED_CHECK = '#!/bin/sh\nkill -INT "$PPID"\nexit 130\n'
+
+
+@pytest.mark.parametrize("server", ["new", "upgraded"])
+def test_ctrl_c_during_the_check_says_what_the_server_runs_now(
+    checkout: Path, server: str
+):
+    lasting(checkout)
+    (checkout / "scripts/aws-smoke-test").write_text(INTERRUPTED_CHECK)
+    if server == "new":
+        # make aws-destroy kept the data; this run makes a new server on it.
+        url = "https://203.0.113.9"
+        world = aws_fakes.new_world(
+            plan=CREATE_SERVER,
+            pending_outputs={
+                "instance_id": "i-new",
+                "auto_terminate_hours": "0",
+                "app_url": url,
+            },
+        )
+        # Keep the settings, then make the changes.
+        answers, before = "\n1\n", "no server was started"
+    else:
+        url, world = "https://203.0.113.7", running_world()
+        answers, before = "", "keeps running what it runs now"
+
+    result, world = invoke(checkout, "aws-up", world, answers)
+
+    assert result.returncode == 130, result.stdout + result.stderr
+    shown = aws_fakes.flat(result.stderr)
+    assert (
+        f"stopped checking: staging runs aaaaaaa at {url}; make aws-smoke checks it."
+    ) in shown
+    assert before not in shown
+    run = record(checkout)
+    assert run["outcome"] == "canceled"
+    assert run["result"]["commit"] == NEW
+    assert run["result"]["app_url"] == url
+
+
+def test_an_upgrade_by_aws_up_restarts_a_disposable_servers_time_limit(
+    checkout: Path,
+):
+    lasting(checkout, name="alice", lifetime="disposable")
+    (checkout / "scripts/aws-smoke-test").write_text("#!/bin/sh\n")
+    world = running_world()
+    world["outputs"].update(lifetime="disposable", auto_terminate_hours="8")
+
+    result, world = invoke(checkout, "aws-up", world)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    [upgrade] = [
+        c["script"] for c in world["commands"] if "infra/server/apply" in c["script"]
+    ]
+    steps = json.loads(upgrade)["commands"][0]
+    assert "3600)) >/var/lib/groundline/terminate-at.new" in steps
+
+
 # --- A lasting deployment's kept data ---
 
 
@@ -648,6 +779,68 @@ def test_canceling_after_a_disposable_server_expired_says_none_was_started(
     assert "canceled: no server was started." in aws_fakes.flat(result.stderr), (
         result.stdout + result.stderr
     )
+
+
+# --- A server that's stopped, or that AWS can't describe ---
+
+
+@pytest.mark.parametrize("script", ["aws-status", "aws-settings"])
+def test_a_stopped_server_says_how_to_start_or_remove_it(checkout: Path, script: str):
+    lasting(checkout)
+    world = running_world(existing={"i-test": "stopped"})
+
+    result, world = invoke(checkout, script, world)
+
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert (
+        "the server (i-test) is stopped: start it in the EC2 console, or run make "
+        "aws-destroy to remove it."
+    ) in aws_fakes.flat(result.stderr)
+    assert "make aws-deploy" not in result.stderr
+    assert not world["commands"]
+
+
+@pytest.mark.parametrize("script", ["aws-up", "aws-deploy"])
+def test_a_stopped_server_stops_before_anything_changes(checkout: Path, script: str):
+    lasting(checkout)
+    if script == "aws-up":
+        stub_children(checkout)
+    tfvars = checkout / "infra/terraform.tfvars"
+    before = tfvars.read_bytes()
+    world = running_world(existing={"i-test": "stopped"})
+
+    result, world = invoke(checkout, script, world)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert (
+        "error: staging's server (i-test) is stopped: start it in the EC2 console "
+        "and run make aws-up again, or run make aws-destroy to remove it."
+    ) in aws_fakes.flat(result.stderr)
+    assert tfvars.read_bytes() == before
+    assert not (checkout / "aws-deploy-called").exists()
+    assert not any(c[0] == "terraform" and "plan" in c for c in world["calls"])
+    assert not world["commands"]
+    assert not world["snapshots"]
+
+
+def test_a_failed_server_check_stops_instead_of_offering_kept_data(checkout: Path):
+    lasting(checkout)
+    stub_children(checkout)
+    tfvars = checkout / "infra/terraform.tfvars"
+    before = tfvars.read_bytes()
+    world = running_world(describe_instances_error="RequestLimitExceeded")
+
+    # Enter would keep the kept data's settings and deploy, if they were shown.
+    result, _ = invoke(checkout, "aws-up", world, "\n")
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    shown = aws_fakes.flat(result.stderr)
+    assert "error: couldn't check instance i-test:" in shown
+    assert "RequestLimitExceeded" in shown
+    assert "has no server" not in result.stdout
+    assert "settings, as saved" not in result.stdout
+    assert not (checkout / "aws-deploy-called").exists()
+    assert tfvars.read_bytes() == before
 
 
 # --- Replacing the Anthropic API key ---

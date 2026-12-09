@@ -138,7 +138,7 @@ The record never holds your Anthropic API key, only what happened to it: `stored
 
 Ctrl-C or end of input at a question cancels and says what exists: a running server, kept data, or nothing. In `make aws-up` and `make aws-settings`, canceling before approving a plan leaves `infra/terraform.tfvars` as it was and stores no Anthropic API key. If an earlier plan already ran, its changes stay.
 
-While Terraform is changing AWS, the first Ctrl-C lets it finish the change it's making, so nothing is left half-made; run the command again to carry on. A second Ctrl-C stops Terraform at once, which can leave a change half-made. While the server upgrades itself, Ctrl-C stops only the waiting: the server carries on, and `make aws-status` shows what it runs.
+While Terraform is changing AWS, the first Ctrl-C lets it finish the change it's making, so nothing is left half-made; run the command again to carry on. A second Ctrl-C stops Terraform at once, which can leave a change half-made. While the server upgrades itself, Ctrl-C stops only the waiting: the server carries on, and `make aws-status` shows what it runs. Once the server has changed, such as during the check that follows, Ctrl-C says which commit it runs and where; `make aws-smoke` checks it.
 
 ### Exit codes
 
@@ -242,7 +242,7 @@ The alert covers the whole AWS project, so it counts every deployment in it. A l
 
 ### Changing settings
 
-`make aws-settings` shows a running deployment's settings as the summary does, from `infra/terraform.tfvars`. Email alerts, Budget and Access can change. The AWS project, deployment name and lifetime are shown without numbers, since they can't change once the deployment exists. It compares those settings with the deployed values, lists the changes, saves them and applies them through `make aws-deploy`, which shows its plan and asks. The server keeps the commit it runs, its data and its address, and `make aws-smoke` then checks it. If you don't approve the plan, `infra/terraform.tfvars` goes back to how it was. If the apply fails after you approve it, the saved settings stay. If the server reports an unfinished upgrade or a failed first start, run `make aws-up` before changing settings.
+`make aws-settings` shows a running deployment's settings as the summary does, from `infra/terraform.tfvars`. Email alerts, Budget and Access can change. The AWS project, deployment name and lifetime are shown without numbers, since they can't change once the deployment exists. It compares those settings with the deployed values, and with restricted access, this computer's IP with the allowed one. It lists the changes, saves them and applies them through `make aws-deploy`, which shows its plan and asks. The server keeps the commit it runs, its data and its address, and `make aws-smoke` then checks it. A disposable server also keeps its deadline: only an upgrade starts its time limit again. If you don't approve the plan, `infra/terraform.tfvars` goes back to how it was. If the apply fails after you approve it, the saved settings stay. If the server reports an unfinished upgrade or a failed first start, run `make aws-up` before changing settings.
 
 To change anything else, edit `infra/terraform.tfvars`. `make aws-up` notices a changed `access_mode`, `app_settings`, budget or alert email and applies it, even when there's no new commit. Other settings, such as `instance_type` or `data_volume_gib`, wait for the next upgrade. To apply them now, run `REF=<the commit it runs> make aws-deploy` (`make aws-status` shows the commit).
 
@@ -353,7 +353,7 @@ A folder that holds a lasting deployment can't deploy to another project ([Lasti
 
 ## The time limit
 
-Each disposable server shuts itself down 8 hours after it first starts, and AWS then terminates it. Just before, it releases its Elastic IP, and terminating deletes its data volume, so a forgotten server leaves nothing that costs money. `make aws-deploy` prints the time, and `make aws-status` shows how long is left. Each upgrade starts the limit again.
+Each disposable server shuts itself down 8 hours after it first starts, and AWS then terminates it. Just before, it releases its Elastic IP, and terminating deletes its data volume, so a forgotten server leaves nothing that costs money. `make aws-deploy` prints the time, and `make aws-status` shows how long is left. Each upgrade starts the limit again; `make aws-settings` keeps the server's deadline.
 
 `make aws-reset-deadline` moves the deadline to 8 hours from now, or to `HOURS=n` hours from now for fewer. It never moves it earlier, and never more than 8 hours ahead, so a server outlasts the limit only while someone keeps resetting its deadline. To change the limit, set `auto_terminate_hours` in `infra/terraform.tfvars` and redeploy; 0 turns it off. A lasting deployment has no time limit.
 
@@ -477,6 +477,7 @@ A server costs about $0.025 an hour, with its data volume and address, so a disp
 - **Restricted HTTPS returns 403 from a new network:** smoke checks report the access denial immediately. Your public IP may have changed. Run `make aws-up` again, or `REF=<the commit it runs> make aws-deploy` to keep the code as it is, and review the allowed-IP change ([Selecting and switching HTTPS access](#selecting-and-switching-https-access)). The server and data are preserved.
 - **`make aws-deploy` fails because a role or budget already exists:** something in the AWS project still uses the same `deployment_name`, such as what's left of a terminated server. Run `make aws-destroy`, or pick another name in `infra/terraform.tfvars`.
 - **`make aws-deploy` says your server was made before deployments kept their data on a data volume:** its database is on its own disk, which a data volume can't adopt. Run `make aws-destroy`, then `make aws-up` for a new one.
+- **`make aws-up` says your server is stopped:** someone stopped it, such as in the EC2 console. `make aws-up` and `make aws-deploy` stop without changing anything. Start it in the EC2 console and run `make aws-up` again, or run `make aws-destroy` to remove it.
 - **`make aws-up` says this folder manages a lasting deployment:** the folder deploys only that one. Use another clone or worktree ([Lasting deployments](#lasting-deployments)).
 - **An upgrade fails:** a lasting deployment that moved forward goes back to the previous commit on its own ([Upgrading](#upgrading)). Otherwise it says so and doesn't report success: run `make aws-up` again, or `make aws-upgrade TO=<the previous commit>`.
 - **AWS calls that worked start failing with Access Denied:** your project may have reached its spend limit, which pauses it. Check in AWS Settings, under Billing.

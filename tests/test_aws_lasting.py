@@ -402,7 +402,13 @@ def test_a_server_that_isnt_running_isnt_checked(checkout: Path, state: str):
 
     result, world = invoke(checkout, "aws-deploy", world)
 
-    assert result.returncode == 0, result.stdout + result.stderr
+    # A stopped server stops the deploy before anything changes; a terminated
+    # one gets a new server.
+    if state == "stopped":
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "staging's server (i-test) is stopped" in result.stderr
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
     assert not any(is_check(" ".join(call)) for call in world["calls"])
 
 
@@ -1085,6 +1091,33 @@ def test_canceling_destroy_of_a_running_server_says_it_keeps_running(checkout: P
         result.stderr
     )
     assert not world["destroyed"]
+
+
+@pytest.mark.parametrize(
+    ("answer", "says"),
+    [
+        ("1\n", "ok: deleted the server of staging and kept its data."),
+        ("3\n", "canceled: staging keeps its stopped server and its data."),
+    ],
+    ids=["approved", "canceled"],
+)
+def test_destroy_deletes_a_stopped_server(checkout: Path, answer: str, says: str):
+    lasting(checkout)
+    world = aws_fakes.new_world(
+        outputs=DESTROYABLE, existing={"i-test": "stopped"}, destroy_terminates=True
+    )
+
+    result, world = destroy(checkout, world, answer)
+
+    shown = aws_fakes.flat(result.stdout + result.stderr)
+    assert says in shown, shown
+    if answer == "1\n":
+        assert result.returncode == 0, shown
+        assert world["destroyed"] and not world["data_destroyed"]
+        assert "instance i-test is terminated" in shown
+    else:
+        assert result.returncode != 0
+        assert not world["destroyed"]
 
 
 def test_data_delete_deletes_everything_once_the_name_is_typed(checkout: Path):

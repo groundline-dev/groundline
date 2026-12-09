@@ -98,6 +98,7 @@ init_roots
 previous_instance="$(optional_output instance_id)"
 # What exists, so canceling says what it leaves.
 existing="$(deployment_state)"
+[ "$existing" != stopped ] || refuse_stopped "$name"
 set_cancel_note "$(canceled_message "$name" "$existing")"
 # A data volume from an earlier run may hold data, even with no server, after
 # make aws-destroy kept it; one made by this run holds none yet.
@@ -306,7 +307,15 @@ instance="$(terraform -chdir=infra output -raw instance_id)"
 hours="$(terraform -chdir=infra output -raw auto_terminate_hours)"
 record_result instance "$instance"
 record_result commit "$commit"
-record_result app_url "$(optional_output app_url)"
+app_url="$(optional_output app_url)"
+record_result app_url "$app_url"
+# note_what_runs: once the server has changed, canceling, such as during make
+# aws-up's check, says what it runs now rather than what existed before.
+note_what_runs() {
+  set_cancel_note "stopped checking: $name runs ${commit:0:7}${app_url:+ at $app_url}; make aws-smoke checks it."
+}
+# A new server, or one that replaced the old one, already runs this commit.
+[ "$instance" = "$previous_instance" ] || note_what_runs
 app_settings="$(deployed_app_settings)"
 # A disposable server's data volume goes with it when it terminates itself, so
 # a forgotten one leaves nothing that costs money; a lasting one's never does.
@@ -322,13 +331,18 @@ aws ec2 modify-instance-attribute --region "$region" --instance-id "$instance" \
 # new commit's infra/server/apply, which rewrites .env (reading the Anthropic
 # API key again), rebuilds the image and restarts what changed. Then
 # infra/https/reload-caddy.sh, read above, makes Caddy load its address and
-# access settings, waiting for a Caddy that just started. A disposable server's time limit starts
-# again, as a new server's would. Run every time, so a run that was
-# interrupted, or one that changes nothing in Terraform, still leaves the server
-# on this commit.
+# access settings, waiting for a Caddy that just started. A disposable
+# server's time limit starts again, as a new server's would, unless
+# GROUNDLINE_KEEP_DEADLINE=yes: make aws-settings sets it, since changing
+# settings isn't an upgrade, so the server keeps its deadline. Run every time,
+# so a run that was interrupted, or one that changes nothing in Terraform,
+# still leaves the server on this commit.
+keep_deadline=""
+[ "${GROUNDLINE_KEEP_DEADLINE:-}" != yes ] || keep_deadline=yes
 if [ "$instance" = "$previous_instance" ]; then
   reset_deadline=""
-  [ "$hours" = 0 ] || reset_deadline="echo \$((\$(date +%s) + $hours * 3600)) >$deadline_file.new && mv $deadline_file.new $deadline_file"
+  [ "$hours" = 0 ] || [ -n "$keep_deadline" ] \
+    || reset_deadline="echo \$((\$(date +%s) + $hours * 3600)) >$deadline_file.new && mv $deadline_file.new $deadline_file"
   # Already done if Terraform had changes to make.
   snapshot_before_upgrade
   # The settings Terraform just tagged, which infra/server/apply waits to see.
@@ -370,6 +384,7 @@ rm \"\$markers/upgrading-to\"" 5400)" \
   if [ -n "$saved_trap" ]; then eval "$saved_trap"; else trap - INT; fi
   grep --quiet "groundline: running $commit" <<<"$upgraded" \
     || fail "the server didn't report running ${commit:0:7} after the upgrade; retry make aws-deploy"
+  note_what_runs
   echo
   ok "upgraded your server ($instance) to ${commit:0:7}. It kept its data and address."
 elif [ -n "$plan_changed" ] && top_level; then
@@ -391,11 +406,14 @@ fi
 
 # The deadline, as the server's deadline file would hold it. A new server's
 # clock starts when it first boots, about a minute from now; an upgraded one's
-# started again during the upgrade.
+# started again during the upgrade. One that kept its deadline isn't known
+# here, so it's left out: make aws-status shows it.
 if [ "$hours" = 0 ]; then
   deadline=none
 elif [ "$instance" != "$previous_instance" ]; then
   deadline=$(($(date +%s) + hours * 3600 + 60))
+elif [ -n "$keep_deadline" ]; then
+  deadline=""
 else
   deadline=$(($(date +%s) + hours * 3600))
 fi

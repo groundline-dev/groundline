@@ -102,6 +102,7 @@ branch="$(git branch --show-current)"
 
 state=none
 [ -n "$first_run" ] || state="$(deployment_state)"
+[ "$state" != stopped ] || refuse_stopped "$(deployment_name)"
 set_cancel_note "$(canceled_message "$(deployment_name)" "$state")"
 [ -z "$upgrade_to" ] || [ "$state" = running ] \
   || fail "$(deployment_name) has no server in $(project_label) to upgrade: run make aws-up to deploy it"
