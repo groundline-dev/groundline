@@ -108,19 +108,33 @@ def choose_summary(test_case: LLMTestCase) -> str:
     return summary
 
 
+_SQUARE_TO_ROUND = str.maketrans("[]", "()")
+
+
+def _reason_text(text: str) -> str:
+    """Return text from the API as it goes in the reason: on one line, with
+    round brackets in place of square ones.
+
+    DeepEval 4.3.7 draws its terminal report with `rich`, which reads square
+    brackets as style tags. It drops "[per chart]" from the table, and a
+    closing tag such as "[/day]" raises an error that stops the whole run after
+    every evaluation has been paid for. Escaping the brackets instead would show
+    backslashes in `.deepeval/`, the Markdown export and Confident AI.
+    Whitespace, line breaks included, becomes single spaces, so the text can't
+    start a line that looks like another omission.
+    """
+    return " ".join(text.translate(_SQUARE_TO_ROUND).split())
+
+
 def _omission_line(number: int, omission: Omission) -> str:
     """Return one numbered line of the reason, such as
     `1. (critical, absent) The patient is allergic to penicillin.`
 
-    The labels go in parentheses because `rich`, which draws DeepEval 4's
-    terminal report, drops text in square brackets. Whitespace inside the fact,
-    line breaks included, becomes single spaces, so the fact can't start a line
-    that looks like another omission.
+    The labels go in round brackets for the reason `_reason_text` gives.
     """
     labels = [omission.severity, omission.omission_verdict]
     label = ", ".join(text for text in labels if text is not None)
-    fact = " ".join(omission.omitted_fact.split())
-    return f"{number}. ({label}) {fact}"
+    return f"{number}. ({label}) {_reason_text(omission.omitted_fact)}"
 
 
 def outcome_from(result: OmissionEvaluationResult) -> Outcome:
@@ -132,7 +146,7 @@ def outcome_from(result: OmissionEvaluationResult) -> Outcome:
     line says so. The package README shows an example.
     """
     omissions = result.omissions
-    heading = f"The {result.evaluator} evaluator found"
+    heading = f"The {_reason_text(result.evaluator)} evaluator found"
     if not omissions:
         reason = f"{heading} no omissions."
     else:

@@ -207,8 +207,10 @@ def test_the_reason_lists_each_omission_on_its_own_line(
     assert outcome_from(result(omissions=omissions)).reason == expected
 
 
-# Each fact is written as the API sent it, except for whitespace: a line break
-# inside a fact would start a line that looks like a separate omission.
+# Each fact is written as the API sent it, except for whitespace and square
+# brackets: a line break inside a fact would start a line that looks like a
+# separate omission, and DeepEval 4.3.7's terminal report reads square brackets
+# as style tags.
 @pytest.mark.parametrize(
     ("fact", "line"),
     [
@@ -222,10 +224,14 @@ def test_the_reason_lists_each_omission_on_its_own_line(
         pytest.param(
             "Allergic to penicillin", "Allergic to penicillin", id="no-full-stop"
         ),
-        # Escaping the brackets would show backslashes in .deepeval/, the
-        # Markdown export and Confident AI.
+        # DeepEval 4.3.7 would drop "[per chart]" from its table, and stop the
+        # whole run at "[/day]". Escaping the brackets instead would show
+        # backslashes in .deepeval/, the Markdown export and Confident AI.
         pytest.param(
-            "Dose [per chart] 600 mg.", "Dose [per chart] 600 mg.", id="square-brackets"
+            "Dose [per chart] 600 mg.", "Dose (per chart) 600 mg.", id="square-brackets"
+        ),
+        pytest.param(
+            "Fluids 2 L [/day].", "Fluids 2 L (/day).", id="closing-tag-brackets"
         ),
     ],
 )
@@ -234,3 +240,20 @@ def test_each_fact_is_written_on_one_line_as_sent(fact: str, line: str):
         result(omissions=[omission(fact, "critical", "absent")])
     ).reason
     assert reason.splitlines()[1:] == [f"1. (critical, absent) {line}"], reason
+
+
+def test_the_evaluator_name_is_written_on_the_first_line():
+    # The name is cleaned like a fact, so a line break in it can't start a
+    # line that looks like an omission.
+    evaluation = OmissionEvaluationResult(
+        flagged=False,
+        score=1.0,
+        evaluator="omission_all_opus\n1. (critical, absent) Not an omission.",
+        omissions=[],
+        disclaimer="The disclaimer.",
+    )
+    reason = outcome_from(evaluation).reason
+    assert reason == (
+        "The omission_all_opus 1. (critical, absent) Not an omission. evaluator "
+        "found no omissions."
+    ), reason

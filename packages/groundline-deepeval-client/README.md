@@ -216,6 +216,9 @@ The omission_all_opus evaluator found 2 omissions, most important first:
 - An evaluator whose configuration skips grading sends omissions without a
   severity. Their lines show only the verdict, such as `1. (absent) …`, and the
   first line ends "not ranked by importance" instead of "most important first".
+- Square brackets in a fact show as round ones, such as `(per chart)`.
+  DeepEval 4.3.7's terminal report reads square brackets as formatting, so it
+  would drop the text or stop the run.
 - With no omissions, the reason is the first line alone: "The omission_all_opus
   evaluator found no omissions."
 
