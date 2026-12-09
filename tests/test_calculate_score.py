@@ -1,7 +1,6 @@
 """The score: the highest critical confidence turned around and rescaled so that
 higher is better. A summary is flagged below 0.5; 0.5 and up is not flagged.
-Worked examples come from the omission-pipeline handoff
-(D46, deepeval_scores_groundline.md)."""
+The worked examples are from the omission pipeline's DeepEval scoring notes."""
 
 import asyncio
 import math

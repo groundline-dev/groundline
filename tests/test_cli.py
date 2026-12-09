@@ -86,7 +86,8 @@ def test_a_score_on_the_threshold_is_not_rounded_up_to_one_half(
 ):
     script = flagged_script()
     checked = json.loads(script.replies["check"][0])
-    checked["facts"][0]["missing_confidence"] = 90  # exactly the strict threshold
+    # exactly the threshold for flagging, 0.90
+    checked["facts"][0]["missing_confidence"] = 90
     script.replies["check"] = [json.dumps(checked)]
     use_client(monkeypatch, script)
 

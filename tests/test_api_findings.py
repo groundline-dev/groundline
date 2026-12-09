@@ -126,6 +126,35 @@ def test_python_and_http_agree_around_the_threshold_for_flagging(
     assert result.flagged is flagged
 
 
+def critical_fact_absent_at(confidence: int) -> Script:
+    """A run where the one critical fact (f3) is absent at the given confidence."""
+    script = flagged_script()
+    checked = json.loads(script.replies["check"][0])
+    checked["facts"][0]["missing_confidence"] = confidence
+    script.replies["check"] = [json.dumps(checked)]
+    return script
+
+
+@pytest.mark.parametrize(
+    ("confidence", "flagged"),
+    [(89, False), (90, True), (91, True)],
+    ids=["just below", "at", "just above"],
+)
+def test_python_and_http_agree_around_the_omission_threshold_for_flagging(
+    confidence: int, flagged: bool
+):
+    body = omissions(critical_fact_absent_at(confidence))
+    result = evaluate_sync(
+        SOURCE,
+        SUMMARY,
+        client=FakeClient(critical_fact_absent_at(confidence)),
+    )
+
+    assert body["metadata"]["flagging"] == result.flagging.model_dump()
+    assert (body["flagged"], body["score"]) == (result.flagged, result.score)
+    assert result.flagged is flagged
+
+
 def test_a_flagged_omission_check_reports_its_score_findings_and_metadata():
     body = omissions()
 

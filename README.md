@@ -302,7 +302,7 @@ Both endpoints return `evaluation_type` (`omissions` or `commissions`), `flagged
 
 ### Scores
 
-`score` runs from 0 to 1, and higher is better, for both checks. A summary is flagged exactly when its score is below 0.5, and passes at 0.5 or above, so tools such as DeepEval can use their default cut of 0.5. The flagging step still decides the flag: the score is the highest critical confidence turned around and rescaled around the threshold for flagging. The CLI report and Python's `result.score` show the same score, and `--json` has it as the flagging step's `score`.
+`score` runs from 0 to 1, and higher is better, for both checks. A summary is flagged exactly when its score is below 0.5, and passes at 0.5 or above, so tools such as DeepEval can use their default cut of 0.5. The flagging step still decides the flag: the score is the highest critical confidence flipped and rescaled around the threshold for flagging. The CLI report and Python's `result.score` show the same score, and `--json` has it as the flagging step's `score`.
 
 A score shows whether a critical problem was found, not how good the summary is overall, and it belongs to the preset that produced it. A commission flag means a claim wasn't found in the source, for a reviewer to check. When nothing critical is found the score is 1. That includes a source with no facts, where `counts.total` is 0 and only the extract call is charged.
 
