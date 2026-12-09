@@ -45,8 +45,9 @@ class Outcome:
 def _item_text(item: object) -> str:
     """Return the text of a string item, or the `context` of a labelled one.
 
-    The labelled `RetrievedContextData` exists only from DeepEval 4.0, so the code
-    reads its `context` attribute instead of importing it.
+    The labelled `RetrievedContextData` exists only in later DeepEval 4 releases
+    (4.0.0 doesn't have it), so the code reads its `context` attribute instead of
+    importing it.
     """
     if isinstance(item, str):
         return item

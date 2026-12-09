@@ -95,7 +95,8 @@ def test_several_items_are_joined_with_a_blank_line():
 
 
 def test_retrieved_context_data_items_give_their_text():
-    # DeepEval 4.0 added these labelled items; DeepEval 3.7 has only strings.
+    # Later DeepEval 4 releases added these labelled items (4.0.0 doesn't have
+    # them); DeepEval 3.7 has only strings.
     retrieved_context_data = getattr(test_cases, "RetrievedContextData", None)
     if retrieved_context_data is None:
         pytest.skip("this DeepEval has no RetrievedContextData")
