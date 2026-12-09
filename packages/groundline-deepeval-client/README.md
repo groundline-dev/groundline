@@ -210,11 +210,11 @@ holds the disclaimer.
 DeepEval puts two time limits on `evaluate()`, on top of the SDK's own:
 
 - Each test case gets 180 seconds, including the SDK's retries.
-- The whole run gets about 207 seconds: the 180 seconds for one test case
-  plus a 27-second buffer. It gets no extra time for more test cases.
-  `evaluate()` runs 20 test cases at a time by default, and the rest wait
-  their turn, so a large run can stop partway even when every test case is
-  quick. DeepEval tracks this as a bug
+- When `evaluate()` runs async, which is the default, the whole run gets about
+  207 seconds: the 180 seconds for one test case plus a 27-second buffer. It
+  gets no extra time for more test cases. `evaluate()` runs 20 test cases at a
+  time by default, and the rest wait their turn, so a large run can stop partway
+  even when every test case is quick. DeepEval tracks this as a bug
   ([deepeval#3380](https://github.com/confident-ai/deepeval/issues/3380)).
 
 When either limit runs out, DeepEval stops the run with its own
