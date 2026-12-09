@@ -7,10 +7,9 @@ from typing import Any
 import deepeval.test_case as test_cases
 import pytest
 from deepeval.test_case import LLMTestCase
-from groundline_deepeval_client._adapter import OmissionResult
+from groundline_deepeval_client._adapter import Omission, OmissionEvaluationResult
 from groundline_deepeval_client._translator import (
     ChosenSource,
-    Outcome,
     choose_source,
     choose_summary,
     outcome_from,
@@ -116,13 +115,20 @@ def test_a_test_case_without_a_summary_raises_an_error_naming_actual_output(
     assert "actual_output" in str(raised.value), str(raised.value)
 
 
-def result(flagged: bool, score: float, omitted_facts: list[str] | None = None):
-    return OmissionResult(
+def result(
+    flagged: bool = True, score: float = 0.25, omissions: list[Omission] | None = None
+) -> OmissionEvaluationResult:
+    return OmissionEvaluationResult(
         flagged=flagged,
         score=score,
-        omitted_facts=omitted_facts or [],
+        evaluator="omission_all_opus",
+        omissions=omissions or [],
         disclaimer="The disclaimer.",
     )
+
+
+def omission(fact: str, severity: str | None, verdict: str) -> Omission:
+    return Omission(omitted_fact=fact, severity=severity, omission_verdict=verdict)  # pyright: ignore[reportArgumentType]
 
 
 # A flagged result scores below 0.5 and fails; an unflagged one scores 0.5 or
@@ -137,15 +143,94 @@ def test_pass_or_fail_follows_flagged(flagged: bool, score: float, success: bool
     assert (outcome.success, outcome.score) == (success, score)
 
 
-def test_the_reason_lists_the_omitted_facts_without_the_disclaimer():
-    outcome = outcome_from(result(True, 0.25, ["Penicillin allergy.", "Motrin dose."]))
-    assert outcome.reason.startswith("Omitted:"), outcome.reason
-    assert "Penicillin allergy." in outcome.reason, outcome.reason
-    assert "Motrin dose." in outcome.reason, outcome.reason
-    assert "The disclaimer." not in outcome.reason, outcome.reason
+ALLERGY = "The patient is allergic to penicillin."
+DISCHARGE = "Patient is being discharged home today, on day 3."
 
 
-def test_the_reason_says_so_when_there_are_no_omissions():
-    assert outcome_from(result(False, 1.0)) == Outcome(
-        success=True, score=1.0, reason="No omissions."
-    )
+# The reason starts with a line naming the evaluator and the number of
+# omissions, then gives each omission its own numbered line, in the order the
+# API sent them. The labels go in parentheses, because DeepEval 4's terminal
+# report drops text in square brackets. When any omission has no severity, the
+# evaluator didn't rank them, and the first line says so. The disclaimer is
+# never in the reason.
+@pytest.mark.parametrize(
+    ("omissions", "expected"),
+    [
+        pytest.param(
+            [
+                omission(ALLERGY, "critical", "absent"),
+                omission(DISCHARGE, "supporting", "partial"),
+            ],
+            "The omission_all_opus evaluator found 2 omissions, most important first:\n"
+            f"1. (critical, absent) {ALLERGY}\n"
+            f"2. (supporting, partial) {DISCHARGE}",
+            id="several-ranked",
+        ),
+        pytest.param(
+            [omission(ALLERGY, "critical", "absent")],
+            "The omission_all_opus evaluator found 1 omission:\n"
+            f"1. (critical, absent) {ALLERGY}",
+            id="one",
+        ),
+        pytest.param(
+            [],
+            "The omission_all_opus evaluator found no omissions.",
+            id="none",
+        ),
+        pytest.param(
+            [
+                omission(ALLERGY, None, "absent"),
+                omission(DISCHARGE, None, "partial"),
+            ],
+            "The omission_all_opus evaluator found 2 omissions, not ranked by "
+            "importance:\n"
+            f"1. (absent) {ALLERGY}\n"
+            f"2. (partial) {DISCHARGE}",
+            id="not-ranked",
+        ),
+        pytest.param(
+            [
+                omission(ALLERGY, "critical", "absent"),
+                omission(DISCHARGE, None, "partial"),
+            ],
+            "The omission_all_opus evaluator found 2 omissions, not ranked by "
+            "importance:\n"
+            f"1. (critical, absent) {ALLERGY}\n"
+            f"2. (partial) {DISCHARGE}",
+            id="some-without-severity",
+        ),
+    ],
+)
+def test_the_reason_lists_each_omission_on_its_own_line(
+    omissions: list[Omission], expected: str
+):
+    assert outcome_from(result(omissions=omissions)).reason == expected
+
+
+# Each fact is written as the API sent it, except for whitespace: a line break
+# inside a fact would start a line that looks like a separate omission.
+@pytest.mark.parametrize(
+    ("fact", "line"),
+    [
+        pytest.param(
+            "  The patient is allergic\nto  penicillin.\t\n",
+            "The patient is allergic to penicillin.",
+            id="spans-lines",
+        ),
+        # Nothing on the server makes a fact end with a full stop, and the
+        # metric doesn't add one.
+        pytest.param(
+            "Allergic to penicillin", "Allergic to penicillin", id="no-full-stop"
+        ),
+        # Escaping the brackets would show backslashes in .deepeval/, the
+        # Markdown export and Confident AI.
+        pytest.param(
+            "Dose [per chart] 600 mg.", "Dose [per chart] 600 mg.", id="square-brackets"
+        ),
+    ],
+)
+def test_each_fact_is_written_on_one_line_as_sent(fact: str, line: str):
+    reason = outcome_from(
+        result(omissions=[omission(fact, "critical", "absent")])
+    ).reason
+    assert reason.splitlines()[1:] == [f"1. (critical, absent) {line}"], reason

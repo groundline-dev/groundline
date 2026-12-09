@@ -28,24 +28,39 @@ URL_VARIABLE = "GROUNDLINE_API_URL"
 API_KEY_VARIABLE = "GROUNDLINE_API_KEY"
 
 
+EVALUATOR = "omission_all_opus"
+
+
+def finding(
+    statement: str, *, severity: Any = "critical", verdict: Any = "absent"
+) -> dict[str, Any]:
+    """An omission finding for `omission_reply`, based on the API's example.
+
+    `severity` and `verdict` take any value, so a test can send a wrong one.
+    """
+    example = copy.deepcopy(EXAMPLE_REPLY["findings"][0])
+    return {**example, "statement": statement, "severity": severity, "verdict": verdict}
+
+
 def omission_reply(
     *,
     flagged: Any = False,
     score: Any = 0.75,
-    omitted_facts: list[str] | None = None,
+    findings: list[dict[str, Any]] | None = None,
+    evaluator: Any = EVALUATOR,
     disclaimer: str = DISCLAIMER,
 ) -> dict[str, Any]:
     """The API's documented example, with these values in place of its own.
 
-    `flagged` and `score` take any value, so a test can send a wrong type.
+    `flagged`, `score` and `evaluator` take any value, so a test can send a
+    wrong type. The evaluator's name goes in `metadata.pipeline`, where the API
+    sends it today.
     """
     reply = copy.deepcopy(EXAMPLE_REPLY)
-    finding = reply["findings"][0]
     reply["flagged"] = flagged
     reply["score"] = score
-    reply["findings"] = [
-        {**finding, "statement": statement} for statement in (omitted_facts or [])
-    ]
+    reply["findings"] = findings or []
+    reply["metadata"]["pipeline"] = evaluator
     reply["metadata"]["disclaimer"] = disclaimer
     return reply
 
