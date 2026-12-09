@@ -389,7 +389,13 @@ When an evaluation fails, DeepEval gets the error and stops the run, unless `eva
 
 - `MissingTextError` from the translator, when the test case has no source or no summary. It subclasses DeepEval's `MissingTestCaseParamsError`, so under `ErrorConfig(skip_on_missing_params=True)` DeepEval skips the test case instead of stopping the run. It also subclasses `ValueError`, so code that catches `ValueError` still catches it.
 - The SDK's errors, through the adapter, when the API answers with an error or can't be reached.
-- `GroundlineError` from the adapter, when `flagged`, `score`, an omitted fact's `statement` or the `disclaimer` has the wrong type, `score` is outside 0 to 1, or `flagged` disagrees with the score.
+- `GroundlineError` from the adapter, when the API's answer breaks one of these rules:
+  - `flagged` is true or false, and is true exactly when `score` is below 0.5.
+  - `score` is a number from 0 to 1.
+  - Every finding is an omission, with a verdict of absent or partial and a severity of critical, supporting, peripheral or none.
+  - Each omitted fact's `statement` is text and isn't blank.
+  - The evaluator's name (`pipeline`) is text and isn't blank.
+  - The `disclaimer` is text.
 
 ### Installing and testing
 
