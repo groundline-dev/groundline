@@ -106,7 +106,9 @@ def test_a_missing_key_fails_before_any_call_and_names_no_path(
     assert sent == []
     message = str(error.value)
     assert message.startswith("The Anthropic API key is not set.")
-    assert "Needed by: extract, rank, check, refute (claude-opus-5-5)" in message
+    assert (
+        "Needed by: extract, rank, assess_coverage, refute (claude-opus-5-5)" in message
+    )
     assert str(tmp_path) not in message
     assert ".env" not in message
 

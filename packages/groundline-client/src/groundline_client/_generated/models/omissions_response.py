@@ -24,7 +24,7 @@ T = TypeVar("T", bound="OmissionsResponse")
 class OmissionsResponse:
     """
     Attributes:
-        evaluation_type (Literal['omissions']): Which check made this response: `omissions` or `commissions`.
+        detects (Literal['omissions']): Which kind of detection made this response: `omissions` or `commissions`.
         flagged (bool): Whether the highest critical confidence reached the threshold for flagging.
         score (float): From 0 to 1. Higher is better. A score below 0.5 means the summary is
             flagged, and a summary passes at 0.5 or above; the flag is exactly
@@ -34,11 +34,12 @@ class OmissionsResponse:
             no facts scores 1: nothing critical was found, and `counts.total` is 0.
         findings (list[Finding]): The facts not fully recorded, most important first.
         counts (Counts | None): How many of the source's facts the summary records, fully, partly or not at
-            all. Null for a check that doesn't count facts, such as the commission check.
+            all. Null for an evaluator that doesn't count facts, such as the commission
+            evaluator.
         metadata (OmissionsMetadata):
     """
 
-    evaluation_type: Literal["omissions"]
+    detects: Literal["omissions"]
     flagged: bool
     score: float
     findings: list[Finding]
@@ -48,7 +49,7 @@ class OmissionsResponse:
     def to_dict(self) -> dict[str, Any]:
         from ..models.counts import Counts  # noqa: PLC0415
 
-        evaluation_type = self.evaluation_type
+        detects = self.detects
 
         flagged = self.flagged
 
@@ -71,7 +72,7 @@ class OmissionsResponse:
 
         field_dict.update(
             {
-                "evaluation_type": evaluation_type,
+                "detects": detects,
                 "flagged": flagged,
                 "score": score,
                 "findings": findings,
@@ -89,11 +90,9 @@ class OmissionsResponse:
         from ..models.omissions_metadata import OmissionsMetadata  # noqa: PLC0415
 
         d = dict(src_dict)
-        evaluation_type = cast(Literal["omissions"], d.pop("evaluation_type"))
-        if evaluation_type != "omissions":
-            raise ValueError(
-                f"evaluation_type must match const 'omissions', got '{evaluation_type}'"
-            )
+        detects = cast(Literal["omissions"], d.pop("detects"))
+        if detects != "omissions":
+            raise ValueError(f"detects must match const 'omissions', got '{detects}'")
 
         flagged = d.pop("flagged")
 
@@ -124,7 +123,7 @@ class OmissionsResponse:
         metadata = OmissionsMetadata.from_dict(d.pop("metadata"))
 
         omissions_response = cls(
-            evaluation_type=evaluation_type,
+            detects=detects,
             flagged=flagged,
             score=score,
             findings=findings,

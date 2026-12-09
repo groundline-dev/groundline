@@ -1,10 +1,10 @@
 """Parity with the measured all-Opus pipeline.
 
 One recorded run of the pipeline the published results come from is replayed
-through groundline's `omission_all_opus` preset: the recorded model replies are
+through groundline's `omission_all_opus` evaluator: the recorded model replies are
 fed back in order. groundline must send the same prompts, byte for byte, and
 reach the same facts, verdicts, score and flagging. If this passes, the measured
-results apply to groundline's preset. See the fixture's ATTRIBUTION.md.
+results apply to groundline's evaluator. See the fixture's ATTRIBUTION.md.
 """
 
 import asyncio
@@ -99,4 +99,4 @@ def test_flags_the_note_at_0_90(
         flagging.threshold_for_flagging,
         flagging.flagged,
     ) == (0.97, 0.90, True)
-    assert result.validated_preset == "omission_all_opus"
+    assert result.matching_builtin_evaluator == "omission_all_opus"

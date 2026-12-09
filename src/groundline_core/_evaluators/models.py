@@ -42,5 +42,5 @@ class FlaggingOutput(Frozen):
     score: float
     """`highest_critical_confidence` turned around and rescaled from 0 to 1, for
     evaluation tools: higher is better, and the summary is flagged exactly when
-    this is below 0.5. It only means something alongside the pipeline and
+    this is below 0.5. It only means something alongside the evaluator and
     threshold that produced it."""

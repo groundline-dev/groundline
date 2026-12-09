@@ -1,8 +1,9 @@
-"""Pipeline specs: a pipeline described as data, and checked before it runs.
+"""Evaluator configurations: an evaluator's pipeline described as data, and
+checked before it runs.
 
-A spec can come from a preset file, a custom file, or (later) the pipeline-builder
-UI or the API. `build_pipeline` checks it against the registry and reports every
-problem at once, so a UI can show them all together.
+A configuration can come from a built-in file, a custom file, or (later) the
+pipeline-builder UI or the API. `build_pipeline` checks it against the registry
+and reports every problem at once, so a UI can show them all together.
 """
 
 from collections.abc import Mapping
@@ -22,38 +23,40 @@ from groundline_core._core.profile import DomainProfile, Placeholders
 from groundline_core._core.registry import Registry
 
 
-class StageSpec(BaseModel):
+class StageConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
 
     step: str
-    """The step this stage fills, such as `extract` or `check`."""
+    """The step this stage fills, such as `extract` or `assess_coverage`."""
     implementation: str
-    """How to do the step, such as `check.llm_batch`."""
+    """How to do the step, such as `assess_coverage.llm_batch`."""
     enabled: bool = True
     """Whether the stage runs. Only some stages can be switched off."""
     settings: dict[str, Any] = Field(default_factory=dict[str, Any])
     """The implementation's settings, such as its model and prompt."""
 
 
-class PipelineSpec(BaseModel):
+class EvaluatorConfig(BaseModel):
     model_config = ConfigDict(
-        extra="forbid", use_attribute_docstrings=True, title="groundline pipeline spec"
+        extra="forbid",
+        use_attribute_docstrings=True,
+        title="groundline evaluator configuration",
     )
 
     name: str
-    """The pipeline's name, such as `omission_all_opus`."""
+    """The evaluator's name, such as `omission_all_opus`."""
     description: str = ""
-    """What the pipeline is for."""
+    """What the evaluator is for."""
     profile: str | None = None
-    """The domain profile this pipeline is meant for, such as `clinical`."""
-    stages: list[StageSpec]
+    """The domain profile this evaluator is meant for, such as `clinical`."""
+    stages: list[StageConfig]
     """The stages, in order. A stage may only read steps that come before it."""
 
 
-def spec_json_schema(registry: Registry) -> dict[str, Any]:
-    """The JSON schema of a pipeline spec, for editors and the pipeline-builder
-    UI. Each stage's settings are checked against the model of the
-    implementation it names, which the plain `PipelineSpec` schema can't do.
+def evaluator_config_json_schema(registry: Registry) -> dict[str, Any]:
+    """The JSON schema of an evaluator configuration, for editors and the
+    pipeline-builder UI. Each stage's settings are checked against the model of the
+    implementation it names, which the plain `EvaluatorConfig` schema can't do.
 
     It can't check what depends on other files, such as whether a prompt exists
     in the profile; `build_pipeline` checks those before a run."""
@@ -64,9 +67,9 @@ def spec_json_schema(registry: Registry) -> dict[str, Any]:
         ref_template="#/$defs/{model}",
     )
 
-    schema = PipelineSpec.model_json_schema(ref_template="#/$defs/{model}")
+    schema = EvaluatorConfig.model_json_schema(ref_template="#/$defs/{model}")
     defs: dict[str, Any] = schema["$defs"]
-    stage: dict[str, Any] = defs["StageSpec"]
+    stage: dict[str, Any] = defs["StageConfig"]
     stage["properties"]["step"]["enum"] = registry.steps()
     stage["properties"]["implementation"]["enum"] = names
     rules: list[dict[str, Any]] = []
@@ -96,29 +99,33 @@ def spec_json_schema(registry: Registry) -> dict[str, Any]:
     return schema
 
 
-def load_spec(path: str | Path) -> PipelineSpec:
-    """Load a spec from a YAML or JSON file (JSON is valid YAML)."""
+def load_evaluator_config(path: str | Path) -> EvaluatorConfig:
+    """Load a configuration from a YAML or JSON file (JSON is valid YAML)."""
     path = Path(path)
-    text = read_text(path, lambda problem: SpecError([problem], path=path))
+    text = read_text(path, lambda problem: EvaluatorConfigError([problem], path=path))
     try:
-        return PipelineSpec.model_validate(yaml.safe_load(text))
+        return EvaluatorConfig.model_validate(yaml.safe_load(text))
     except (yaml.YAMLError, ValidationError) as error:
         problems = [f"{path.name}: {problem}" for problem in file_problems(error)]
-        raise SpecError(problems, path=path) from None
+        raise EvaluatorConfigError(problems, path=path) from None
 
 
-def with_settings(spec: PipelineSpec, step: str, **settings: Any) -> PipelineSpec:
-    """A copy of `spec` with some of one stage's settings changed, e.g.
-    `with_settings(spec, "check", effort="high")`."""
-    if not any(s.step == step for s in spec.stages):
-        raise ValueError(f"pipeline '{spec.name}' has no '{step}' stage")
+def with_settings(
+    config: EvaluatorConfig, step: str, **settings: Any
+) -> EvaluatorConfig:
+    """A copy of `config` with some of one stage's settings changed, e.g.
+    `with_settings(config, "assess_coverage", effort="high")`."""
+    if not any(s.step == step for s in config.stages):
+        raise ValueError(
+            f"evaluator configuration '{config.name}' has no '{step}' stage"
+        )
     stages = [
         s.model_copy(update={"settings": {**s.settings, **settings}})
         if s.step == step
         else s
-        for s in spec.stages
+        for s in config.stages
     ]
-    return spec.model_copy(update={"stages": stages})
+    return config.model_copy(update={"stages": stages})
 
 
 @dataclass(frozen=True)
@@ -133,7 +140,7 @@ class PipelineStage:
 
 @dataclass(frozen=True)
 class Pipeline:
-    """A spec that has passed every check, ready to run."""
+    """An evaluator configuration that has passed every check, ready to run."""
 
     name: str
     stages: tuple[PipelineStage, ...]
@@ -145,14 +152,16 @@ class Pipeline:
         return self.profile.placeholders if self.profile else Placeholders()
 
 
-class SpecError(SetupError, ValueError):
-    """The pipeline spec can't be used: it isn't a full check, names an unknown
-    preset, step or implementation, or its file can't be read. Raised before any
-    model is called. `path` is the spec's file, if it came from one."""
+class EvaluatorConfigError(SetupError, ValueError):
+    """The evaluator configuration can't be used: it doesn't make a complete
+    detection, names an unknown evaluator, step or implementation, or its file
+    can't be read. Raised before any model is called. `path` is the
+    configuration's file, if it came from one."""
 
     def __init__(self, problems: list[str], *, path: str | Path | None = None) -> None:
         super().__init__(
-            "invalid pipeline spec:\n" + "\n".join(f"- {p}" for p in problems),
+            "invalid evaluator configuration:\n"
+            + "\n".join(f"- {p}" for p in problems),
             path=path,
         )
         self.problems = [redact_keys(problem) for problem in problems]
@@ -160,9 +169,9 @@ class SpecError(SetupError, ValueError):
 
 
 def build_pipeline(
-    spec: PipelineSpec, registry: Registry, profile: DomainProfile | None = None
+    config: EvaluatorConfig, registry: Registry, profile: DomainProfile | None = None
 ) -> Pipeline:
-    """Check a spec and build its implementations.
+    """Check a configuration and build its implementations.
 
     Each step may appear once, and a stage may only read steps that come earlier
     in the list. That rule also rules out dependency cycles. A stage that works
@@ -173,7 +182,7 @@ def build_pipeline(
     earlier: set[str] = set()
     chosen: dict[str, str] = {}  # the implementation each earlier step uses
 
-    for number, stage in enumerate(spec.stages, 1):
+    for number, stage in enumerate(config.stages, 1):
         where = f"stage {number} ({stage.step})"
         if stage.step in earlier:
             problems.append(f"{where}: step '{stage.step}' appears more than once")
@@ -247,8 +256,8 @@ def build_pipeline(
         )
 
     if problems:
-        raise SpecError(problems)
-    return Pipeline(name=spec.name, stages=tuple(stages), profile=profile)
+        raise EvaluatorConfigError(problems)
+    return Pipeline(name=config.name, stages=tuple(stages), profile=profile)
 
 
 def pipeline_fingerprint(pipeline: Pipeline) -> str:

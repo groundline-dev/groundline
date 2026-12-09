@@ -17,23 +17,22 @@ T = TypeVar("T", bound="OmissionsMetadata")
 class OmissionsMetadata:
     """
     Attributes:
-        pipeline (str): The pipeline that ran. It is a validated preset, whose measured results
-            apply to this run.
+        evaluator (str): The built-in evaluator that ran, whose measured results apply to this run.
         flagging (OmissionsFlagging):
-        usage (Usage): The model calls a check made, and what they cost.
+        usage (Usage): The model calls an evaluation made, and what they cost.
         disclaimer (str): What a person relying on this result should know: it helps them review
             the summary, and a summary that isn't flagged can still leave out or misstate
-            important facts. It includes the sentence the pipeline's domain profile adds,
+            important facts. It includes the sentence the evaluator's domain profile adds,
             if any. Show it next to the result wherever people read it.
     """
 
-    pipeline: str
+    evaluator: str
     flagging: OmissionsFlagging
     usage: Usage
     disclaimer: str
 
     def to_dict(self) -> dict[str, Any]:
-        pipeline = self.pipeline
+        evaluator = self.evaluator
 
         flagging = self.flagging.to_dict()
 
@@ -45,7 +44,7 @@ class OmissionsMetadata:
 
         field_dict.update(
             {
-                "pipeline": pipeline,
+                "evaluator": evaluator,
                 "flagging": flagging,
                 "usage": usage,
                 "disclaimer": disclaimer,
@@ -60,7 +59,7 @@ class OmissionsMetadata:
         from ..models.usage import Usage  # noqa: PLC0415
 
         d = dict(src_dict)
-        pipeline = d.pop("pipeline")
+        evaluator = d.pop("evaluator")
 
         flagging = OmissionsFlagging.from_dict(d.pop("flagging"))
 
@@ -69,7 +68,7 @@ class OmissionsMetadata:
         disclaimer = d.pop("disclaimer")
 
         omissions_metadata = cls(
-            pipeline=pipeline,
+            evaluator=evaluator,
             flagging=flagging,
             usage=usage,
             disclaimer=disclaimer,

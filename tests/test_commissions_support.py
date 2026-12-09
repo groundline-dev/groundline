@@ -1,4 +1,4 @@
-"""The lean preset's support check: one call judges every claim against the source,
+"""The lean evaluator's support check: one call judges every claim against the source,
 and only the claims the source doesn't support come out as commissions."""
 
 from typing import Any
@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from groundline_core._core import ModelFailureError
-from groundline_core._evaluators.commissions.models import CommissionsCheckOutput
+from groundline_core._evaluators.commissions.models import AssessSupportOutput
 from tests.commissions_helpers import (
     CLAIMS,
     CLAIMS_REPLY,
@@ -34,16 +34,16 @@ from tests.omission_helpers import SOURCE
 
 def support(
     reply: str | list[str], claims: str = CLAIMS_REPLY
-) -> tuple[CommissionsCheckOutput, Script]:
-    script = Script(commissions_claims=claims, commissions_check=reply)
+) -> tuple[AssessSupportOutput, Script]:
+    script = Script(commissions_claims=claims, assess_support=reply)
     result, _ = run([CLAIMS, SUPPORT], script)
-    return result.output("commissions_check", CommissionsCheckOutput), script
+    return result.output("assess_support", AssessSupportOutput), script
 
 
 def test_one_call_sees_the_source_and_every_claim_in_omission_pipelines_format():
     _, script = support(VERDICTS_REPLY)
 
-    (prompt,) = script.prompts["commissions_check"]
+    (prompt,) = script.prompts["assess_support"]
     assert SOURCE in prompt
     assert SUMMARY not in prompt
     assert (
@@ -55,7 +55,7 @@ def test_one_call_sees_the_source_and_every_claim_in_omission_pipelines_format()
 
 
 def test_calls_opus_at_low_effort():
-    script = Script(commissions_claims=CLAIMS_REPLY, commissions_check=VERDICTS_REPLY)
+    script = Script(commissions_claims=CLAIMS_REPLY, assess_support=VERDICTS_REPLY)
     _, client = run([CLAIMS, SUPPORT], script)
 
     assert [(r.model, r.effort, r.max_tokens) for r in client.requests] == [
@@ -91,14 +91,14 @@ def test_a_supported_claim_with_a_quote_not_in_the_source_is_not_asked_again():
     )
     out, script = support(verdicts_reply(skiing, EXAM_UNSUPPORTED, DOSE_CONTRADICTED))
 
-    assert len(script.prompts["commissions_check"]) == 1
+    assert len(script.prompts["assess_support"]) == 1
     assert [c.id for c in out.commissions] == ["c2", "c3"]
 
 
 def test_with_no_claims_there_is_no_call():
     out, script = support(VERDICTS_REPLY, claims=claims_reply())
 
-    assert "commissions_check" not in script.prompts
+    assert "assess_support" not in script.prompts
     assert out.commissions == []
 
 
@@ -141,10 +141,10 @@ def bad_dose(**changes: Any) -> str:
 def test_an_unusable_reply_is_asked_again(bad: str):
     out, script = support([bad, VERDICTS_REPLY])
 
-    assert len(script.prompts["commissions_check"]) == 2
+    assert len(script.prompts["assess_support"]) == 2
     assert [c.id for c in out.commissions] == ["c2", "c3"]
 
 
 def test_two_unusable_replies_stop_the_run():
-    with pytest.raises(ModelFailureError, match="commissions_check"):
+    with pytest.raises(ModelFailureError, match="assess_support"):
         support("not json")

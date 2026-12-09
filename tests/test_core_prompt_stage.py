@@ -7,18 +7,18 @@ from pydantic import BaseModel
 from groundline_core._core import (
     RETRY_NOTE,
     Effort,
+    EvaluatorConfig,
     InputName,
     Inputs,
     ModelClient,
     ModelFailureError,
     ModelReply,
     ParseError,
-    PipelineSpec,
     PromptImplementation,
     Registry,
     RunResult,
+    StageConfig,
     StageContext,
-    StageSpec,
     UnusableReplyError,
     build_pipeline,
     fill,
@@ -55,10 +55,10 @@ def run(
     registry = Registry()
     registry.define_step("answer", Answer)
     registry.register(Ask)
-    stage = StageSpec(
+    stage = StageConfig(
         step="answer", implementation="answer.ask", settings=settings or {}
     )
-    pipeline = build_pipeline(PipelineSpec(name="t", stages=[stage]), registry)
+    pipeline = build_pipeline(EvaluatorConfig(name="t", stages=[stage]), registry)
     inputs = Inputs(source="one two three", summary="")
     return asyncio.run(run_pipeline(pipeline, inputs, client=client))
 
@@ -133,9 +133,9 @@ def test_a_stage_that_calls_a_model_needs_a_client():
 
 
 def test_rejects_an_unknown_effort():
-    from groundline_core._core import SpecError
+    from groundline_core._core import EvaluatorConfigError
 
-    with pytest.raises(SpecError, match="setting 'effort'"):
+    with pytest.raises(EvaluatorConfigError, match="setting 'effort'"):
         run(FakeClient([]), {"effort": "extreme"})
 
 

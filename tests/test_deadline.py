@@ -11,7 +11,7 @@ from typing import Any
 import httpx2
 import pytest
 
-from groundline_core import evaluate, evaluate_sync, load_preset
+from groundline_core import evaluate, evaluate_sync, load_builtin_config
 from groundline_core._core import ModelReply
 from groundline_core._core.errors import ModelTimeoutError
 from groundline_core._settings import Settings
@@ -26,7 +26,7 @@ from tests.omission_helpers import not_flagged_script
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("GROUNDLINE_CHECK_TIMEOUT_SECONDS", "0.5")
+    monkeypatch.setenv("GROUNDLINE_EVALUATION_TIMEOUT_SECONDS", "0.5")
     monkeypatch.setattr(Settings, "db_auth_timeout_seconds", 0.5)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "dummy")
     monkeypatch.setattr(app.state, "api_keys", FakeKeys(), raising=False)
@@ -131,7 +131,7 @@ def test_independent_evaluations_do_not_inherit_an_expired_deadline():
             BODY["source"],
             BODY["summary"],
             client=FakeClient(not_flagged_script()),
-            spec=load_preset("omission_all_opus"),
+            config=load_builtin_config("omission_all_opus"),
         )
         assert result.run.usage.calls == 4
 
@@ -139,12 +139,12 @@ def test_independent_evaluations_do_not_inherit_an_expired_deadline():
 
 
 @pytest.mark.parametrize("route", ["/v1/omissions", "/v1/commissions"])
-@pytest.mark.parametrize("limit", ["authentication", "check"])
+@pytest.mark.parametrize("limit", ["authentication", "evaluation"])
 def test_authentication_timeout_is_503_without_model_work(
     route: str, limit: str, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setenv(
-        "GROUNDLINE_CHECK_TIMEOUT_SECONDS", "0.3" if limit == "check" else "5"
+        "GROUNDLINE_EVALUATION_TIMEOUT_SECONDS", "0.3" if limit == "evaluation" else "5"
     )
     monkeypatch.setattr(
         Settings, "db_auth_timeout_seconds", 0.3 if limit == "authentication" else 5
@@ -232,10 +232,10 @@ def test_shared_deadline_preserves_known_usage_across_calls(corrective: bool):
     asyncio.run(run())
 
 
-def test_authentication_time_is_part_of_check_allowance(
+def test_authentication_time_is_part_of_evaluation_allowance(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("GROUNDLINE_CHECK_TIMEOUT_SECONDS", "0.3")
+    monkeypatch.setenv("GROUNDLINE_EVALUATION_TIMEOUT_SECONDS", "0.3")
     monkeypatch.setattr(Settings, "db_auth_timeout_seconds", 1)
 
     class SlowKeys(FakeKeys):

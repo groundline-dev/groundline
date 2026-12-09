@@ -31,7 +31,7 @@ async def require_api_key(
     """Return safe metadata, or reject without disclosing credential state.
 
     Expiry during authentication returns 503, whether the authentication limit
-    or the enclosing whole-check deadline stops the database work.
+    or the enclosing whole-evaluation deadline stops the database work.
     """
     if credentials is None or not valid_api_key_format(credentials.credentials):
         raise _unauthorized()

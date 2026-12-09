@@ -8,16 +8,16 @@ from groundline_core._evaluators.commissions import register_commissions
 from tests.fakes import FakeClient, ScriptedReplies, run_stages
 from tests.omission_helpers import SOURCE
 
-CHECK = {"step": "commissions_check", "implementation": "commissions_check.llm_quick"}
+CHECK = {"step": "assess_support", "implementation": "assess_support.llm_quick"}
 REFUTE = {"step": "commissions_refute", "implementation": "commissions_refute.llm"}
 FLAGGING = {"step": "flagging", "implementation": "flagging.critical_unsupported_max"}
 ALL_STAGES = [CHECK, {**REFUTE, "enabled": False}, FLAGGING]
-"""The quick preset's stages: refute is switched off."""
+"""The quick evaluator's stages: refute is switched off."""
 
 CLAIMS = {"step": "commissions_claims", "implementation": "commissions_claims.llm"}
 SUPPORT = {
-    "step": "commissions_check",
-    "implementation": "commissions_check.llm_support",
+    "step": "assess_support",
+    "implementation": "assess_support.llm_support",
 }
 REFUTE_FLAGGED = {
     "step": "commissions_refute",
@@ -39,12 +39,12 @@ DOSE_SOURCE = "take motrin 600 mg every 6 hours for a week"
 
 def step_of(prompt: str) -> str:
     """Which step a clinical prompt belongs to, from its section tags. The quick
-    check and the lean support check both fill the commissions_check step."""
+    assessment and the lean support assessment both fill the assess_support step."""
     if "<flagged_claims>" in prompt:
         return "commissions_refute"
     if "<transcript>" not in prompt:
         return "commissions_claims"  # the claims prompt sees only the note
-    return "commissions_check"
+    return "assess_support"
 
 
 class Script(ScriptedReplies):
@@ -136,7 +136,7 @@ EXAM_COMMISSION = {
 }
 
 
-# --- the lean preset's replies, in its prompts' own words -----------------------
+# --- the lean evaluator's replies, in its prompts' own words -----------------------
 
 SKIING = "She was skiing"
 SKIING_CLAIM = "The patient was skiing"
@@ -161,7 +161,7 @@ def verdict_entry(
     importance: str = "supporting",
     evidence: str | None = None,
 ) -> dict[str, Any]:
-    """One claim's verdict, as an entry of the lean support check's reply."""
+    """One claim's verdict, as an entry of the lean support assessment's reply."""
     return {
         "id": claim_id,
         "label": label,
@@ -190,6 +190,6 @@ def lean_script(
     """Scripted replies for a whole lean run on SUMMARY."""
     return Script(
         commissions_claims=CLAIMS_REPLY,
-        commissions_check=verdicts,
+        assess_support=verdicts,
         commissions_refute=refute,
     )

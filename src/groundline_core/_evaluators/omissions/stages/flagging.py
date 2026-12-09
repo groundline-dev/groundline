@@ -4,9 +4,9 @@ The highest critical confidence is the highest missing confidence among critical
 facts still flagged after refute, with partials at half weight; 0 if there are
 none. The summary is flagged when it reaches the threshold for flagging.
 
-A threshold is only meaningful for the pipeline it was calibrated on, so it lives
-in the pipeline spec. The all-Opus preset's threshold, 0.90, was fixed in advance
-on calibration data.
+A threshold is only meaningful for the evaluator configuration it was calibrated
+on, so it lives there. The all-Opus evaluator's threshold, 0.90, was fixed in
+advance on calibration data.
 """
 
 from typing import ClassVar
@@ -29,7 +29,7 @@ class FlaggingCriticalMax(FlaggingStep):
 
     threshold_for_flagging: float = 0.90
     """The highest critical confidence at or above which the summary is flagged.
-    Only meaningful for the pipeline it was calibrated on."""
+    Only meaningful for the evaluator configuration it was calibrated on."""
 
     def highest_critical_confidence(self, ctx: StageContext) -> float:
         return highest_critical_confidence(

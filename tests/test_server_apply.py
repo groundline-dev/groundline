@@ -39,7 +39,7 @@ case "$last" in
       tags="$SETTING_TAGS_LATER"
     fi
     printf 'Name\ndeployment\n%s' "$tags" ;;
-  */groundline-setting-GROUNDLINE_CHECK_TIMEOUT_SECONDS) echo 180.5 ;;
+  */groundline-setting-GROUNDLINE_EVALUATION_TIMEOUT_SECONDS) echo 180.5 ;;
   */groundline-setting-GROUNDLINE_MAX_BODY_BYTES) echo 1048576 ;;
   */groundline-setting-GROUNDLINE_MODEL_MAX_ATTEMPTS) echo '5; rm' ;;
   *) echo "fake curl: unexpected $last" >&2; exit 22 ;;
@@ -240,7 +240,7 @@ def test_setting_tags_become_env_lines_and_untagged_settings_use_defaults(
     server: Path,
 ):
     tags = (
-        "groundline-setting-GROUNDLINE_CHECK_TIMEOUT_SECONDS\n"
+        "groundline-setting-GROUNDLINE_EVALUATION_TIMEOUT_SECONDS\n"
         "groundline-setting-GROUNDLINE_MAX_BODY_BYTES\n"
         "groundline-access-mode\n"
     )
@@ -250,7 +250,7 @@ def test_setting_tags_become_env_lines_and_untagged_settings_use_defaults(
     assert result.returncode == 0, result.stderr
     lines = env_lines(server)
     assert lines[-2:] == [
-        "GROUNDLINE_CHECK_TIMEOUT_SECONDS=180.5",
+        "GROUNDLINE_EVALUATION_TIMEOUT_SECONDS=180.5",
         "GROUNDLINE_MAX_BODY_BYTES=1048576",
     ]
     assert not any(line.startswith("GROUNDLINE_MODEL") for line in lines)
@@ -258,7 +258,7 @@ def test_setting_tags_become_env_lines_and_untagged_settings_use_defaults(
     # Removing a tag removes the setting, so the app goes back to its default.
     assert apply(server).returncode == 0
     assert not any(
-        line.startswith(("GROUNDLINE_CHECK", "GROUNDLINE_MAX"))
+        line.startswith(("GROUNDLINE_EVALUATION", "GROUNDLINE_MAX"))
         for line in env_lines(server)
     )
 
@@ -276,7 +276,7 @@ def test_a_setting_tag_that_isnt_a_number_stops_before_changing_env(server: Path
     assert (server / ".env").read_text() == before
 
 
-TIMEOUT = "groundline-setting-GROUNDLINE_CHECK_TIMEOUT_SECONDS\n"
+TIMEOUT = "groundline-setting-GROUNDLINE_EVALUATION_TIMEOUT_SECONDS\n"
 BODY = "groundline-setting-GROUNDLINE_MAX_BODY_BYTES\n"
 
 
@@ -288,13 +288,14 @@ def test_an_upgrade_waits_for_the_settings_terraform_tagged(server: Path):
         SETTING_TAGS_LATER=TIMEOUT + BODY,
         SWITCH_AFTER="2",
         GROUNDLINE_EXPECTED_SETTINGS=(
-            "GROUNDLINE_CHECK_TIMEOUT_SECONDS=180.5 GROUNDLINE_MAX_BODY_BYTES=1048576"
+            "GROUNDLINE_EVALUATION_TIMEOUT_SECONDS=180.5 "
+            "GROUNDLINE_MAX_BODY_BYTES=1048576"
         ),
     )
 
     assert result.returncode == 0, result.stderr
     assert env_lines(server)[-2:] == [
-        "GROUNDLINE_CHECK_TIMEOUT_SECONDS=180.5",
+        "GROUNDLINE_EVALUATION_TIMEOUT_SECONDS=180.5",
         "GROUNDLINE_MAX_BODY_BYTES=1048576",
     ]
 
@@ -305,12 +306,12 @@ def test_an_upgrade_waits_for_a_removed_setting_to_go(server: Path):
         setting_tags=TIMEOUT + BODY,
         SETTING_TAGS_LATER=TIMEOUT,
         SWITCH_AFTER="1",
-        GROUNDLINE_EXPECTED_SETTINGS="GROUNDLINE_CHECK_TIMEOUT_SECONDS=180.5",
+        GROUNDLINE_EXPECTED_SETTINGS="GROUNDLINE_EVALUATION_TIMEOUT_SECONDS=180.5",
     )
 
     assert result.returncode == 0, result.stderr
     lines = env_lines(server)
-    assert "GROUNDLINE_CHECK_TIMEOUT_SECONDS=180.5" in lines
+    assert "GROUNDLINE_EVALUATION_TIMEOUT_SECONDS=180.5" in lines
     assert not any(line.startswith("GROUNDLINE_MAX_BODY") for line in lines)
 
 

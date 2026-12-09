@@ -66,7 +66,7 @@ make aws-up                        # set up what's missing, then deploy and chec
 make aws-project                   # choose the AWS project the other commands act on
 make aws-deploy                    # create the server, or upgrade it in place; says what will change and asks first
 make aws-smoke                     # check it from here, without calling the model
-make aws-smoke-live                # also send one real commission check
+make aws-smoke-live                # also send one real commission evaluation
 make aws-upgrade-smoke REF=<commit> # upgrade to REF, and check it kept its API keys, address and certificate
 make aws-key                       # create an API key for trying requests (REVOKE=<ID> to revoke one)
 make aws-status                    # show its lifetime, its commit and when it terminates itself
@@ -186,16 +186,16 @@ The alert covers the whole AWS project, so it counts every deployment in it. A l
 
 ### App settings
 
-The app's settings, such as how long a check may take, are set by their `.env` names in `app_settings`, in `infra/terraform.tfvars`:
+The app's settings, such as how long an evaluation may take, are set by their `.env` names in `app_settings`, in `infra/terraform.tfvars`:
 
 ```hcl
 app_settings = {
-  GROUNDLINE_CHECK_TIMEOUT_SECONDS = 180
+  GROUNDLINE_EVALUATION_TIMEOUT_SECONDS = 180
   GROUNDLINE_MAX_SOURCE_CHARS      = 400000
 }
 ```
 
-A setting left out uses the app's default: a 120-second check timeout, up to three attempts per model call, a 5 MiB request body and 200,000 characters each for source and summary. [Request size limits](../DEVELOPMENT.md#request-size-limits) describes each one. Terraform rejects a name it doesn't know, a value of 0 or less, and a fraction where the app needs a whole number, before anything changes.
+A setting left out uses the app's default: a 120-second evaluation timeout, up to three attempts per model call, a 5 MiB request body and 200,000 characters each for source and summary. [Request size limits](../DEVELOPMENT.md#request-size-limits) describes each one. Terraform rejects a name it doesn't know, a value of 0 or less, and a fraction where the app needs a whole number, before anything changes.
 
 To change a setting, edit `app_settings` and run `make aws-up` or `make aws-deploy`. The plan says which settings change, and the server is updated in place in seconds; it keeps its data. Every deploy ends by listing the settings the server runs with. The settings are the same for disposable and lasting deployments.
 
@@ -291,7 +291,7 @@ It then checks API keys without calling the model. It creates an API key on the 
 
 It revokes that API key at the end, even when a check fails.
 
-`make aws-smoke-live` runs the same checks, then sends the shortest test input to `POST /v1/commissions` and expects 200. It costs under a cent. Run it before demos, and after changing a prompt, a preset, the model or how the Anthropic API key reaches the server.
+`make aws-smoke-live` runs the same checks, then sends the shortest test input to `POST /v1/commissions` and expects 200. It costs under a cent. Run it before demos, and after changing a prompt, an evaluator configuration, the model or how the Anthropic API key reaches the server.
 
 Both smoke tests check only that the server is set up correctly and, for `make aws-smoke-live`, that it can reach Claude. A passing run doesn't show that a commit is ready to release.
 
@@ -336,7 +336,7 @@ APP_URL="$(terraform -chdir=infra output -raw app_url)"
 curl "$APP_URL/health"   # {"status":"ok"}
 ```
 
-Then create an API key with `make aws-key`, and send a commission check with it. This calls Claude, for under a cent:
+Then create an API key with `make aws-key`, and send a commission evaluation with it. This calls Claude, for under a cent:
 
 ```sh
 read -rs API_KEY   # paste the API key from make aws-key and press Enter

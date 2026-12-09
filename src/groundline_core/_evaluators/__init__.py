@@ -1,4 +1,4 @@
-"""Evaluators: each checks one property of a summary against its source."""
+"""Evaluators: each detects one kind of error in a summary against its source."""
 
 from groundline_core._core import Registry
 from groundline_core._evaluators.models import FLAGGING_STEP, FlaggingOutput

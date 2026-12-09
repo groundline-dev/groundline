@@ -68,11 +68,11 @@ class FileCache:
 
         The cache is only an optimization, so a write that fails (a full disk,
         a folder that can't be written) leaves the cache as it was, rather
-        than failing a check whose model calls are already paid for. The first
+        than failing an evaluation whose model calls are already paid for. The first
         failure is logged as a warning; later ones would only repeat it.
 
         It's a log record, not a Python warning, because a warnings filter set
-        to "error" would turn a warning into an exception that fails the check."""
+        to "error" would turn a warning into an exception that fails the evaluation."""
         path = self._path(step, key)
         try:
             self._write(path, key, entry)

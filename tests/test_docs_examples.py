@@ -93,7 +93,7 @@ QUICK_COMMISSIONS_REPLY = issues_reply(
     # The transcript says the finger "bent back", never which one.
     issue("hyperextended her right index finger", "unsupported", 70, "supporting")
 )
-"""The quick commission check's one reply, quoting the sample note."""
+"""The quick commission evaluator's one reply, quoting the sample note."""
 
 
 # --- reading the code blocks ---------------------------------------------------
@@ -207,7 +207,7 @@ def anthropic_api_key_origin(
 
 def reply_for(prompt: str, omission_script: Script) -> str:
     """The scripted reply for one step of the default omission or commission
-    check. The quick commission check's prompt is the only one with both the
+    check. The quick commission evaluator's prompt is the only one with both the
     transcript and the note. The omission steps get the replies of a full run
     that doesn't flag the sample, told apart as the omission tests do.
     (commissions_helpers.step_of can't help here: it would also claim the
@@ -339,19 +339,19 @@ def test_the_guide_names_each_install_extra():
 
 @pytest.mark.parametrize("check", ["omissions", "commissions"])
 @pytest.mark.parametrize("call", ["evaluate_sync(", "await evaluate("])
-def test_the_guide_runs_each_check_sync_and_async(check: str, call: str):
+def test_the_guide_runs_each_evaluator_sync_and_async(check: str, call: str):
     found = [
         b.code
         for b in guide_python_blocks()
         if call in b.code
-        and ("DEFAULT_COMMISSIONS_PRESET" in b.code) == (check == "commissions")
+        and ("DEFAULT_COMMISSIONS_EVALUATOR" in b.code) == (check == "commissions")
     ]
 
     assert found, f"no example that is run calls {call} for the {check} check"
 
 
 @pytest.mark.parametrize("argument", ["anthropic_api_key", "env_file", "client"])
-def test_the_guide_shows_each_way_to_give_the_check_its_model_access(argument: str):
+def test_the_guide_shows_each_way_to_give_the_evaluator_its_model_access(argument: str):
     assert any(
         argument in check_arguments(b.code, b.label) for b in guide_python_blocks()
     ), f"no example that is run passes {argument}= to the check"
@@ -499,7 +499,7 @@ def test_an_examples_anthropic_api_key_origin_comes_from_its_call_arguments(
     assert anthropic_api_key_origin(code) == origin
 
 
-def test_a_check_called_with_spread_arguments_is_refused():
+def test_an_evaluation_called_with_spread_arguments_is_refused():
     with pytest.raises(
         ValueError, match=r"x\.md:3: evaluate_sync\(\*\*\.\.\.\) on line 1"
     ):

@@ -705,13 +705,13 @@ def test_a_settings_change_is_described_and_the_settings_are_listed(checkout: Pa
     }
     after = {
         "Name": "groundline-alice",
-        "groundline-setting-GROUNDLINE_CHECK_TIMEOUT_SECONDS": "180",
+        "groundline-setting-GROUNDLINE_EVALUATION_TIMEOUT_SECONDS": "180",
     }
     world = aws_fakes.new_world(
         outputs={
             "instance_id": "i-test",
             "auto_terminate_hours": "0",
-            "app_settings": {"GROUNDLINE_CHECK_TIMEOUT_SECONDS": 180},
+            "app_settings": {"GROUNDLINE_EVALUATION_TIMEOUT_SECONDS": 180},
         },
         plan={
             "variables": {},
@@ -737,18 +737,18 @@ def test_a_settings_change_is_described_and_the_settings_are_listed(checkout: Pa
         c["script"] for c in world["commands"] if "server/apply" in c["script"]
     ]
     assert (
-        "GROUNDLINE_EXPECTED_SETTINGS='GROUNDLINE_CHECK_TIMEOUT_SECONDS=180' "
+        "GROUNDLINE_EXPECTED_SETTINGS='GROUNDLINE_EVALUATION_TIMEOUT_SECONDS=180' "
         "infra/server/apply" in upgrade
     )
     assert "update your server (i-test) in place" in result.stdout
     assert (
-        "Its GROUNDLINE_CHECK_TIMEOUT_SECONDS becomes 180 (it was the default)."
+        "Its GROUNDLINE_EVALUATION_TIMEOUT_SECONDS becomes 180 (it was the default)."
         in result.stdout
     )
     assert "Its GROUNDLINE_MAX_BODY_BYTES goes back to the default (it was 1)." in (
         result.stdout
     )
-    assert "  · GROUNDLINE_CHECK_TIMEOUT_SECONDS = 180" in result.stdout
+    assert "  · GROUNDLINE_EVALUATION_TIMEOUT_SECONDS = 180" in result.stdout
 
 
 def test_a_deploy_with_no_settings_says_it_uses_the_defaults(checkout: Path):

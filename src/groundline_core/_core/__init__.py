@@ -1,4 +1,4 @@
-"""The pipeline framework: steps, implementations, specs and the runner."""
+"""The pipeline framework: steps, implementations, configs and the runner."""
 
 from groundline_core._core.cache import Cache, FileCache, stable_hash
 from groundline_core._core.calls import (
@@ -7,6 +7,17 @@ from groundline_core._core.calls import (
     Price,
     Usage,
     summarize_usage,
+)
+from groundline_core._core.config import (
+    EvaluatorConfig,
+    EvaluatorConfigError,
+    Pipeline,
+    PipelineStage,
+    StageConfig,
+    build_pipeline,
+    load_evaluator_config,
+    pipeline_fingerprint,
+    with_settings,
 )
 from groundline_core._core.errors import (
     APIKeyRejectedError,
@@ -52,17 +63,6 @@ from groundline_core._core.prompt_stage import (
 )
 from groundline_core._core.registry import Registry
 from groundline_core._core.runner import RunResult, StageRun, run_pipeline
-from groundline_core._core.spec import (
-    Pipeline,
-    PipelineSpec,
-    PipelineStage,
-    SpecError,
-    StageSpec,
-    build_pipeline,
-    load_spec,
-    pipeline_fingerprint,
-    with_settings,
-)
 from groundline_core._core.templates import fill
 
 __all__ = [
@@ -86,7 +86,7 @@ __all__ = [
     "ModelTimeoutError",
     "ParseError",
     "Pipeline",
-    "PipelineSpec",
+    "EvaluatorConfig",
     "PipelineStage",
     "Placeholders",
     "Price",
@@ -98,10 +98,10 @@ __all__ = [
     "SetupError",
     "file_line",
     "redact_keys",
-    "SpecError",
+    "EvaluatorConfigError",
     "StageContext",
     "StageRun",
-    "StageSpec",
+    "StageConfig",
     "UnusableReplyError",
     "Usage",
     "as_object",
@@ -111,7 +111,7 @@ __all__ = [
     "fill",
     "get_list",
     "load_profile",
-    "load_spec",
+    "load_evaluator_config",
     "parse_json_object",
     "percent",
     "pipeline_fingerprint",

@@ -375,14 +375,14 @@ run "app_settings_reach_the_server_as_tags" {
   command = plan
   variables {
     app_settings = {
-      GROUNDLINE_CHECK_TIMEOUT_SECONDS = 180.5
-      GROUNDLINE_MAX_BODY_BYTES        = 1048576
+      GROUNDLINE_EVALUATION_TIMEOUT_SECONDS = 180.5
+      GROUNDLINE_MAX_BODY_BYTES             = 1048576
     }
   }
 
   assert {
     condition = (
-      aws_instance.app.tags["groundline-setting-GROUNDLINE_CHECK_TIMEOUT_SECONDS"] == "180.5"
+      aws_instance.app.tags["groundline-setting-GROUNDLINE_EVALUATION_TIMEOUT_SECONDS"] == "180.5"
       && aws_instance.app.tags["groundline-setting-GROUNDLINE_MAX_BODY_BYTES"] == "1048576"
       && !contains(keys(aws_instance.app.tags), "groundline-setting-GROUNDLINE_MODEL_MAX_ATTEMPTS")
     )

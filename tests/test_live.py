@@ -1,7 +1,7 @@
-"""Live smoke tests: the presets against the real Anthropic API.
+"""Live smoke tests: the evaluators against the real Anthropic API.
 
-Cost money (about $0.04 each for the omission preset and the omissions endpoint,
-and under a cent each for the commission preset and the commissions endpoint, on
+Cost money (about $0.04 each for the omission evaluator and the omissions endpoint,
+and under a cent each for the commission evaluator and the commissions endpoint, on
 these short examples), so they're excluded
 from the default `pytest` run. Run it with `uv run pytest -m live -s` from the repo
 root, with ANTHROPIC_API_KEY in the environment or `.env`.
@@ -13,11 +13,15 @@ produced well-formed output, not which facts were found.
 import pytest
 from fastapi.testclient import TestClient
 
-from groundline_core import DEFAULT_COMMISSIONS_PRESET, evaluate_sync, load_preset
-from groundline_core._evaluators.commissions.models import CommissionsCheckOutput
+from groundline_core import (
+    DEFAULT_COMMISSIONS_EVALUATOR,
+    evaluate_sync,
+    load_builtin_config,
+)
+from groundline_core._evaluators.commissions.models import AssessSupportOutput
 from groundline_core._evaluators.models import FlaggingOutput
 from groundline_core._evaluators.omissions.models import (
-    CheckOutput,
+    AssessCoverageOutput,
     RankOutput,
     ScoreOutput,
 )
@@ -30,7 +34,7 @@ from tests.omission_helpers import SOURCE, SUMMARY
 pytestmark = pytest.mark.live
 
 
-def test_the_all_opus_preset_runs_end_to_end():
+def test_the_all_opus_evaluator_runs_end_to_end():
     result = evaluate_sync(SOURCE, SUMMARY, env_file=ENV_FILE)
 
     usage = result.run.usage
@@ -39,11 +43,11 @@ def test_the_all_opus_preset_runs_end_to_end():
         f"{usage.output_tokens:,} output tokens, ${usage.cost_usd:.4f}"
     )
 
-    assert result.validated_preset == "omission_all_opus"
+    assert result.matching_builtin_evaluator == "omission_all_opus"
     assert {step: s.status for step, s in result.run.stages.items()} == {
         "extract": "ran",
         "rank": "ran",
-        "check": "ran",
+        "assess_coverage": "ran",
         "refute": "ran",
         "score": "ran",
         "flagging": "ran",
@@ -51,7 +55,7 @@ def test_the_all_opus_preset_runs_end_to_end():
     facts = result.run.output("rank", RankOutput).facts
     assert facts, "extract found no facts"
     assert all(f.severity is not None for f in facts)
-    verdicts = result.run.output("check", CheckOutput).verdicts
+    verdicts = result.run.output("assess_coverage", AssessCoverageOutput).verdicts
     assert [v.fact_id for v in verdicts] == [f.id for f in facts]
     assert result.run.output("score", ScoreOutput).total == len(facts)
     assert (
@@ -64,9 +68,11 @@ def test_the_all_opus_preset_runs_end_to_end():
     assert usage.cost_usd > 0 and not usage.unpriced_models
 
 
-def test_the_quick_commission_preset_runs_end_to_end():
-    spec = load_preset(DEFAULT_COMMISSIONS_PRESET)
-    result = evaluate_sync(SOURCE, SUMMARY_WITH_ERRORS, spec=spec, env_file=ENV_FILE)
+def test_the_quick_commission_evaluator_runs_end_to_end():
+    config = load_builtin_config(DEFAULT_COMMISSIONS_EVALUATOR)
+    result = evaluate_sync(
+        SOURCE, SUMMARY_WITH_ERRORS, config=config, env_file=ENV_FILE
+    )
 
     usage = result.run.usage
     print(
@@ -74,13 +80,13 @@ def test_the_quick_commission_preset_runs_end_to_end():
         f"{usage.output_tokens:,} output tokens, ${usage.cost_usd:.4f}"
     )
 
-    assert result.validated_preset == "commission_quick"
+    assert result.matching_builtin_evaluator == "commission_quick"
     assert {step: s.status for step, s in result.run.stages.items()} == {
-        "commissions_check": "ran",
+        "assess_support": "ran",
         "commissions_refute": "disabled",
         "flagging": "ran",
     }
-    found = result.run.output("commissions_check", CommissionsCheckOutput).commissions
+    found = result.run.output("assess_support", AssessSupportOutput).commissions
     assert all(0.0 <= c.unsupported_confidence <= 1.0 for c in found)
     assert (
         0.0
@@ -111,7 +117,7 @@ def test_the_omissions_endpoint_runs_end_to_end(http: TestClient):
     usage = body["metadata"]["usage"]
     print(f"\nlive API run: {usage}")
 
-    assert body["metadata"]["pipeline"] == "omission_all_opus"
+    assert body["metadata"]["evaluator"] == "omission_all_opus"
     assert usage["calls"] >= 3 and usage["cost_usd"] > 0
     assert body["counts"]["total"] > 0
     assert 0.0 <= body["metadata"]["flagging"]["highest_critical_confidence"] <= 1.0
@@ -128,7 +134,7 @@ def test_the_commissions_endpoint_runs_end_to_end(http: TestClient):
     usage = body["metadata"]["usage"]
     print(f"\nlive API run: {usage}")
 
-    assert body["metadata"]["pipeline"] == "commission_quick"
+    assert body["metadata"]["evaluator"] == "commission_quick"
     assert usage["calls"] >= 1 and usage["cost_usd"] > 0
     assert body["counts"] is None
     assert 0.0 <= body["metadata"]["flagging"]["highest_critical_confidence"] <= 1.0

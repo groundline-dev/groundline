@@ -48,7 +48,7 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         *LIMIT_NAMES,
         "ANTHROPIC_API_KEY",
         "DATABASE_URL",
-        "GROUNDLINE_CHECK_TIMEOUT_SECONDS",
+        "GROUNDLINE_EVALUATION_TIMEOUT_SECONDS",
         "GROUNDLINE_MODEL_MAX_ATTEMPTS",
     ):
         monkeypatch.delenv(name, raising=False)
@@ -101,7 +101,8 @@ def test_limits_load_dotenv_and_environment_takes_precedence(
 ):
     (tmp_path / ".env").write_text(
         "".join(f"{name}=12345\n" for name in LIMIT_NAMES)
-        + "GROUNDLINE_CHECK_TIMEOUT_SECONDS=37\nANTHROPIC_API_KEY=sk-dummy-dotenv\n"
+        + "GROUNDLINE_EVALUATION_TIMEOUT_SECONDS=37\n"
+        + "ANTHROPIC_API_KEY=sk-dummy-dotenv\n"
     )
     assert set(limits().values()) == {12345}
     for name in LIMIT_NAMES:
@@ -110,7 +111,7 @@ def test_limits_load_dotenv_and_environment_takes_precedence(
     for name in LIMIT_NAMES:
         monkeypatch.setenv(name, "")
     assert set(limits().values()) == {12345}
-    assert settings.read_settings(settings.ENV_FILE).check_timeout_seconds == 37
+    assert settings.read_settings(settings.ENV_FILE).evaluation_timeout_seconds == 37
     assert (
         settings.anthropic_key(
             None, env_file=settings.ENV_FILE
@@ -127,9 +128,9 @@ def test_empty_dotenv_limits_use_defaults(tmp_path: Path):
 
 def test_invalid_api_limits_do_not_affect_cli_settings(tmp_path: Path):
     (tmp_path / ".env").write_text(
-        "GROUNDLINE_MAX_BODY_BYTES=invalid\nGROUNDLINE_CHECK_TIMEOUT_SECONDS=37\n"
+        "GROUNDLINE_MAX_BODY_BYTES=invalid\nGROUNDLINE_EVALUATION_TIMEOUT_SECONDS=37\n"
     )
-    assert settings.read_settings(settings.ENV_FILE).check_timeout_seconds == 37
+    assert settings.read_settings(settings.ENV_FILE).evaluation_timeout_seconds == 37
     with pytest.raises(ValidationError):
         limits()
 

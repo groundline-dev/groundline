@@ -52,13 +52,16 @@ def test_reports_a_summary_that_is_not_flagged(
 
     assert result.exit_code == 0, result.output
     out = result.stdout
-    assert "Omission check   transcript.txt · note.txt" in out
-    assert "omission_all_opus · clinical profile (validated preset)" in out
+    assert "Omission detection  transcript.txt · note.txt" in out
+    assert (
+        "omission_all_opus · clinical profile (matches built-in omission_all_opus)"
+        in out
+    )
     assert (
         "NOT FLAGGED (highest critical confidence 0.00 < threshold for flagging 0.90)"
         in out
     )
-    assert "Omission score   1 (higher is better; below 0.5 is flagged)" in out
+    assert "Omission score      1 (higher is better; below 0.5 is flagged)" in out
     assert "supporting  partial  0.60       Injured the finger skiing." in out
     assert "supporting  absent   0.95       Pain is worse with movement." in out
     assert "3 facts: 1 present · 1 partial · 1 absent" in out
@@ -77,7 +80,7 @@ def test_a_flagged_summary_exits_with_1(
         "FLAGGED (highest critical confidence 0.95 ≥ threshold for flagging 0.90)"
         in result.stdout
     )
-    assert "Omission score   0.25 (" in result.stdout
+    assert "Omission score      0.25 (" in result.stdout
     assert "critical    absent   0.95       Motrin 600 mg" in result.stdout
 
 
@@ -85,15 +88,15 @@ def test_a_score_on_the_threshold_is_not_rounded_up_to_one_half(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
     script = flagged_script()
-    checked = json.loads(script.replies["check"][0])
+    checked = json.loads(script.replies["assess_coverage"][0])
     checked["facts"][0]["missing_confidence"] = 90  # exactly the strict threshold
-    script.replies["check"] = [json.dumps(checked)]
+    script.replies["assess_coverage"] = [json.dumps(checked)]
     use_client(monkeypatch, script)
 
     result = omissions(files)
 
     assert result.exit_code == 1
-    assert "Omission score   0.4999 (" in result.stdout
+    assert "Omission score      0.4999 (" in result.stdout
 
 
 def test_threshold_is_no_longer_an_option(
@@ -211,10 +214,15 @@ def test_json_writes_the_full_result(
 
     data = json.loads(out_path.read_text())
     assert data["flagged"] is True
-    assert data["validated_preset"] == "omission_all_opus"
+    assert data["matching_builtin_evaluator"] == "omission_all_opus"
     assert data["outputs"]["flagging"]["highest_critical_confidence"] == 0.95
     assert data["outputs"]["flagging"]["score"] == pytest.approx(0.25)
-    assert [c["step"] for c in data["calls"]] == ["extract", "rank", "check", "refute"]
+    assert [c["step"] for c in data["calls"]] == [
+        "extract",
+        "rank",
+        "assess_coverage",
+        "refute",
+    ]
     assert data["usage"]["calls"] == 4
     assert data.get("disclaimer") == clinical_disclaimer(), sorted(data)
 
@@ -243,30 +251,30 @@ def test_without_cache_nothing_is_written(
     assert not (files[0].parent / "cache").exists()
 
 
-def test_a_custom_pipeline_is_not_the_validated_preset(
+def test_a_custom_config_is_not_the_matching_builtin_evaluator(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
     use_client(monkeypatch, not_flagged_script())
-    preset = (
-        Path(cli.__file__).parent / "presets" / "omission_all_opus.yaml"
+    evaluator = (
+        Path(cli.__file__).parent / "builtin_configs" / "omission_all_opus.yaml"
     ).read_text()
     custom = files[0].parent / "mine.yaml"
     custom.write_text(
-        preset.replace("name: omission_all_opus", "name: mine").replace(
+        evaluator.replace("name: omission_all_opus", "name: mine").replace(
             "effort: medium", "effort: high"
         )
     )
 
-    result = omissions(files, "--pipeline", str(custom))
+    result = omissions(files, "--config", str(custom))
 
-    assert "mine · clinical profile (not a validated preset)" in result.stdout
+    assert "mine · clinical profile (matches no built-in evaluator)" in result.stdout
     assert (
-        "Warning          the flagging step's threshold_for_flagging was calibrated"
+        "Warning             the flagging step's threshold_for_flagging was calibrated"
         in result.stdout
     )
 
 
-def test_a_pipeline_that_is_not_a_full_check_exits_with_2(
+def test_a_config_that_is_not_a_complete_detection_exits_with_2(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
     use_client(monkeypatch, not_flagged_script())
@@ -276,10 +284,10 @@ def test_a_pipeline_that_is_not_a_full_check_exits_with_2(
         "  - {step: extract, implementation: extract.llm}\n"
     )
 
-    result = omissions(files, "--pipeline", str(custom))
+    result = omissions(files, "--config", str(custom))
 
     assert result.exit_code == 2
-    assert "doesn't make a full check" in result.stderr
+    assert "doesn't make a complete detection" in result.stderr
     assert "score and rank (omissions)" in result.stderr
 
 
@@ -346,7 +354,7 @@ def test_an_unexpected_error_exits_with_2_not_1(
     assert "Traceback" not in result.output
 
 
-def test_cli_reports_check_deadline_with_exit_code_2(
+def test_cli_reports_evaluation_deadline_with_exit_code_2(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
     import asyncio
@@ -354,7 +362,7 @@ def test_cli_reports_check_deadline_with_exit_code_2(
 
     from groundline_core._core import ModelReply
 
-    monkeypatch.setenv("GROUNDLINE_CHECK_TIMEOUT_SECONDS", "0.5")
+    monkeypatch.setenv("GROUNDLINE_EVALUATION_TIMEOUT_SECONDS", "0.5")
     cancelled: list[bool] = []
 
     class HungClient:
@@ -422,13 +430,13 @@ def test_an_unexpected_error_is_reported_by_type_only(
     )
 
 
-@pytest.mark.parametrize("option", ["--json", "--pipeline"])
+@pytest.mark.parametrize("option", ["--json", "--config"])
 def test_a_key_shaped_file_name_is_redacted_on_both_lines(
     option: str, files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
     use_client(monkeypatch, not_flagged_script())
     key_named = files[0].parent / "sk-ant-sentinel-0123456789.yaml"
-    if option == "--pipeline":
+    if option == "--config":
         key_named.write_text("name: [broken\n")
     else:
         key_named = files[0].parent / "no-such-folder" / key_named.name

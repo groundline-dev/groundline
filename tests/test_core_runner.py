@@ -5,13 +5,13 @@ from typing import Any
 import pytest
 
 from groundline_core._core import (
+    EvaluatorConfig,
     Inputs,
     ModelFailureError,
     Pipeline,
-    PipelineSpec,
     RunResult,
     SetupError,
-    StageSpec,
+    StageConfig,
     build_pipeline,
     run_pipeline,
 )
@@ -23,8 +23,10 @@ INPUTS = Inputs(source="the source", summary="a summary")
 def pipeline(*stages: dict[str, Any]) -> Pipeline:
     registry = make_registry()
     registry.register(WrongType)
-    pipeline_spec = PipelineSpec(name="test", stages=[StageSpec(**s) for s in stages])
-    return build_pipeline(pipeline_spec, registry)
+    evaluator_config = EvaluatorConfig(
+        name="test", stages=[StageConfig(**s) for s in stages]
+    )
+    return build_pipeline(evaluator_config, registry)
 
 
 def run(p: Pipeline) -> RunResult:

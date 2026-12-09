@@ -125,7 +125,7 @@ aws-https-smoke:
 aws-upgrade-smoke:
 	scripts/aws-upgrade-smoke-test
 
-# Also sends one real commission check, which costs under a cent.
+# Also sends one real commission run, which costs under a cent.
 aws-smoke-live:
 	scripts/aws-smoke-test --live
 

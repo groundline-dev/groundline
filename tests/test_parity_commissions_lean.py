@@ -1,13 +1,13 @@
-"""Parity with the measured lean commission check.
+"""Parity with the measured lean commission evaluator.
 
 omission-pipeline's recorded lean run on the same note as the quick parity test (a
 hedged "presumptive diagnosis, to be excluded" turned into a firm "confirmed
-diagnosis") is replayed through groundline's `commission_reverse_lean` preset:
+diagnosis") is replayed through groundline's `commission_reverse_lean` evaluator:
 the claims call, the lean support call and the refute call. The recorded prompts
 were built by omission-pipeline, not by groundline. groundline must send each
 byte for byte, with the same model, effort and token limit, and reach the same
 commission and flagging from the recorded replies. If this passes, the measured
-results apply to groundline's preset. See the fixture's ATTRIBUTION.md.
+results apply to groundline's evaluator. See the fixture's ATTRIBUTION.md.
 
 The expected results were checked by hand against the transcript. They come from
 groundline's own reading of the recorded replies, not from omission-pipeline.
@@ -22,7 +22,7 @@ from typing import Any
 
 import pytest
 
-from groundline_core import EvaluationResult, evaluate, load_preset
+from groundline_core import EvaluationResult, evaluate, load_builtin_config
 from groundline_core._evaluators.commissions.models import CommissionsRefuteOutput
 from groundline_core._evaluators.models import FlaggingOutput
 from tests.fakes import FakeClient
@@ -46,7 +46,7 @@ def replay() -> tuple[EvaluationResult, FakeClient]:
         evaluate(
             (FIXTURE / "source.txt").read_text(),
             (FIXTURE / "summary.txt").read_text(),
-            spec=load_preset("commission_reverse_lean"),
+            config=load_builtin_config("commission_reverse_lean"),
             client=client,
         )
     )
@@ -90,4 +90,4 @@ def test_flags_the_note_at_its_own_threshold(
 
     flagging = result.run.output("flagging", FlaggingOutput)
     assert flagging.model_dump(exclude={"score"}) == EXPECTED["flagging"]
-    assert result.validated_preset == "commission_reverse_lean"
+    assert result.matching_builtin_evaluator == "commission_reverse_lean"

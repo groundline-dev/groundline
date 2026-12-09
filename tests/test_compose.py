@@ -181,7 +181,7 @@ def test_the_example_urls_follow_the_postgres_port(name: str):
 @pytest.mark.parametrize(
     "name",
     [
-        "GROUNDLINE_CHECK_TIMEOUT_SECONDS",
+        "GROUNDLINE_EVALUATION_TIMEOUT_SECONDS",
         "GROUNDLINE_MODEL_MAX_ATTEMPTS",
     ],
 )
@@ -205,7 +205,7 @@ def test_compose_exposes_only_operator_controls(
     assert (
         names
         == {
-            "GROUNDLINE_CHECK_TIMEOUT_SECONDS",
+            "GROUNDLINE_EVALUATION_TIMEOUT_SECONDS",
             "GROUNDLINE_MODEL_MAX_ATTEMPTS",
         }
         | API_LIMIT_SETTINGS

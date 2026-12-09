@@ -746,7 +746,7 @@ what_next() {
   step "What next"
   echo "To try your server, at $app_url:"
   bullet "make aws-key creates an API key, for trying requests at $app_url/docs."
-  bullet "make aws-smoke-live sends one real commission check, which costs under a cent."
+  bullet "make aws-smoke-live sends one real commission run, which costs under a cent."
   mode="$(optional_output access_mode)"
   case "$mode" in
     restricted) bullet "IP-restricted HTTPS: only the configured tester IP can access application routes, including health and docs." ;;

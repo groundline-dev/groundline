@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from groundline_core import evaluate_sync, load_preset
+from groundline_core import evaluate_sync, load_builtin_config
 from groundline_core._findings import EXPLANATIONS
 from groundline_core.app import app
 from tests.api_helpers import isolated as isolated
@@ -32,13 +32,13 @@ from tests.omission_helpers import (
     SOURCE,
     SUMMARY,
     Script,
-    check_reply,
+    assess_coverage_reply,
     flagged_script,
 )
 
 http = TestClient(app, headers=HEADERS)
 
-TOP_LEVEL = {"evaluation_type", "flagged", "score", "findings", "counts", "metadata"}
+TOP_LEVEL = {"detects", "flagged", "score", "findings", "counts", "metadata"}
 FINDING = {
     "type",
     "severity",
@@ -63,7 +63,7 @@ def omissions(script: Script | None = None, **body: str) -> dict[str, Any]:
 
 
 def commissions(*issues: dict[str, Any], **body: str) -> dict[str, Any]:
-    use_client(CommissionScript(commissions_check=issues_reply(*issues)))
+    use_client(CommissionScript(assess_support=issues_reply(*issues)))
     response = http.post(
         "/v1/commissions",
         json={"source": SOURCE, "summary": COMMISSION_SUMMARY, **body},
@@ -79,16 +79,16 @@ def without_usage(metadata: dict[str, Any]) -> dict[str, Any]:
 # --- one structure --------------------------------------------------------------
 
 
-def test_both_checks_answer_with_the_same_top_level_fields():
+def test_both_evaluators_answer_with_the_same_top_level_fields():
     assert set(omissions()) == set(commissions(DOSE_ISSUE)) == TOP_LEVEL
 
 
-def test_each_check_names_its_evaluation_type():
-    assert omissions()["evaluation_type"] == "omissions"
-    assert commissions(DOSE_ISSUE)["evaluation_type"] == "commissions"
+def test_each_evaluator_names_what_it_detects():
+    assert omissions()["detects"] == "omissions"
+    assert commissions(DOSE_ISSUE)["detects"] == "commissions"
 
 
-def test_usage_is_in_the_metadata_for_both_checks():
+def test_usage_is_in_the_metadata_for_both_evaluators():
     assert omissions()["metadata"]["usage"]["calls"] == 4
     assert commissions(DOSE_ISSUE)["metadata"]["usage"]["calls"] == 1
     assert set(commissions(DOSE_ISSUE)["metadata"]["usage"]) == {
@@ -111,13 +111,13 @@ def test_python_and_http_agree_around_the_threshold_for_flagging(
     confidence: int, flagged: bool
 ):
     found = issue(EXAM, "unsupported", confidence, "critical")
-    script = CommissionScript(commissions_check=issues_reply(found))
+    script = CommissionScript(assess_support=issues_reply(found))
 
     body = commissions(found)
     result = evaluate_sync(
         SOURCE,
         COMMISSION_SUMMARY,
-        spec=load_preset("commission_quick"),
+        config=load_builtin_config("commission_quick"),
         client=FakeClient(script),
     )
 
@@ -126,14 +126,14 @@ def test_python_and_http_agree_around_the_threshold_for_flagging(
     assert result.flagged is flagged
 
 
-def test_a_flagged_omission_check_reports_its_score_findings_and_metadata():
+def test_a_flagged_omission_evaluation_reports_its_score_findings_and_metadata():
     body = omissions()
 
     assert body["flagged"] is True
     assert body["score"] == pytest.approx(0.25)
     assert body["counts"] == {"total": 3, "present": 0, "partial": 1, "absent": 2}
     assert without_usage(body["metadata"]) == {
-        "pipeline": "omission_all_opus",
+        "evaluator": "omission_all_opus",
         "flagging": {
             "highest_critical_confidence": 0.95,
             "threshold_for_flagging": 0.9,
@@ -151,14 +151,14 @@ def test_a_flagged_omission_check_reports_its_score_findings_and_metadata():
     assert third["statement"] == "Pain is worse with movement."
 
 
-def test_a_flagged_commission_check_reports_its_score_findings_and_metadata():
+def test_a_flagged_commission_evaluation_reports_its_score_findings_and_metadata():
     body = commissions(EXAM_ISSUE, DOSE_ISSUE)
 
     assert body["flagged"] is True
     assert body["score"] == pytest.approx(0.1667, abs=1e-4)
     assert body["counts"] is None
     assert without_usage(body["metadata"]) == {
-        "pipeline": "commission_quick",
+        "evaluator": "commission_quick",
         "flagging": {
             "highest_critical_confidence": 0.95,
             "threshold_for_flagging": 0.85,
@@ -170,14 +170,14 @@ def test_a_flagged_commission_check_reports_its_score_findings_and_metadata():
     assert unsupported == EXAM_COMMISSION
 
 
-def test_every_finding_has_the_same_fields_whichever_check_made_it():
+def test_every_finding_has_the_same_fields_whichever_evaluator_made_it():
     findings = omissions()["findings"] + commissions(EXAM_ISSUE, DOSE_ISSUE)["findings"]
 
     assert findings
     assert all(set(finding) == FINDING for finding in findings)
 
 
-def test_a_check_with_nothing_to_report_scores_one_and_has_no_findings():
+def test_an_evaluation_with_nothing_to_report_scores_one_and_has_no_findings():
     no_facts = omissions(Script(extract='{"facts": []}'))
     no_claims = commissions()
 
@@ -193,10 +193,10 @@ def test_a_check_with_nothing_to_report_scores_one_and_has_no_findings():
 
 
 def test_a_quote_the_model_gives_for_an_absent_fact_is_not_reported():
-    check = json.loads(check_reply({"f3": 95}))
+    check = json.loads(assess_coverage_reply({"f3": 95}))
     check["facts"][0].update(verdict="absent", quote="Motrin 600 mg every 6 hours")
     script = flagged_script()
-    script.replies["check"] = [json.dumps(check)]
+    script.replies["assess_coverage"] = [json.dumps(check)]
 
     absent = omissions(script)["findings"][0]
 

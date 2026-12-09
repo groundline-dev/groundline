@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from groundline_core import api_keys
-from groundline_core._core.deadline import check_deadline
+from groundline_core._core.deadline import evaluation_deadline
 from groundline_core._settings import Settings
 from groundline_core.api_keys import APIKeys, APIKeyStorageError
 from tests.async_helpers import finish_before_watchdog
@@ -113,7 +113,7 @@ def test_transaction_timeouts_are_identified_without_replay(
                     cleanups += 1
 
         async def operation():
-            with check_deadline(0.1 if hang_at == "deadline" else 120):
+            with evaluation_deadline(0.1 if hang_at == "deadline" else 120):
                 return await APIKeys(cast(AsyncEngine, Engine())).list_all()
 
         with pytest.raises(APIKeyStorageError) as error:

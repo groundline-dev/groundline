@@ -1,4 +1,4 @@
-"""`evaluate`: the entry point for checking a summary against its source.
+"""`evaluate`: the entry point for evaluating a summary against its source.
 
 The CLI and the API both call it, so they behave the same.
 Only where the Anthropic API key comes from differs: the CLI and the API also
@@ -15,45 +15,45 @@ from groundline_core._clients import AnthropicClient
 from groundline_core._core import (
     Cache,
     DomainProfile,
+    EvaluatorConfig,
     Inputs,
     ModelClient,
     Pipeline,
-    PipelineSpec,
     Registry,
     build_pipeline,
     pipeline_fingerprint,
     run_pipeline,
 )
-from groundline_core._core.deadline import check_deadline, has_deadline, remaining
+from groundline_core._core.deadline import evaluation_deadline, has_deadline, remaining
 from groundline_core._core.errors import InvalidInputError, SetupError
 from groundline_core._disclaimer import full_disclaimer
 from groundline_core._evaluators.builtin import default_registry
 from groundline_core._evaluators.models import FLAGGING_STEP, FlaggingOutput
-from groundline_core._findings import evaluation_type_of, findings_and_counts
+from groundline_core._findings import detects_of, findings_and_counts
 from groundline_core._result import EvaluationResult, Flagging, Usage
 from groundline_core._settings import (
     EnvFile,
     ModelSettings,
     anthropic_key,
-    read_check_settings,
+    read_evaluation_settings,
 )
-from groundline_core.presets import builtin_presets, load_preset
+from groundline_core.builtin_configs import builtin_evaluators, load_builtin_config
 from groundline_core.profiles import load_builtin_profile
 
 logger = logging.getLogger("groundline.evaluate")
 
-DEFAULT_PRESET = "omission_all_opus"
-DEFAULT_COMMISSIONS_PRESET = "commission_quick"
+DEFAULT_OMISSIONS_EVALUATOR = "omission_all_opus"
+DEFAULT_COMMISSIONS_EVALUATOR = "commission_quick"
 
-CommissionPreset = Literal["commission_quick", "commission_reverse_lean"]
-"""The commission presets a caller can choose, in the API and the CLI."""
+CommissionEvaluator = Literal["commission_quick", "commission_reverse_lean"]
+"""The commission evaluators a caller can choose, in the API and the CLI."""
 
 
 async def evaluate(
     source: str,
     summary: str,
     *,
-    spec: PipelineSpec | None = None,
+    config: EvaluatorConfig | None = None,
     profile: DomainProfile | None = None,
     cache: Cache | None = None,
     client: ModelClient | None = None,
@@ -61,45 +61,50 @@ async def evaluate(
     anthropic_api_key: str | SecretStr | None = None,
     env_file: EnvFile = None,
 ) -> EvaluationResult:
-    """Check one summary against its source, by default with the all-Opus omission
-    preset.
+    """Evaluate one summary against its source, by default with the all-Opus
+    omission evaluator.
 
-    The pipeline must be a full check: the flagging step, plus the steps one check's
-    findings are read from. Anything else is a `SpecError`, raised before the key
-    is looked up or any model is called. A source or summary that isn't text, or
-    is empty or only whitespace, is an `InvalidInputError`, raised before that.
+    The configuration must make one complete detection: a `flagging` stage, plus
+    the steps one kind of detection reads its findings from. Omission detection
+    needs the `score` and `rank` steps (result `detects` is `omissions`);
+    commission detection needs the `commissions_refute` step (`detects` is
+    `commissions`). Each stage also needs the steps it reads. A configuration with
+    the steps of both kinds, or of neither, is an `EvaluatorConfigError`, raised
+    before the key is looked up or any model is called. A
+    source or summary that isn't text, or is empty or only whitespace, is an
+    `InvalidInputError`, raised before that.
 
     Every error groundline raises on purpose is a `GroundlineError`: a `SetupError`, an
     `InvalidInputError` or a `ModelFailureError`. Anything else, such as an
     exception from your own model client, comes out as it was raised.
 
-    `profile` defaults to the built-in profile the spec names. `client` defaults
-    to an Anthropic client using `anthropic_api_key`, or else ANTHROPIC_API_KEY
+    `profile` defaults to the built-in profile the configuration names. `client`
+    defaults to an Anthropic client using `anthropic_api_key`, or else ANTHROPIC_API_KEY
     from the environment, or else from `env_file` if one is named: no `.env` is
-    read otherwise. The spec is checked and the key looked up before any model
+    read otherwise. The configuration is checked and the key looked up before any model
     call, so mistakes cost nothing.
 
-    Reuse an enclosing check deadline. Otherwise read only the check timeout
-    (120 seconds by default), even with a supplied client.
+    Reuse an enclosing evaluation deadline. Otherwise read only the evaluation
+    timeout (120 seconds by default), even with a supplied client.
     Provider configuration is loaded only when creating the default client.
     """
     if client is not None and anthropic_api_key is not None:
         raise SetupError("pass client or anthropic_api_key, not both")
-    _check_text("source", source)
-    _check_text("summary", summary)
-    spec = spec or load_preset(DEFAULT_PRESET)
-    evaluation_type = evaluation_type_of(spec)
+    _validate_text("source", source)
+    _validate_text("summary", summary)
+    config = config or load_builtin_config(DEFAULT_OMISSIONS_EVALUATOR)
+    detects = detects_of(config)
     seconds = (
         remaining()
         if has_deadline()
-        else read_check_settings(env_file).check_timeout_seconds
+        else read_evaluation_settings(env_file).evaluation_timeout_seconds
     )
-    with check_deadline(seconds):
+    with evaluation_deadline(seconds):
         registry = registry or default_registry()
-        if profile is None and spec.profile is not None:
-            profile = load_builtin_profile(spec.profile)
-        pipeline = build_pipeline(spec, registry, profile)
-        validated, warnings = _compare_with_presets(pipeline)
+        if profile is None and config.profile is not None:
+            profile = load_builtin_profile(config.profile)
+        pipeline = build_pipeline(config, registry, profile)
+        matching, warnings = _compare_with_builtin_evaluators(pipeline)
 
         own_client = None
         needed_by = model_users(pipeline)
@@ -122,7 +127,7 @@ async def evaluate(
             )
         finally:
             if own_client is not None:
-                # Closing a provider connection is bounded even after the check
+                # Closing a provider connection is bounded even after the evaluation
                 # expired. Cleanup errors must not replace its original failure.
                 try:
                     async with asyncio.timeout(
@@ -135,12 +140,12 @@ async def evaluate(
                     )
 
     flagging = run.output(FLAGGING_STEP, FlaggingOutput)
-    findings, counts = findings_and_counts(run, evaluation_type)
+    findings, counts = findings_and_counts(run, detects)
     return EvaluationResult(
-        pipeline=spec.name,
+        evaluator=config.name,
         profile=profile.name if profile else None,
-        validated_preset=validated,
-        evaluation_type=evaluation_type,
+        matching_builtin_evaluator=matching,
+        detects=detects,
         flagged=flagging.flagged,
         score=flagging.score,
         findings=findings,
@@ -165,7 +170,7 @@ def evaluate_sync(
     source: str,
     summary: str,
     *,
-    spec: PipelineSpec | None = None,
+    config: EvaluatorConfig | None = None,
     profile: DomainProfile | None = None,
     cache: Cache | None = None,
     client: ModelClient | None = None,
@@ -178,7 +183,7 @@ def evaluate_sync(
         evaluate(
             source,
             summary,
-            spec=spec,
+            config=config,
             profile=profile,
             cache=cache,
             client=client,
@@ -189,7 +194,7 @@ def evaluate_sync(
     )
 
 
-def _check_text(name: str, value: object) -> None:
+def _validate_text(name: str, value: object) -> None:
     """A source or summary must be text with something in it. The error names
     the argument, never its value."""
     if not isinstance(value, str):
@@ -211,26 +216,28 @@ def model_users(pipeline: Pipeline) -> str:
     )
 
 
-def _compare_with_presets(pipeline: Pipeline) -> tuple[str | None, list[str]]:
-    """Which preset this pipeline matches exactly, if any; otherwise warnings for
-    calibrated settings (like the threshold for flagging) copied from a preset it
-    differs from."""
+def _compare_with_builtin_evaluators(
+    pipeline: Pipeline,
+) -> tuple[str | None, list[str]]:
+    """Which built-in evaluator this pipeline matches exactly, if any; otherwise
+    warnings for calibrated settings (like the threshold for flagging) copied from
+    a built-in evaluator it differs from."""
     fingerprint = pipeline_fingerprint(pipeline)
-    builtins = default_registry()  # presets use only built-in stages
-    presets: dict[str, Pipeline] = {}
-    for name in builtin_presets():
-        spec = load_preset(name)
-        profile = load_builtin_profile(spec.profile) if spec.profile else None
-        presets[name] = build_pipeline(spec, builtins, profile)
-        if pipeline_fingerprint(presets[name]) == fingerprint:
+    builtins = default_registry()  # built-in evaluators use only built-in stages
+    builtin_pipelines: dict[str, Pipeline] = {}
+    for name in builtin_evaluators():
+        config = load_builtin_config(name)
+        profile = load_builtin_profile(config.profile) if config.profile else None
+        builtin_pipelines[name] = build_pipeline(config, builtins, profile)
+        if pipeline_fingerprint(builtin_pipelines[name]) == fingerprint:
             return name, []
 
     warnings: list[str] = []
-    for name, preset in presets.items():
-        preset_stages = {s.implementation.name: s for s in preset.stages}
+    for name, builtin in builtin_pipelines.items():
+        builtin_stages = {s.implementation.name: s for s in builtin.stages}
         for stage in pipeline.stages:
             impl = stage.implementation
-            match = preset_stages.get(impl.name)
+            match = builtin_stages.get(impl.name)
             if match is None:
                 continue
             for setting in impl.calibrated_settings:

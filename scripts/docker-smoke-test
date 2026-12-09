@@ -5,7 +5,7 @@
 #   - the app container doesn't have the admin password
 #   - an API key created with `groundline-core keys create` still works after the
 #     containers are removed and started again
-#   - both evaluators run their packaged presets/prompts against a model double
+#   - both evaluators run their packaged configurations and prompts against a model double
 #
 # Usage: scripts/docker-smoke-test   (`make docker-smoke` builds the image, then
 # runs this)
