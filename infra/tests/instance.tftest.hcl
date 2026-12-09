@@ -376,7 +376,7 @@ run "app_settings_reach_the_server_as_tags" {
   variables {
     app_settings = {
       GROUNDLINE_EVALUATION_TIMEOUT_SECONDS = 180.5
-      GROUNDLINE_MAX_BODY_BYTES        = 1048576
+      GROUNDLINE_MAX_BODY_BYTES             = 1048576
     }
   }
 

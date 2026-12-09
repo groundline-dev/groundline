@@ -25,7 +25,7 @@ variable "settings" {
     error_message = "Each app setting must be above 0."
   }
   validation {
-    # Only the check time limit can be a fraction of a second.
+    # Only the evaluation time limit can be a fraction of a second.
     condition = alltrue([
       for name, value in var.settings :
       name == "GROUNDLINE_EVALUATION_TIMEOUT_SECONDS" || floor(value) == value
