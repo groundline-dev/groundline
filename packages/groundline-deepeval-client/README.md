@@ -185,9 +185,11 @@ GroundlineOmissionMetric(source_field="context")
 
 `source_field` takes `"retrieval_context"`, `"context"` or `"input"`.
 
-DeepEval's cache (`use_cache=True`) doesn't notice a change to `source_field` or
-to the URL, so a rerun after changing either can show the old results. Turn
-the cache off for that run.
+Each metric's "evaluation model" in DeepEval's report names the server and the
+source field, such as `groundline at api.example.com, source: context`.
+DeepEval's cache (`use_cache=True`) compares it too, so a rerun after changing
+the server or `source_field` runs new evaluations instead of showing the old
+results.
 
 ## Pass or fail
 

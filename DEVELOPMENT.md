@@ -385,7 +385,7 @@ sequenceDiagram
     M-->>D: Score, pass or fail and reason for the report
 ```
 
-The commission metric works the same way, with `_commission_metric.py`, `POST /v1/commissions` and a `CommissionEvaluationResult`. Both metrics can run in one `evaluate()`, and `tests/test_both_metrics.py` runs them beside a built-in metric. Their names differ ("Groundline Omission" and "Groundline Commission") because DeepEval's cache finds a saved result by the metric's name and settings, and the two metrics have the same settings.
+The commission metric works the same way, with `_commission_metric.py`, `POST /v1/commissions` and a `CommissionEvaluationResult`. Both metrics can run in one `evaluate()`, and `tests/test_both_metrics.py` runs them beside a built-in metric. Their names differ ("Groundline Omission" and "Groundline Commission") because DeepEval's cache finds a saved result by the metric's name and settings, and the two metrics have the same settings. For the same reason, `evaluation_model` names the server and the source field: it's the only one of those settings that can hold them, so a cached rerun against another server, or with another `source_field`, evaluates again.
 
 When an evaluation fails, DeepEval gets the error and stops the run, unless `evaluate()` was given `error_config=ErrorConfig(ignore_errors=True)`. The errors are:
 

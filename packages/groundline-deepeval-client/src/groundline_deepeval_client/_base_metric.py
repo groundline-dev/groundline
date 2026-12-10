@@ -12,7 +12,7 @@ from deepeval.metrics import BaseMetric
 from deepeval.test_case import LLMTestCase
 from groundline_client import GroundlineSetupError
 
-from ._adapter import FLAGGED_BELOW, require_url_and_key
+from ._adapter import FLAGGED_BELOW, require_url_and_key, server_label
 from ._secret import Secret
 from ._translator import (
     SOURCE_FIELDS,
@@ -78,7 +78,6 @@ class GroundlineMetric[Result: EvaluationResult](BaseMetric):
         self.async_mode = True
         self.strict_mode = False
         self.include_reason = True
-        self.evaluation_model = None
         self.score: float | None = None
         self.success: bool | None = None
         self.reason: str | None = None
@@ -113,6 +112,27 @@ class GroundlineMetric[Result: EvaluationResult](BaseMetric):
     @property
     def __name__(self) -> str:  # pyright: ignore[reportIncompatibleMethodOverride]
         return self.metric_name
+
+    # DeepEval's cache reuses a saved result when the test case, the metric's
+    # name and a fixed list of its settings all match. None of those settings
+    # holds the server or the source field, so a cached rerun against another
+    # groundline deployment, or with another `source_field`, would reuse the
+    # old result without sending a request. `evaluation_model` is one of those
+    # settings, so it holds both. It's built each
+    # time DeepEval reads it, so it follows a changed `GROUNDLINE_API_URL`.
+    # DeepEval also shows it in its report.
+    @property
+    def evaluation_model(self) -> str:  # pyright: ignore[reportIncompatibleVariableOverride]
+        """Where the evaluation runs and which field the source comes from."""
+        source = self.source_field or "auto"
+        return f"groundline at {server_label(self.api_url)}, source: {source}"
+
+    # DeepEval sets `evaluation_model` when it restores a cached result, to the
+    # value saved with it. The cache matched that value to this one, and the
+    # label always follows the metric's settings, so the assignment is ignored.
+    @evaluation_model.setter
+    def evaluation_model(self, value: Any) -> None:  # pyright: ignore[reportIncompatibleVariableOverride]
+        pass
 
     def _detect(self, source: str, summary: str) -> Result:
         """Run this metric's evaluator through the adapter."""

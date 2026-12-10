@@ -18,6 +18,7 @@ from deepeval.test_run import MetricData
 from fake_groundline import (
     COMMISSIONS,
     OMISSIONS,
+    URL_VARIABLE,
     FakeGroundline,
     claim,
     commission_reply,
@@ -27,6 +28,7 @@ from groundline_deepeval_client import (
     GroundlineCommissionMetric,
     GroundlineOmissionMetric,
 )
+from groundline_deepeval_client._base_metric import GroundlineMetric
 
 SECRET_KEY = "test-key-not-a-real-secret"  # betterleaks:allow a dummy value
 OMISSION = "Groundline Omission"
@@ -210,3 +212,56 @@ def test_both_metrics_take_the_same_arguments():
     assert inspect.signature(GroundlineOmissionMetric) == inspect.signature(
         GroundlineCommissionMetric
     )
+
+
+@pytest.mark.parametrize(
+    "metric_class", [GroundlineOmissionMetric, GroundlineCommissionMetric]
+)
+def test_the_evaluation_model_names_the_server_and_source_field(
+    metric_class: type[GroundlineMetric[Any]], monkeypatch: pytest.MonkeyPatch
+):
+    named = metric_class(
+        api_url="https://groundline.example.com/v1",
+        api_key=SECRET_KEY,
+        source_field="context",
+    )
+    assert named.evaluation_model == (
+        "groundline at groundline.example.com, source: context"
+    )
+
+    # Without api_url, the label follows the environment variable when DeepEval
+    # reads it, as the SDK does when it connects.
+    monkeypatch.setenv(URL_VARIABLE, "https://first.example.com")
+    from_environment = metric_class(api_key=SECRET_KEY)
+    monkeypatch.setenv(URL_VARIABLE, "https://second.example.com:8443")
+    assert from_environment.evaluation_model == (
+        "groundline at second.example.com:8443, source: auto"
+    )
+
+
+@pytest.mark.parametrize("rerun_with", ["another-server", "another-source-field"])
+def test_a_cached_rerun_with_another_server_or_source_field_evaluates_again(
+    fake_groundline: FakeGroundline, rerun_with: str
+):
+    first: dict[str, Any] = {"api_url": fake_groundline.url}
+    if rerun_with == "another-server":
+        # 127.0.0.1 and localhost reach the same fake server under two names,
+        # the way staging and production are two servers.
+        second: dict[str, Any] = {
+            "api_url": fake_groundline.url.replace("127.0.0.1", "localhost")
+        }
+    else:
+        second = {**first, "source_field": "context"}
+    case = LLMTestCase(
+        name="A", input="The prompt.", context=["The source."], actual_output="S."
+    )
+
+    for settings in (first, second):
+        metric = GroundlineCommissionMetric(
+            **settings, api_key=SECRET_KEY, allow_insecure_http=True
+        )
+        evaluate(
+            [case], [metric], cache_config=CacheConfig(use_cache=True, write_cache=True)
+        )
+
+    assert len(fake_groundline.requests) == 2

@@ -8,8 +8,10 @@ never be closed and would leave connections open. It would also fail when async
 evaluations run in separate event loops.
 """
 
+import os
 from dataclasses import dataclass
 from typing import Literal, get_args
+from urllib.parse import urlsplit
 
 from groundline_client import (
     CommissionsRequest,
@@ -91,6 +93,26 @@ def _client(
         api_key=None if api_key is None else api_key.reveal(),
         allow_insecure_http=allow_insecure_http,
     )
+
+
+URL_VARIABLE = "GROUNDLINE_API_URL"
+"""The environment variable the SDK reads the URL from when none is passed."""
+
+
+def server_label(api_url: str | None) -> str:
+    """Return the host and port an evaluation would go to, such as
+    `api.example.com` or `127.0.0.1:8000`.
+
+    Reads `GROUNDLINE_API_URL` when `api_url` is `None`, as the SDK does.
+    """
+    url = api_url if api_url is not None else os.environ.get(URL_VARIABLE, "")
+    parts = urlsplit(url)
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    host = parts.hostname or "an unknown server"
+    return host if port is None else f"{host}:{port}"
 
 
 def require_url_and_key(
