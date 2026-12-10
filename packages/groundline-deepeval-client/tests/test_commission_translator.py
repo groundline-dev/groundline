@@ -27,6 +27,7 @@ def result(
         flagged=flagged,
         score=score,
         commissions=list(commissions),
+        pipeline="commission_quick",
         disclaimer="The disclaimer.",
     )
 
@@ -45,9 +46,10 @@ def test_a_flagged_result_fails_and_lists_each_claim_with_the_needs_a_look_note(
         success=False,
         score=0.1667,
         reason=(
-            "Not found in the source, check each one (severity order): "
-            '1. critical, contradicted: "Motrin 800 mg every 6 hours for a week"; '
-            '2. supporting, unsupported: "The patient has a fever". '
+            "The commission_quick evaluator couldn't find 2 claims in the "
+            "source, most important first:\n"
+            '1. (critical, contradicted) "Motrin 800 mg every 6 hours for a week"\n'
+            '2. (supporting, unsupported) "The patient has a fever"\n'
             "A flag means the summary needs a look, not that a statement is wrong."
         ),
     )
@@ -68,8 +70,9 @@ def test_a_passing_result_still_lists_its_claims_without_the_note():
         success=True,
         score=1.0,
         reason=(
-            "Not found in the source, check each one (severity order): "
-            '1. peripheral, unsupported: "Seen on Tuesday".'
+            "The commission_quick evaluator couldn't find 1 claim in the "
+            "source, most important first:\n"
+            '1. (peripheral, unsupported) "Seen on Tuesday"'
         ),
     )
 
@@ -77,7 +80,11 @@ def test_a_passing_result_still_lists_its_claims_without_the_note():
 def test_a_result_with_no_claims_says_there_are_none_to_check():
     outcome = commission_outcome_from(result(flagged=False, score=1.0))
 
-    assert outcome == Outcome(success=True, score=1.0, reason="No claims to check.")
+    assert outcome == Outcome(
+        success=True,
+        score=1.0,
+        reason="The commission_quick evaluator listed no claims to check.",
+    )
 
 
 def test_a_claim_without_a_severity_is_shown_as_ungraded():
@@ -85,18 +92,18 @@ def test_a_claim_without_a_severity_is_shown_as_ungraded():
         result(commission("Claim A.", None, "unsupported"), flagged=False, score=1.0)
     )
 
-    assert '1. ungraded, unsupported: "Claim A."' in outcome.reason, outcome.reason
+    assert '1. (ungraded, unsupported) "Claim A."' in outcome.reason, outcome.reason
 
 
-def test_the_reason_stays_on_one_line_when_a_claim_spans_lines():
-    # DeepEval prints the reason inside a one-line summary of each metric's
-    # result, which a line break would split.
+def test_each_claim_stays_on_its_own_line_when_it_spans_lines():
+    # A line break inside a claim would look like the start of another one.
     outcome = commission_outcome_from(
-        result(commission("Motrin 800 mg\n  every 6 hours"), flagged=True, score=0.2)
+        result(commission("Motrin 800 mg\n  every 6 hours"), flagged=False, score=1.0)
     )
 
-    assert "\n" not in outcome.reason
-    assert '"Motrin 800 mg every 6 hours"' in outcome.reason, outcome.reason
+    assert outcome.reason.splitlines()[1:] == [
+        '1. (critical, contradicted) "Motrin 800 mg every 6 hours"'
+    ]
 
 
 def test_characters_deepeval_misreads_are_replaced_in_each_claim():

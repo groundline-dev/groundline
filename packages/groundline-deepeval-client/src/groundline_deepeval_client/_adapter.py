@@ -189,6 +189,8 @@ class CommissionEvaluationResult:
     commissions: list[Commission]
     """The claims the evaluator couldn't find in the source, most important
     first."""
+    pipeline: str
+    """The preset that ran, such as `commission_quick`."""
     disclaimer: str
     """What the result can and can't tell a reviewer."""
 
@@ -235,12 +237,12 @@ def _commission_result_from(
     Raises `GroundlineError` for an answer the metric can't use: a `flagged` or
     `score` as `_flag_and_score_from` describes, a finding that isn't a
     commission, a verdict that isn't unsupported or contradicted, a severity
-    that isn't one of the three grades or empty, or a claim or disclaimer that
-    isn't text. The SDK rejects an unknown `type` or `verdict` itself, but it
-    passes an unknown severity through unchanged, and it accepts an omission's
-    verdict on any finding. As with omissions, a wrong value that got past these
-    checks could fail later with a `TypeError`, which DeepEval answers by paying
-    for the evaluation a second time.
+    that isn't one of the three grades or empty, or a claim, pipeline or
+    disclaimer that isn't text. The SDK rejects an unknown `type` or `verdict`
+    itself, but it passes an unknown severity through unchanged, and it accepts
+    an omission's verdict on any finding. As with omissions, a wrong value that
+    got past these checks could fail later with a `TypeError`, which DeepEval
+    answers by paying for the evaluation a second time.
     """
     flagged, score = _flag_and_score_from(response.flagged, response.score)
     commissions: list[Commission] = []
@@ -272,8 +274,15 @@ def _commission_result_from(
     disclaimer = response.metadata.disclaimer
     if not isinstance(disclaimer, str):  # pyright: ignore[reportUnnecessaryIsInstance]
         raise GroundlineError("The API's answer has a `disclaimer` that isn't text.")
+    pipeline = response.metadata.pipeline
+    if not isinstance(pipeline, str):  # pyright: ignore[reportUnnecessaryIsInstance]
+        raise GroundlineError("The API's answer has a `pipeline` that isn't text.")
     return CommissionEvaluationResult(
-        flagged=flagged, score=score, commissions=commissions, disclaimer=disclaimer
+        flagged=flagged,
+        score=score,
+        commissions=commissions,
+        pipeline=pipeline,
+        disclaimer=disclaimer,
     )
 
 

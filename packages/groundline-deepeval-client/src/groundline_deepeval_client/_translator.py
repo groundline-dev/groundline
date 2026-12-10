@@ -134,30 +134,34 @@ def display_safe(text: str) -> str:
     return " ".join(text.split()).translate(_DISPLAY_SAFE)
 
 
-NOT_FOUND_HEADING = "Not found in the source, check each one (severity order):"
 NEEDS_A_LOOK = "A flag means the summary needs a look, not that a statement is wrong."
-NO_CLAIMS = "No claims to check."
 
 
 def commission_outcome_from(result: CommissionEvaluationResult) -> Outcome:
     """Return DeepEval's pass or fail, score and reason. A flagged result fails.
 
-    The reason numbers each claim the evaluator couldn't find in the source, with
-    its severity and commission verdict, in the API's order. It is one line:
-    DeepEval prints each reason inside a one-line summary of the metric's
-    result, and a line break would split that summary. A flagged result adds
-    that a flag means the summary needs a look. A result can pass and still
-    list claims, when none of them is critical.
+    The reason names the preset that ran, then lists each claim the evaluator
+    couldn't find in the source on its own line, numbered in the API's order
+    (most important first), with its severity and commission verdict. A
+    flagged result ends with a line saying a flag means the summary needs a
+    look. A result can pass and still list claims, when none of them is
+    critical.
     """
+    evaluator = f"The {display_safe(result.pipeline)} evaluator"
     if not result.commissions:
-        reason = NO_CLAIMS
+        reason = f"{evaluator} listed no claims to check."
     else:
-        claims = "; ".join(
-            f"{number}. {commission.severity or 'ungraded'}, "
-            f'{commission.commission_verdict}: "{display_safe(commission.claim)}"'
-            for number, commission in enumerate(result.commissions, 1)
-        )
-        reason = f"{NOT_FOUND_HEADING} {claims}."
+        count = len(result.commissions)
+        lines = [
+            f"{evaluator} couldn't find {count} claim{'' if count == 1 else 's'} "
+            "in the source, most important first:",
+            *(
+                f"{number}. ({commission.severity or 'ungraded'}, "
+                f'{commission.commission_verdict}) "{display_safe(commission.claim)}"'
+                for number, commission in enumerate(result.commissions, 1)
+            ),
+        ]
         if result.flagged:
-            reason += f" {NEEDS_A_LOOK}"
+            lines.append(NEEDS_A_LOOK)
+        reason = "\n".join(lines)
     return Outcome(success=not result.flagged, score=result.score, reason=reason)

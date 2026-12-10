@@ -89,6 +89,7 @@ def test_the_adapter_sends_the_texts_and_returns_what_the_api_found(
                 commission_verdict="unsupported",
             ),
         ],
+        pipeline="commission_quick",
         disclaimer=DISCLAIMER,
     )
     # The rest of the package gets plain strings, not the SDK's enums.
@@ -170,6 +171,7 @@ def test_a_verdict_the_api_doesnt_document_is_rejected_by_the_sdk(
         (("score",), "high"),
         (("score",), True),
         (("metadata", "disclaimer"), None),
+        (("metadata", "pipeline"), 7),
     ],
     ids=str,
 )

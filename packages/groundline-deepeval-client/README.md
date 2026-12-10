@@ -227,23 +227,26 @@ The report's "Groundline Commission" row gives a reason like this one:
 
 <!-- not run: an example reason -->
 ```text
-Not found in the source, check each one (severity order): 1. critical, contradicted: "Motrin 800 mg every 6 hours for a week"; 2. supporting, unsupported: "The patient has a fever". A flag means the summary needs a look, not that a statement is wrong.
+The commission_quick evaluator couldn't find 2 claims in the source, most important first:
+1. (critical, contradicted) "Motrin 800 mg every 6 hours for a week"
+2. (supporting, unsupported) "The patient has a fever"
+A flag means the summary needs a look, not that a statement is wrong.
 ```
 
-- Each claim is quoted word for word from the summary, most important first.
-- The first word is the claim's severity: critical, supporting or peripheral,
-  or `ungraded` if the evaluator didn't grade it. Only critical claims count toward
-  flagging, so a summary can pass and still list claims. Its reason then leaves
-  out the last sentence.
+- Each claim is quoted from the summary, on its own line, most important
+  first. Square brackets in a claim are shown as round ones and `|` as `/`,
+  because DeepEval's report would otherwise misread them.
+- The first word in parentheses is the claim's severity: critical, supporting
+  or peripheral, or `ungraded` if the evaluator didn't grade it. Only critical
+  claims count toward flagging, so a summary can pass and still list claims.
+  Its reason then leaves out the last line.
 - The second is its commission verdict: `unsupported` when the evaluator
   didn't find the claim in the source, and `contradicted` when it read the
   source as saying otherwise. Neither means the claim is wrong, so check both
   kinds the same way.
-- "No claims to check." means the evaluator listed none. It lists only the
-  claims it couldn't find, so this doesn't mean the source supports every statement.
-
-The reason is on one line because DeepEval prints it inside a one-line summary
-of each metric's result.
+- "The commission_quick evaluator listed no claims to check." means the
+  evaluator listed none. It lists only the claims it couldn't find, so this
+  doesn't mean the source supports every statement.
 
 ## The disclaimer
 

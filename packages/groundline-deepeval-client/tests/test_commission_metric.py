@@ -129,7 +129,7 @@ def test_measuring_sends_the_test_case_and_sets_the_result_quietly(
     assert (score, metric.score, metric.success) == (0.2, 0.2, False)
     assert metric.is_successful() is False
     assert metric.reason is not None, metric.reason
-    assert '1. critical, contradicted: "Claim A."' in metric.reason, metric.reason
+    assert '1. (critical, contradicted) "Claim A."' in metric.reason, metric.reason
     assert "needs a look" in metric.reason, metric.reason
     assert metric.disclaimer == DISCLAIMER
     assert capsys.readouterr().out == ""
@@ -349,7 +349,7 @@ def test_a_claim_the_evaluator_didnt_grade_goes_through_evaluate(
     result = results_by_case(evaluation)["case"][NAME]
     assert (result.success, result.error) == (True, None)
     assert result.reason is not None, result.reason
-    assert '1. ungraded, unsupported: "Claim A."' in result.reason, result.reason
+    assert '1. (ungraded, unsupported) "Claim A."' in result.reason, result.reason
     assert len(fake_groundline.requests) == 1
 
 

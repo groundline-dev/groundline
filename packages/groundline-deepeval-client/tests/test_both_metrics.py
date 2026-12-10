@@ -122,7 +122,9 @@ def assert_each_metric_has_its_own_results(
     assert (a[OMISSION].score, a[COMMISSION].score) == (0.25, 1.0)
     assert (b[OMISSION].score, b[COMMISSION].score) == (0.9, 0.2)
     assert "Fact A." in (a[OMISSION].reason or ""), a[OMISSION].reason
-    assert a[COMMISSION].reason == "No claims to check."
+    assert a[COMMISSION].reason == (
+        "The commission_quick evaluator listed no claims to check."
+    )
     assert '"Claim B."' in (b[COMMISSION].reason or ""), b[COMMISSION].reason
     for row in (a, b):
         omission_logs = row[OMISSION].verbose_logs or ""
