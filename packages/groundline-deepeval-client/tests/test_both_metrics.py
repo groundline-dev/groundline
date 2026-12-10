@@ -5,6 +5,7 @@ result, error or cached value may pass from one metric or test case to
 another.
 """
 
+import inspect
 from typing import Any
 
 import pytest
@@ -201,3 +202,11 @@ def test_a_cached_rerun_gives_each_metric_its_own_saved_result(
                 first[name][metric].score,
                 first[name][metric].reason,
             )
+
+
+def test_both_metrics_take_the_same_arguments():
+    # Both are built on one base class, so a setting added to one metric is
+    # added to the other.
+    assert inspect.signature(GroundlineOmissionMetric) == inspect.signature(
+        GroundlineCommissionMetric
+    )

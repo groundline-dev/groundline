@@ -360,7 +360,7 @@ The generated code is exempt from ruff's style and formatting rules, since the g
 
 The code is in three modules, so that a change to DeepEval's test cases, or to the API's responses, means editing only one of them:
 
-- `_omission_metric.py` and `_commission_metric.py` are the classes DeepEval runs, one for each evaluator. Each holds its metric's settings and passes data between the other two modules.
+- `_omission_metric.py` and `_commission_metric.py` are the classes DeepEval runs, one for each evaluator. Both are built on `GroundlineMetric` in `_base_metric.py`, which holds the settings, setup checks, fixed threshold and recorded result, and passes data between the other two modules. Each metric adds only its name, its adapter call and its reason, so a change to the shared parts applies to both. `tests/test_both_metrics.py` fails if the two stop taking the same arguments.
 - `_translator.py` (the Translator in `CONTEXT.md`) is the only module that reads a DeepEval test case. It picks out the source and the summary, and turns groundline's result into DeepEval's pass or fail, score and reason.
 - `_adapter.py` (the Adapter) is the only module that reads the API's responses. It calls the API through the SDK, checks the answer, and returns its own `OmissionResult` or `CommissionEvaluationResult`. The adapter imports nothing from DeepEval, so the adapter could move to another framework's integration without changes. `tests/test_adapter.py` fails if another module calls the API, or if the adapter imports DeepEval.
 
