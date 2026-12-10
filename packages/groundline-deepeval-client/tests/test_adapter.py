@@ -156,7 +156,7 @@ def parse_module(name: str) -> ast.Module:
 
 
 def test_only_the_adapter_calls_the_api_so_no_other_module_holds_a_response():
-    # The adapter hands back its own OmissionResult and CommissionResult (see
+    # The adapter hands back its own OmissionResult and CommissionEvaluationResult (see
     # the first test in each adapter test file), so a field the API renames
     # needs changing in this one module only.
     api_names = {

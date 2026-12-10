@@ -12,7 +12,7 @@ from groundline_client import GroundlineSetupError
 
 from ._adapter import (
     FLAGGED_BELOW,
-    CommissionResult,
+    CommissionEvaluationResult,
     detect_commissions,
     detect_commissions_async,
     require_url_and_key,
@@ -161,7 +161,9 @@ class GroundlineCommissionMetric(BaseMetric):
         self.disclaimer = None
         self.verbose_logs = None
 
-    def _record(self, source: ChosenSource, result: CommissionResult) -> float:
+    def _record(
+        self, source: ChosenSource, result: CommissionEvaluationResult
+    ) -> float:
         outcome = commission_outcome_from(result)
         self.score = outcome.score
         self.success = outcome.success

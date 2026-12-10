@@ -158,7 +158,7 @@ class Commission:
 
 
 @dataclass(frozen=True)
-class CommissionResult:
+class CommissionEvaluationResult:
     flagged: bool
     """True when the highest critical confidence is at or above the threshold
     for flagging."""
@@ -205,7 +205,9 @@ def _flag_and_score_from(flagged: object, score: object) -> tuple[bool, float]:
     return flagged, float(score)
 
 
-def _commission_result_from(response: CommissionsResponse) -> CommissionResult:
+def _commission_result_from(
+    response: CommissionsResponse,
+) -> CommissionEvaluationResult:
     """Return the fields the metric uses, after checking each one.
 
     Raises `GroundlineError` for an answer the metric can't use: a `flagged` or
@@ -248,7 +250,7 @@ def _commission_result_from(response: CommissionsResponse) -> CommissionResult:
     disclaimer = response.metadata.disclaimer
     if not isinstance(disclaimer, str):  # pyright: ignore[reportUnnecessaryIsInstance]
         raise GroundlineError("The API's answer has a `disclaimer` that isn't text.")
-    return CommissionResult(
+    return CommissionEvaluationResult(
         flagged=flagged, score=score, commissions=commissions, disclaimer=disclaimer
     )
 
@@ -260,7 +262,7 @@ def detect_commissions(
     allow_insecure_http: bool,
     source: str,
     summary: str,
-) -> CommissionResult:
+) -> CommissionEvaluationResult:
     """Run the commission evaluator on `source` and `summary`, and return what
     it found.
 
@@ -280,7 +282,7 @@ async def detect_commissions_async(
     allow_insecure_http: bool,
     source: str,
     summary: str,
-) -> CommissionResult:
+) -> CommissionEvaluationResult:
     """Async version of `detect_commissions`."""
     request = CommissionsRequest(source=source, summary=summary)
     async with _client(api_url, api_key, allow_insecure_http) as client:

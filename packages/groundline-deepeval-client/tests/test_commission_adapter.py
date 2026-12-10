@@ -18,7 +18,7 @@ from fake_groundline import (
 )
 from groundline_deepeval_client._adapter import (
     Commission,
-    CommissionResult,
+    CommissionEvaluationResult,
     detect_commissions,
     detect_commissions_async,
 )
@@ -27,7 +27,9 @@ from groundline_deepeval_client._secret import Secret
 SECRET_KEY = "test-key-not-a-real-secret"  # betterleaks:allow a dummy value
 
 
-def run_detection(fake: FakeGroundline, *, is_async: bool = False) -> CommissionResult:
+def run_detection(
+    fake: FakeGroundline, *, is_async: bool = False
+) -> CommissionEvaluationResult:
     api_key = Secret(SECRET_KEY)
     source, summary = "The source text.", "The summary text."
     if is_async:
@@ -74,7 +76,7 @@ def test_the_adapter_sends_the_texts_and_returns_what_the_api_found(
 
     result = run_detection(fake_groundline, is_async=is_async)
 
-    assert result == CommissionResult(
+    assert result == CommissionEvaluationResult(
         flagged=True,
         score=0.2,
         commissions=[

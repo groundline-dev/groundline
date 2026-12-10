@@ -7,7 +7,7 @@ from typing import Literal, cast, get_args
 from deepeval.errors import MissingTestCaseParamsError
 from deepeval.test_case import LLMTestCase
 
-from ._adapter import CommissionResult, OmissionResult
+from ._adapter import CommissionEvaluationResult, OmissionResult
 
 SourceField = Literal["retrieval_context", "context", "input"]
 # Without `source_field`, the metric reads the first of these fields that has
@@ -122,7 +122,7 @@ NEEDS_A_LOOK = "A flag means the summary needs a look, not that a statement is w
 NO_CLAIMS = "No claims to check."
 
 
-def commission_outcome_from(result: CommissionResult) -> Outcome:
+def commission_outcome_from(result: CommissionEvaluationResult) -> Outcome:
     """Return DeepEval's pass or fail, score and reason. A flagged result fails.
 
     The reason numbers each claim the evaluator couldn't find in the source, with

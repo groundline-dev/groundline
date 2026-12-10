@@ -3,7 +3,7 @@ reason for a commission result."""
 
 from groundline_deepeval_client._adapter import (
     Commission,
-    CommissionResult,
+    CommissionEvaluationResult,
     CommissionVerdict,
     Severity,
 )
@@ -20,8 +20,10 @@ def commission(
     )
 
 
-def result(*commissions: Commission, flagged: bool, score: float) -> CommissionResult:
-    return CommissionResult(
+def result(
+    *commissions: Commission, flagged: bool, score: float
+) -> CommissionEvaluationResult:
+    return CommissionEvaluationResult(
         flagged=flagged,
         score=score,
         commissions=list(commissions),

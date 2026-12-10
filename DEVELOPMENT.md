@@ -362,7 +362,7 @@ The code is in three modules, so that a change to DeepEval's test cases, or to t
 
 - `_omission_metric.py` and `_commission_metric.py` are the classes DeepEval runs, one for each evaluator. Each holds its metric's settings and passes data between the other two modules.
 - `_translator.py` (the Translator in `CONTEXT.md`) is the only module that reads a DeepEval test case. It picks out the source and the summary, and turns groundline's result into DeepEval's pass or fail, score and reason.
-- `_adapter.py` (the Adapter) is the only module that reads the API's responses. It calls the API through the SDK, checks the answer, and returns its own `OmissionResult` or `CommissionResult`. The adapter imports nothing from DeepEval, so the adapter could move to another framework's integration without changes. `tests/test_adapter.py` fails if another module calls the API, or if the adapter imports DeepEval.
+- `_adapter.py` (the Adapter) is the only module that reads the API's responses. It calls the API through the SDK, checks the answer, and returns its own `OmissionResult` or `CommissionEvaluationResult`. The adapter imports nothing from DeepEval, so the adapter could move to another framework's integration without changes. `tests/test_adapter.py` fails if another module calls the API, or if the adapter imports DeepEval.
 
 ### How one test case is evaluated
 
@@ -385,7 +385,7 @@ sequenceDiagram
     M-->>D: Score, pass or fail and reason for the report
 ```
 
-The commission metric works the same way, with `_commission_metric.py`, `POST /v1/commissions` and a `CommissionResult`. Both metrics can run in one `evaluate()`, and `tests/test_both_metrics.py` runs them beside a built-in metric. Their names differ ("Groundline Omission" and "Groundline Commission") because DeepEval's cache finds a saved result by the metric's name and settings, and the two metrics have the same settings.
+The commission metric works the same way, with `_commission_metric.py`, `POST /v1/commissions` and a `CommissionEvaluationResult`. Both metrics can run in one `evaluate()`, and `tests/test_both_metrics.py` runs them beside a built-in metric. Their names differ ("Groundline Omission" and "Groundline Commission") because DeepEval's cache finds a saved result by the metric's name and settings, and the two metrics have the same settings.
 
 When an evaluation fails, DeepEval gets the error and stops the run, unless `evaluate()` was given `error_config=ErrorConfig(ignore_errors=True)`. The errors are:
 
