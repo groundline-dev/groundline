@@ -392,7 +392,7 @@ When an evaluation fails, DeepEval gets the error and stops the run, unless `eva
 - `GroundlineError` from the adapter, when the API's answer breaks one of these rules:
   - `flagged` is true or false, and is true exactly when `score` is below 0.5.
   - `score` is a number from 0 to 1.
-  - Every finding is an omission, with a verdict of absent or partial and a severity of critical, supporting, peripheral or none.
+  - Every finding is an omission, whose `verdict` is absent or partial and whose `severity` is critical, supporting, peripheral or none.
   - Each omitted fact's `statement` is text and isn't blank.
   - The evaluator's name (`pipeline`) is text and isn't blank.
   - The `disclaimer` is text.

@@ -199,8 +199,7 @@ groundline flags a summary using its own threshold for flagging.
 ## Reading the reason
 
 The reason's first line names the evaluator that ran and counts the omissions.
-Each omission then gets its own numbered line, with its severity, its verdict
-and the fact:
+Each omission then gets its own numbered line, with two labels and the fact:
 
 ```text
 The omission_all_opus evaluator found 2 omissions, most important first:
@@ -208,14 +207,15 @@ The omission_all_opus evaluator found 2 omissions, most important first:
 2. (supporting, partial) Patient is being discharged home on day three.
 ```
 
-- The severity is how much it would matter to leave the fact out: critical,
-  supporting or peripheral. The lines come in the order groundline sends them:
-  critical first, then supporting, then peripheral.
-- The verdict is `absent` when the summary leaves the fact out, and `partial`
-  when it records only part of it.
+- The first label is the severity: how much it would matter to leave the fact
+  out. It's critical, supporting or peripheral. The lines come in the order
+  groundline sends them: critical first, then supporting, then peripheral.
+- The second label says how much of the fact the summary records: `absent`
+  when the summary leaves the fact out, and `partial` when it records only
+  part of it.
 - An evaluator whose configuration skips grading sends omissions without a
-  severity. Their lines show only the verdict, such as `1. (absent) …`. With
-  two or more omissions, the first line ends "not ranked by importance"
+  severity. Their lines show only the second label, such as `1. (absent) …`.
+  With two or more omissions, the first line ends "not ranked by importance"
   instead of "most important first".
 - Square brackets in a fact show as round ones, such as `(per chart)`.
   DeepEval 4.3.7's terminal report reads square brackets as formatting, so it
