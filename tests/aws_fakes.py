@@ -53,7 +53,9 @@ They answer only the calls the scripts make, the way the real tools answer:
   budgets describe-budget` find what `existing` lists, or fail with that
   service's not-found error. `aws ec2 modify-instance-attribute` is recorded.
   With `describe_instances_error` set, `describe-instances --instance-ids`
-  fails with that error code instead.
+  fails with that error code instead; with `describe_instances_error_after`
+  set to N too, only after the first N such calls, as when AWS starts
+  throttling partway through a run.
 - `aws ec2 describe-instances` without --instance-ids lists `running`, each
   {"name": ..., "lifetime": ...}, as servers with those tags.
 - `aws ec2 create-snapshot` adds to `snapshots` (the ids of the deployment's
@@ -593,7 +595,9 @@ def _reply(
                 raise AWSError("InvalidSnapshot.InUse", "DeleteSnapshot")
             world["snapshots"].remove(snapshot_id)
             return {}
-        case ("ec2", "describe-instances") if world.get("describe_instances_error"):
+        case ("ec2", "describe-instances") if world.get(
+            "describe_instances_error"
+        ) and _instance_checks(world) > world.get("describe_instances_error_after", 0):
             raise AWSError(
                 world["describe_instances_error"], "DescribeInstances", "rate exceeded"
             )
@@ -662,6 +666,16 @@ def _reply(
             return {"Budget": {"BudgetName": name}}
         case _:
             return None
+
+
+def _instance_checks(world: dict[str, Any]) -> int:
+    """How many `describe-instances --instance-ids` calls there have been, with
+    this one."""
+    return sum(
+        1
+        for call in world["calls"]
+        if call[:3] == ["aws", "ec2", "describe-instances"] and "--instance-ids" in call
+    )
 
 
 COMMIT_PROBE = "git -C /opt/groundline rev-parse HEAD"

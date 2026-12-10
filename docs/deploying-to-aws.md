@@ -94,7 +94,7 @@ On `main`, the guess is a lasting deployment. To try a commit instead, change th
 
 - Changing the lifetime guesses again the rows you haven't changed: the name, budget, access and branch. The summary marks the ones that change. Rows you changed stay as you set them.
 - A name already in use in the project, by a running server or by data `make aws-destroy` kept, isn't guessed: `production` becomes `production-2`, with a note saying why. If you type one, it's refused, so a new deployment can't pick up another one's data.
-- Changing the AWS project asks first, since it opens your browser. If this folder's deployment already exists in the project you choose, such as a running server or kept data, it stops there without saving your settings. That project stays chosen, so running `make aws-up` again works with the deployment there. It takes the deployment's name from Terraform's state, so nothing gets renamed: if `infra/terraform.tfvars` named another deployment, it says so and saves the real name. If there's no `infra/terraform.tfvars` yet, it writes one from the deployment's state.
+- Changing the AWS project asks first, since it opens your browser. If this folder's deployment already exists in the project you choose, such as a running server or kept data, it stops there without saving your settings. That project stays chosen, so running `make aws-up` again works with the deployment there. It takes the deployment's name from Terraform's state, so nothing gets renamed. If there's no `infra/terraform.tfvars` yet, or it named another deployment, it writes one from the deployment's state, with the defaults of a first run for what the state doesn't say, and says so. None of the other deployment's settings, such as its `instance_type`, carry over. These settings stay saved even if you cancel, since they describe the deployment that exists.
 - A lasting deployment runs `main`. If you change its Branch row to your branch, it asks you to type the deployment's name, since its callers would get code that isn't merged into `main`.
 
 `make aws-settings` shows the same summary for a running deployment ([Changing settings](#changing-settings)).
@@ -136,7 +136,7 @@ The record never holds your Anthropic API key, only what happened to it: `stored
 
 ### Stopping
 
-Ctrl-C or end of input at a question cancels and says what exists: a running server, kept data, or nothing. In `make aws-up` and `make aws-settings`, canceling before approving a plan leaves `infra/terraform.tfvars` as it was and stores no Anthropic API key. If an earlier plan already ran, its changes stay.
+Ctrl-C or end of input at a question cancels and says what exists: a running server, kept data, or nothing. In `make aws-up` and `make aws-settings`, canceling before approving a plan leaves `infra/terraform.tfvars` as it was, apart from the settings `make aws-up` saves for a deployment it finds in Terraform's state, and stores no Anthropic API key. If an earlier plan already ran, its changes stay.
 
 While Terraform is changing AWS, the first Ctrl-C stops it once the calls it has made return, which can leave a change unfinished; run the command again to carry on from what exists. A second Ctrl-C stops Terraform at once, which can leave resources in AWS that Terraform doesn't know about. While the server upgrades itself, Ctrl-C stops only the waiting: the server carries on, and `make aws-status` shows what it runs. Once the server has changed, such as during the check that follows, Ctrl-C says which commit it runs and where; `make aws-smoke` checks it.
 

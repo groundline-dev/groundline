@@ -479,6 +479,52 @@ def test_upgrading_to_a_commit_is_recorded_as_chosen(
     }
 
 
+def test_upgrading_to_a_commit_finds_the_deployment_without_a_settings_file(
+    checkout: Path,
+):
+    stub_children(checkout)
+    # No infra/terraform.tfvars, but this folder's state holds staging, running.
+    world = running_world(
+        data_outputs={
+            **aws_fakes.DATA_OUTPUTS,
+            "deployment_name": "staging",
+            "lifetime": "lasting",
+        },
+    )
+
+    result, _ = invoke(checkout, upgrade_to(checkout, "4f1e2a9"), world, "staging\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "no deployment to upgrade" not in result.stderr
+    assert (
+        "this folder's deployment in Test project (123456789012) is staging"
+        in aws_fakes.flat(result.stdout)
+    )
+    assert (checkout / "aws-deploy-called").exists()
+    assert (
+        'deployment_name = "staging"'
+        in (checkout / "infra/terraform.tfvars").read_text()
+    )
+
+
+def test_upgrading_to_a_commit_with_nothing_deployed_says_to_run_aws_up(
+    checkout: Path,
+):
+    stub_children(checkout)
+
+    result, _ = invoke(
+        checkout, upgrade_to(checkout, "4f1e2a9"), aws_fakes.new_world(data_outputs={})
+    )
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert (
+        "there's no deployment to upgrade yet: run make aws-up first"
+        in aws_fakes.flat(result.stderr)
+    )
+    assert not (checkout / "aws-deploy-called").exists()
+    assert not (checkout / "infra/terraform.tfvars").exists()
+
+
 # --- Going back after a failed upgrade ---
 
 
@@ -943,6 +989,40 @@ def test_a_failed_server_check_stops_destroy_before_deleting_anything(
     ) in shown
     assert not any(c[0] == "terraform" and "plan" in c for c in world["calls"])
     assert world["existing"] == {"i-test": "running"}
+
+
+FAILED_CHECK = (
+    "couldn't check the server (i-test): An error occurred (RequestLimitExceeded) "
+    "when calling the DescribeInstances operation: rate exceeded"
+)
+
+
+@pytest.mark.parametrize(
+    ("script", "says"),
+    [
+        ("aws-status", f"error: {FAILED_CHECK}"),
+        # Its own check, after the one of what exists.
+        ("aws-deploy", f"error: {FAILED_CHECK}. Nothing was changed; try again."),
+        # The check that the server is gone, after deleting it.
+        ("aws-destroy", f"error: {FAILED_CHECK}"),
+    ],
+)
+def test_a_failed_server_check_reads_the_same_in_each_script(
+    checkout: Path, script: str, says: str
+):
+    lasting(checkout)
+    world = running_world(
+        describe_instances_error="RequestLimitExceeded",
+        describe_instances_error_after=0 if script == "aws-status" else 1,
+    )
+    if script == "aws-destroy":
+        world["outputs"] = DESTROYABLE
+
+    # Approves deleting for aws-destroy; aws-deploy stops before asking.
+    result, _ = invoke(checkout, script, world, "1\n")
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert says in aws_fakes.flat(result.stderr)
 
 
 WARNING = "warning: the AWS CLI found a newer version of itself"

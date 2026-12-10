@@ -393,6 +393,113 @@ def test_running_again_upgrades_the_deployment_found_under_its_own_name(
     assert last_record(checkout)["decisions"]["deployment_name"]["value"] == "alice-old"
 
 
+ALICE_TEST_SETTINGS = (
+    'deployment_name = "alice-test"\n'
+    'budget_alert_email = "alice@example.com"\n'
+    'access_mode = "restricted"\n'
+    'lifetime = "disposable"\n'
+    'auto_terminate_hours = "8"\n'
+    'instance_type = "t4g.xlarge"\n'
+)
+
+
+def test_a_file_naming_another_deployment_gets_the_found_ones_settings(
+    checkout: Path,
+):
+    stub_children_keeping_settings(checkout)
+    # The file is for a disposable, restricted alice-test, but this folder's
+    # state holds a lasting, unrestricted alice-old.
+    (checkout / "infra/terraform.tfvars").write_text(ALICE_TEST_SETTINGS)
+    world = aws_fakes.new_world(
+        outputs={
+            "instance_id": "i-test",
+            "deployment_name": "alice-old",
+            "lifetime": "lasting",
+            "auto_terminate_hours": "0",
+            "access_mode": "unrestricted",
+            "budget_alert_email": "ops@example.com",
+            "budget_amount": "50",
+            "git_ref": RUNNING_COMMIT,
+            "repository_url": MAIN_REPOSITORY,
+            "app_url": "https://203.0.113.7",
+        },
+        data_outputs={
+            **aws_fakes.DATA_OUTPUTS,
+            "deployment_name": "alice-old",
+            "lifetime": "lasting",
+        },
+        existing={"i-test": "running"},
+        running=[{"name": "alice-old", "lifetime": "lasting"}],
+    )
+
+    result, _ = invoke(checkout, "aws-up", world, "\n1\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        "infra/terraform.tfvars named alice-test, but this folder's deployment in "
+        "Test project (123456789012) is alice-old, so it works with alice-old and "
+        "saved alice-old's settings from Terraform's state in place of alice-test's."
+    ) in aws_fakes.flat(result.stderr)
+    # aws-deploy plans alice-old with its own settings, none of alice-test's.
+    deployed = (checkout / "deploy-tfvars").read_text()
+    for line in (
+        'deployment_name = "alice-old"',
+        'budget_alert_email = "ops@example.com"',
+        'access_mode = "unrestricted"',
+        'lifetime = "lasting"',
+        'auto_terminate_hours = "0"',
+        'budget_amount = "50"',
+    ):
+        assert line in deployed, line
+    for other in ("alice-test", "alice@example.com", "t4g.xlarge", '"restricted"'):
+        assert other not in deployed, other
+    assert saved(checkout) == deployed
+
+
+def test_a_cancel_keeps_the_found_deployments_settings(checkout: Path):
+    tfvars = checkout / "infra/terraform.tfvars"
+    tfvars.write_text(ALICE_TEST_SETTINGS)
+    # staging's kept data, which says only its name and lifetime.
+    world = aws_fakes.new_world(
+        data_outputs={
+            **aws_fakes.DATA_OUTPUTS,
+            "deployment_name": "staging",
+            "lifetime": "lasting",
+        },
+    )
+
+    # No answer to the summary.
+    result, world = invoke(checkout, "aws-up", world)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "infra/terraform.tfvars named alice-test" in aws_fakes.flat(result.stderr)
+    assert "canceled: no server was started." in aws_fakes.flat(result.stderr)
+    # The file describes staging, with what its state doesn't say guessed as
+    # for a first run of a lasting deployment.
+    adopted = tfvars.read_text()
+    for line in (
+        'deployment_name = "staging"',
+        'budget_alert_email = "alerts@example.com"',
+        'access_mode = "unrestricted"',
+        'lifetime = "lasting"',
+        'auto_terminate_hours = "0"',
+        'budget_amount = "35"',
+    ):
+        assert line in adopted, line
+    assert "alice-test" not in adopted
+    assert "t4g.xlarge" not in adopted
+
+    # Run again: a $60 budget, then Enter, and a plan that isn't approved.
+    (checkout / "scripts/aws-deploy").write_text("#!/bin/sh\nexit 1\n")
+    result, _ = invoke(checkout, "aws-up", world, "2\n60\n\n")
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "named alice-test" not in aws_fakes.flat(result.stderr)
+    assert "Terraform's state" not in aws_fakes.flat(result.stdout + result.stderr)
+    # Only the summary's own change is undone.
+    assert tfvars.read_text() == adopted
+
+
 def test_a_first_run_after_the_stop_works_with_the_running_deployment(
     checkout: Path,
 ):
@@ -479,8 +586,10 @@ def test_canceling_a_first_run_after_the_stop_leaves_the_kept_data(checkout: Pat
         "canceled: no server was started. staging's data and address are unchanged."
     ) in aws_fakes.flat(result.stderr)
     assert "nothing was created" not in result.stderr
-    # As for any canceled first run, it saves no settings.
-    assert not (checkout / "infra/terraform.tfvars").exists()
+    # The settings found stay saved, so the next run works with staging.
+    text = saved(checkout)
+    assert 'deployment_name = "staging"' in text
+    assert 'lifetime = "lasting"' in text
 
 
 def test_a_new_folder_gets_the_guessed_summary_when_this_project_has_nothing(

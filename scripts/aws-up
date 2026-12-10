@@ -79,7 +79,6 @@ fi
 export AWS_PROFILE="${AWS_PROFILE:-$wizard_profile}"
 first_run=""
 [ -f infra/terraform.tfvars ] || first_run=yes
-[ -z "$upgrade_to" ] || [ -z "$first_run" ] || fail "there's no deployment to upgrade yet: run make aws-up first"
 # The summary shows the project as a row, which can change it; a deployment
 # that exists can't move, so make aws-project chooses another project.
 project_source=chosen s_project_why="the project you signed in to"
@@ -108,46 +107,20 @@ state=none
 if [ -z "$first_run" ] || [ -n "$(found_deployment_name)" ]; then
   state="$(deployment_state)"
 fi
-# A run that creates a server saves its summary in infra/terraform.tfvars
-# before the plan, so a cancel puts the file back. A running deployment's
-# run changes it only to name the deployment found, or to save an access mode
-# chosen in place of an unrecognized one, which stays even if there's nothing
-# to deploy.
-[ "$state" = running ] || keep_tfvars_until_approved
-# The deployment found keeps its own name, whatever the file said.
+# The deployment found keeps its own name and settings, whatever the file
+# said. That stays, even after a cancel, since it describes what exists.
 [ "$state" = none ] || adopt_found_deployment
 [ ! -f infra/terraform.tfvars ] || first_run=""
+[ -z "$upgrade_to" ] || [ -z "$first_run" ] || fail "there's no deployment to upgrade yet: run make aws-up first"
+# A run that creates a server saves its summary in infra/terraform.tfvars
+# before the plan, so a cancel puts the file back. A running deployment's
+# run changes it otherwise only to save an access mode chosen in place of an
+# unrecognized one, which stays even if there's nothing to deploy.
+[ "$state" = running ] || keep_tfvars_until_approved
 [ "$state" != stopped ] || refuse_stopped "$(deployment_name)"
 set_cancel_note "$(canceled_message "$(deployment_name)" "$state")"
 [ -z "$upgrade_to" ] || [ "$state" = running ] \
   || fail "$(deployment_name) has no server in $(project_label) to upgrade: run make aws-up to deploy it"
-
-# save_summary: save the summary's rows in infra/terraform.tfvars. The first
-# run writes it from infra/terraform.tfvars.example; later ones change only
-# these settings, keeping the rest.
-save_summary() {
-  if [ -n "$first_run" ]; then
-    awk -v name="$s_name" -v email="$s_email" '
-      /^deployment_name[[:space:]]*=/ { print "deployment_name = \"" name "\""; next }
-      /^budget_alert_email[[:space:]]*=/ { print "budget_alert_email = \"" email "\""; next }
-      { print }
-    ' infra/terraform.tfvars.example >infra/terraform.tfvars
-  else
-    save_setting deployment_name "$s_name"
-    save_setting budget_alert_email "$s_email"
-  fi
-  save_access_mode "$s_access"
-  save_setting lifetime "$s_lifetime"
-  if [ "$s_lifetime" = lasting ]; then
-    save_setting auto_terminate_hours 0
-  elif [ "$(tfvars_value auto_terminate_hours)" = 0 ]; then
-    save_setting auto_terminate_hours 8
-  fi
-  # $5 is a disposable deployment's default, so it isn't written unless set.
-  if [ "$s_lifetime" = lasting ] || [ "$s_budget" != 5 ] || [ -n "$(tfvars_value budget_amount)" ]; then
-    save_setting budget_amount "$s_budget"
-  fi
-}
 
 # record_settings: the summary's rows in the run record.
 record_settings() {
@@ -193,7 +166,7 @@ case "$state" in
     record_settings
     guard_lasting_folder "$s_name" "$s_lifetime"
     [ "$s_branch" = main ] || [ "$s_lifetime" != lasting ] || lasting_branch_guard "$s_name" "$branch" "$state"
-    save_summary
+    save_summary "$first_run"
     answer_ok "saved your settings in infra/terraform.tfvars"
     want="$s_branch" ref_source="$src_branch"
     ;;

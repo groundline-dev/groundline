@@ -271,7 +271,9 @@ runs_dir=infra/runs
 # by make aws-up, adds to; the script you ran writes it out when it exits.
 
 # on_exit COMMAND: run COMMAND when the script exits, after any added before.
-# One EXIT trap runs them all, so adding one never replaces another.
+# One EXIT trap runs them all, so adding one never replaces another. Ctrl-C is
+# ignored from then on, by them and by the tools they run, so pressing it
+# again after a run stopped still puts the settings back and leaves the record.
 exit_actions=()
 on_exit() {
   exit_actions+=("$1")
@@ -279,6 +281,7 @@ on_exit() {
 }
 run_exit_actions() {
   exit_status=$?
+  trap '' INT
   local action
   for action in ${exit_actions[@]+"${exit_actions[@]}"}; do
     eval "$action" || true
@@ -394,13 +397,11 @@ ensure_run_log() {
 # tool_version COMMAND...: the first line COMMAND prints, or nothing.
 tool_version() { "$@" 2>/dev/null | head -n 1 || true; }
 
-# finish_run: write this run's record and print its path, last. On exit only.
-# Ctrl-C is ignored from here on, by it and by the tools it asks for their
-# versions, so pressing it again after a run stopped still leaves the record.
+# finish_run: write this run's record and print its path, last. On exit only,
+# as an exit action, which run_exit_actions runs with Ctrl-C ignored.
 finish_run() {
   local status="${exit_status:-0}" outcome log path label terraform_version name
   [ -f "${GROUNDLINE_RUN_STATE:-}" ] || return 0
-  trap '' INT
   outcome="$(run_value outcome)"
   if [ -z "$outcome" ]; then
     case "$status" in
@@ -1175,6 +1176,33 @@ load_settings() {
   mark_name="" mark_access="" mark_budget="" mark_branch=""
 }
 
+# save_summary [NEW]: save the summary's rows in infra/terraform.tfvars. With
+# NEW, for a first run, it writes the file from infra/terraform.tfvars.example;
+# otherwise it changes only these settings, keeping the rest.
+save_summary() {
+  if [ -n "${1:-}" ]; then
+    awk -v name="$s_name" -v email="$s_email" '
+      /^deployment_name[[:space:]]*=/ { print "deployment_name = \"" name "\""; next }
+      /^budget_alert_email[[:space:]]*=/ { print "budget_alert_email = \"" email "\""; next }
+      { print }
+    ' infra/terraform.tfvars.example >infra/terraform.tfvars
+  else
+    save_setting deployment_name "$s_name"
+    save_setting budget_alert_email "$s_email"
+  fi
+  save_access_mode "$s_access"
+  save_setting lifetime "$s_lifetime"
+  if [ "$s_lifetime" = lasting ]; then
+    save_setting auto_terminate_hours 0
+  elif [ "$(tfvars_value auto_terminate_hours)" = 0 ]; then
+    save_setting auto_terminate_hours 8
+  fi
+  # $5 is a disposable deployment's default, so it isn't written unless set.
+  if [ "$s_lifetime" = lasting ] || [ "$s_budget" != 5 ] || [ -n "$(tfvars_value budget_amount)" ]; then
+    save_setting budget_amount "$s_budget"
+  fi
+}
+
 # summary_label ROW: the row's name in the summary.
 summary_label() {
   case "$1" in
@@ -1369,6 +1397,26 @@ edit_setting() {
   esac
 }
 
+# instance_state INSTANCE: the EC2 instance's state, such as running or
+# stopped; terminated if AWS no longer knows it. If AWS can't say, such as when
+# it's throttled, it prints "couldn't check the server (INSTANCE): " and AWS's
+# error instead, for the caller's message, and fails.
+instance_state() {
+  local state
+  if state="$(aws_text ec2 describe-instances --region "$region" --instance-ids "$1" \
+    --query 'Reservations[0].Instances[0].State.Name' --output text)"; then
+    printf '%s\n' "$state"
+    return
+  fi
+  case "$state" in
+    *NotFound*) echo terminated ;;
+    *)
+      printf "couldn't check the server (%s): %s\n" "$1" "$state"
+      return 1
+      ;;
+  esac
+}
+
 # deployment_state [DONE]: what exists of this folder's deployment in this AWS
 # project, from its Terraform state and AWS: running (a server starting or
 # running), stopped (a server stopping or stopped, such as in the EC2
@@ -1382,13 +1430,7 @@ deployment_state() {
   local instance state
   instance="$(optional_output instance_id)"
   if [ -n "$instance" ]; then
-    if ! state="$(aws_text ec2 describe-instances --region "$region" --instance-ids "$instance" \
-      --query 'Reservations[0].Instances[0].State.Name' --output text)"; then
-      case "$state" in
-        *NotFound*) state=terminated ;;
-        *) fail "couldn't check the server ($instance): $state. Nothing was ${1:-changed}; try again." ;;
-      esac
-    fi
+    state="$(instance_state "$instance")" || fail "$state. Nothing was ${1:-changed}; try again."
     case "$state" in
       pending | running) echo running && return ;;
       stopping | stopped) echo stopped && return ;;
@@ -1427,55 +1469,52 @@ refuse_existing_deployment() {
 # project, from its Terraform state (infra/data/ keeps it), or nothing.
 found_deployment_name() { optional_output deployment_name infra/data; }
 
-# adopt_found_deployment: make infra/terraform.tfvars name the deployment this
-# folder's Terraform state holds in this AWS project, so make aws-up works with
-# it and no plan renames it. A file naming another deployment, such as the one
-# in the project used before, gets the found name. With no file, such as after
-# a first run's cancel, it's written from infra/terraform.tfvars.example and
-# the deployment's outputs; what they don't say is guessed as on a first run.
+# adopt_found_deployment: make infra/terraform.tfvars describe the deployment
+# this folder's Terraform state holds in this AWS project, so make aws-up works
+# with it and no plan renames it or changes its settings. With no file, such
+# as after a first run's cancel, or a file naming another deployment, such as
+# the one in the project used before, it writes the file from the
+# deployment's outputs; what they don't say is guessed as on a first run. The
+# other deployment's settings, such as its instance_type, aren't kept. A file
+# with no name gets the found one. Needs $branch.
 adopt_found_deployment() {
-  local name saved_name lifetime email value
+  local name saved_name value
   name="$(found_deployment_name)"
   [ -n "$name" ] || return 0
   saved_name="$(deployment_name)"
   [ "$saved_name" != "$name" ] || return 0
-  if [ -f infra/terraform.tfvars ]; then
+  if [ -f infra/terraform.tfvars ] && [ -z "$saved_name" ]; then
     save_setting deployment_name "$name"
-    if [ -n "$saved_name" ]; then
-      answer_warn "infra/terraform.tfvars named $saved_name, but this folder's deployment in $(project_label) is $name, so it works with $name and saved that name."
-    else
-      answer_ok "this folder's deployment in $(project_label) is $name: saved its name in infra/terraform.tfvars"
-    fi
+    answer_ok "this folder's deployment in $(project_label) is $name: saved its name in infra/terraform.tfvars"
     return 0
   fi
-  lifetime="$(deployed_lifetime)"
-  email="$(optional_output budget_alert_email)"
-  [ -n "$email" ] || email="$(git config user.email || true)"
-  awk -v name="$name" -v email="$email" '
-    /^deployment_name[[:space:]]*=/ { print "deployment_name = \"" name "\""; next }
-    /^budget_alert_email[[:space:]]*=/ { print "budget_alert_email = \"" email "\""; next }
-    { print }
-  ' infra/terraform.tfvars.example >infra/terraform.tfvars
-  save_setting lifetime "$lifetime"
+  # Removed first, so nothing below reads the other deployment's settings.
+  rm -f infra/terraform.tfvars
+  guess_settings
+  s_name="$name" src_name=previous
+  s_lifetime="$(deployed_lifetime)"
+  src_lifetime=previous
+  value="$(optional_output budget_alert_email)"
+  [ -z "$value" ] || { s_email="$value" src_email=previous; }
   value="$(optional_output access_mode)"
-  case "$value" in
-    restricted | unrestricted) ;;
-    *) value="$([ "$lifetime" = lasting ] && echo unrestricted || echo restricted)" ;;
-  esac
-  save_access_mode "$value"
-  value="$(optional_output auto_terminate_hours)"
-  [ -n "$value" ] || [ "$lifetime" != lasting ] || value=0
-  [ -z "$value" ] || save_setting auto_terminate_hours "$value"
+  case "$value" in restricted | unrestricted) s_access="$value" src_access=previous ;; esac
   value="$(optional_output budget_amount)"
-  [ -n "$value" ] || [ "$lifetime" != lasting ] || value=35
-  [ -z "$value" ] || save_setting budget_amount "$(awk -v amount="$value" 'BEGIN { printf "%g", amount }')"
-  # The volume can't shrink, so a larger one keeps its size.
+  [ -z "$value" ] || { s_budget="$(awk -v amount="$value" 'BEGIN { printf "%g", amount }')" src_budget=previous; }
+  guess_for_lifetime
+  save_summary new
+  value="$(optional_output auto_terminate_hours)"
+  [ -z "$value" ] || save_setting auto_terminate_hours "$value"
+  # The volume can't shrink, so it keeps its size.
   value="$(optional_output data_volume_gib infra/data)"
-  [ -z "$value" ] || [ "$value" = 5 ] || save_setting data_volume_gib "$value"
+  [ -z "$value" ] || save_setting data_volume_gib "$value"
   # Terraform reads the JSON object as it is.
   value="$(deployed_app_settings)"
   [ "$value" = '{}' ] || printf 'app_settings = %s\n' "$value" >>infra/terraform.tfvars
-  answer_ok "this folder's deployment in $(project_label) is $name: saved its settings from Terraform's state in infra/terraform.tfvars"
+  if [ -n "$saved_name" ]; then
+    answer_warn "infra/terraform.tfvars named $saved_name, but this folder's deployment in $(project_label) is $name, so it works with $name and saved $name's settings from Terraform's state in place of $saved_name's."
+  else
+    answer_ok "this folder's deployment in $(project_label) is $name: saved its settings from Terraform's state in infra/terraform.tfvars"
+  fi
 }
 
 # refuse_stopped NAME: stop, changing nothing, because deployment_state found
@@ -1714,13 +1753,7 @@ gone_reminder() {
 # or missing instance gets the aws-destroy reminder.
 require_running() {
   local state
-  if ! state="$(aws_text ec2 describe-instances --region "$region" --instance-ids "$instance" \
-    --query 'Reservations[0].Instances[0].State.Name' --output text)"; then
-    case "$state" in
-      *NotFound*) state=terminated ;;
-      *) fail "couldn't check instance $instance: $state" ;;
-    esac
-  fi
+  state="$(instance_state "$instance")" || fail "$state"
   case "$state" in
     pending | running) ;;
     shutting-down | terminated)

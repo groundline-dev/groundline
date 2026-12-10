@@ -125,13 +125,7 @@ reload_caddy="$(cat infra/https/reload-caddy.sh)" \
   || fail "couldn't read infra/https/reload-caddy.sh, so nothing was changed"
 if [ -n "$previous_instance" ]; then
   instance="$previous_instance"
-  if ! state="$(aws_text ec2 describe-instances --region "$region" --instance-ids "$instance" \
-    --query 'Reservations[0].Instances[0].State.Name' --output text)"; then
-    case "$state" in
-      *NotFound*) state=terminated ;;
-      *) fail "couldn't check your server ($instance), so nothing was changed: $state" ;;
-    esac
-  fi
+  state="$(instance_state "$instance")" || fail "$state. Nothing was changed; try again."
   if [ "$state" = running ] || [ "$state" = pending ]; then
     doing "Checking that no other deploy is changing your server ($instance)"
     echo "If it's still starting, or an earlier deploy's upgrade is still running on it, this waits for that to finish."

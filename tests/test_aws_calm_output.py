@@ -227,6 +227,66 @@ def test_ctrl_c_while_the_run_record_is_written_still_writes_it(checkout: Path):
     assert run["tool"]["aws_cli"] == "aws-cli/2.31.0"
 
 
+def test_ctrl_c_while_the_settings_are_put_back_still_writes_the_record(
+    checkout: Path,
+):
+    # Kept data, so make aws-up keeps the settings to put back if it stops.
+    lasting(checkout)
+    tfvars = checkout / "infra/terraform.tfvars"
+    before = tfvars.read_text()
+    world = aws_fakes.new_world(
+        data_outputs={
+            **aws_fakes.DATA_OUTPUTS,
+            "deployment_name": "staging",
+            "lifetime": "lasting",
+        },
+    )
+    env = invocation_env(checkout, world, NO_COLOR="1")
+    # A stand-in cmp that takes 2 seconds, so Ctrl-C comes while the settings
+    # are put back, in an exit action that runs before the run record's.
+    putting_back = checkout / "putting-back"
+    stand_ins = checkout / "stand-ins"
+    stand_ins.mkdir()
+    cmp = stand_ins / "cmp"
+    cmp.write_text(
+        f'#!/bin/sh\ntouch "{putting_back}"\nsleep 2\nexec /usr/bin/cmp "$@"\n'
+    )
+    cmp.chmod(0o755)
+    env["PATH"] = f"{stand_ins}:{env['PATH']}"
+    errors = checkout / "errors"
+    with (
+        errors.open("wb") as capture,
+        subprocess.Popen(
+            [str(checkout / "scripts" / "aws-up")],
+            cwd=checkout,
+            env=env,
+            # No answer to the summary, so it stops there.
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=capture,
+            start_new_session=True,
+        ) as process,
+    ):
+        try:
+            deadline = time.monotonic() + 30
+            while not putting_back.exists():
+                assert process.poll() is None and time.monotonic() < deadline, (
+                    errors.read_text()
+                )
+                time.sleep(0.05)
+            os.killpg(process.pid, signal.SIGINT)
+            process.wait(timeout=20)
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+
+    shown = errors.read_text()
+    [path] = (checkout / "infra/runs").glob("*.json")
+    assert shown.endswith(f"Run record: {path.relative_to(checkout)}\n\n"), shown
+    assert json.loads(path.read_text())["outcome"] == "canceled"
+    assert tfvars.read_text() == before
+
+
 @pytest.mark.parametrize("question", ["running summary", "second plan"])
 def test_ctrl_c_at_a_question_records_cancel_and_says_what_exists(
     checkout: Path, question: str
