@@ -285,6 +285,22 @@ def test_evaluate_reports_the_metric_the_way_it_reports_a_built_in_one(
     assert NAME in capsys.readouterr().out
 
 
+def test_a_claim_with_square_brackets_doesnt_stop_the_printed_report(
+    fake_groundline: FakeGroundline, capsys: pytest.CaptureFixture[str]
+):
+    # DeepEval prints the reason in its results table, which reads "[/day]" as
+    # a closing tag. Left as it is, it raises an error after the evaluation.
+    reply = commission_reply(flagged=True, score=0.2, claims=[claim("5 mg [/day]")])
+    fake_groundline.reply(reply, path=COMMISSIONS)
+
+    evaluation = evaluate([make_test_case()], [make_metric(fake_groundline)])
+
+    [data] = results_by_case(evaluation)["case"].values()
+    assert data.reason is not None and '"5 mg (/day)"' in data.reason, data.reason
+    out = capsys.readouterr().out
+    assert "(/day)" in out, out
+
+
 def test_every_copy_evaluate_makes_reads_the_named_source_field(
     fake_groundline: FakeGroundline,
 ):

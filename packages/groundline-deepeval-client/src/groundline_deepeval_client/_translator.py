@@ -117,6 +117,23 @@ def outcome_from(result: OmissionResult) -> Outcome:
     return Outcome(success=not result.flagged, score=result.score, reason=reason)
 
 
+_DISPLAY_SAFE = str.maketrans({"[": "(", "]": ")", "|": "/"})
+
+
+def display_safe(text: str) -> str:
+    """Return `text` on one line, with the characters DeepEval's displays
+    misread replaced.
+
+    DeepEval's results table reads square brackets as formatting: it drops
+    "[per chart]", and a closing tag such as "[/day]" raises an error that
+    stops the run after every evaluation has been paid for. Its Markdown
+    export puts the reason in a table cell, which a `|` would end. So square
+    brackets become round ones and `|` becomes `/`. A claim or fact quotes the
+    summary or source, which can span lines, so its whitespace is collapsed.
+    """
+    return " ".join(text.split()).translate(_DISPLAY_SAFE)
+
+
 NOT_FOUND_HEADING = "Not found in the source, check each one (severity order):"
 NEEDS_A_LOOK = "A flag means the summary needs a look, not that a statement is wrong."
 NO_CLAIMS = "No claims to check."
@@ -137,8 +154,7 @@ def commission_outcome_from(result: CommissionEvaluationResult) -> Outcome:
     else:
         claims = "; ".join(
             f"{number}. {commission.severity or 'ungraded'}, "
-            # The claim is the summary's own words, which can span lines.
-            f'{commission.commission_verdict}: "{" ".join(commission.claim.split())}"'
+            f'{commission.commission_verdict}: "{display_safe(commission.claim)}"'
             for number, commission in enumerate(result.commissions, 1)
         )
         reason = f"{NOT_FOUND_HEADING} {claims}."

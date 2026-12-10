@@ -97,3 +97,17 @@ def test_the_reason_stays_on_one_line_when_a_claim_spans_lines():
 
     assert "\n" not in outcome.reason
     assert '"Motrin 800 mg every 6 hours"' in outcome.reason, outcome.reason
+
+
+def test_characters_deepeval_misreads_are_replaced_in_each_claim():
+    # DeepEval's table drops "[per chart]", "[/day]" stops the run with an
+    # error, and "|" ends the reason's cell in DeepEval's Markdown export.
+    outcome = commission_outcome_from(
+        result(
+            commission("Ibuprofen 400 mg [per chart] 3 times [/day] | as needed"),
+            flagged=True,
+            score=0.2,
+        )
+    )
+    assert "Ibuprofen 400 mg (per chart) 3 times (/day) / as needed" in outcome.reason
+    assert not {"[", "]", "|"} & set(outcome.reason), outcome.reason
