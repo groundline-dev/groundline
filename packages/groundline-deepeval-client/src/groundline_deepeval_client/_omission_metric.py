@@ -8,7 +8,7 @@ from groundline_client import GroundlineSetupError
 
 from ._adapter import (
     FLAGGED_BELOW,
-    OmissionResult,
+    OmissionEvaluationResult,
     detect_omissions,
     detect_omissions_async,
     require_url_and_key,
@@ -76,7 +76,12 @@ class GroundlineOmissionMetric(BaseMetric):
         self.async_mode = True
         self.strict_mode = False
         self.include_reason = True
-        self.evaluation_model = None
+        # DeepEval's name for whatever produced the result. Its output and
+        # Confident AI show it as the metric's model. Set it when the metric is
+        # created, for example from an argument that picks a built-in
+        # evaluator: DeepEval's cache compares it, so a value set during an
+        # evaluation would make every cached rerun miss.
+        self.evaluation_model = "groundline"
         self.score: float | None = None
         self.success: bool | None = None
         self.reason: str | None = None
@@ -154,7 +159,7 @@ class GroundlineOmissionMetric(BaseMetric):
         self.disclaimer = None
         self.verbose_logs = None
 
-    def _record(self, source: ChosenSource, result: OmissionResult) -> float:
+    def _record(self, source: ChosenSource, result: OmissionEvaluationResult) -> float:
         outcome = outcome_from(result)
         self.score = outcome.score
         self.success = outcome.success

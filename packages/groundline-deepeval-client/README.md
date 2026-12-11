@@ -102,21 +102,27 @@ from groundline_deepeval_client import GroundlineOmissionMetric
 
 # What your app summarized: here, a scribe's visit transcript.
 transcript = (
-    "Doctor: You can go home today, on day 3. "
+    "Doctor: You can go home today, on day three. "
     "You're allergic to penicillin, so don't take amoxicillin."
 )
 
 test_case = LLMTestCase(
     input=transcript,  # the text your app summarized
-    actual_output="Patient discharged on day 3.",  # the summary your app wrote
+    actual_output="Patient discharged on day three.",  # the summary your app wrote
 )
 
 evaluate([test_case], [GroundlineOmissionMetric()])
 ```
 
 The report shows a "Groundline Omission" row with a score, the threshold, PASS
-or FAIL, and the omitted facts, such as "Omitted: The patient is allergic to
-penicillin."
+or FAIL, and a reason that lists each omission:
+
+```text
+The omission_all_opus evaluator found 1 omission:
+1. (critical, absent) The patient is allergic to penicillin.
+```
+
+[Reading the reason](#reading-the-reason) explains each part.
 
 This test case is set up the way DeepEval's `SummarizationMetric` expects, so
 you can add `GroundlineOmissionMetric()` to test cases you already run with it.
@@ -189,6 +195,83 @@ The report's Threshold column shows 0.50 for this metric, the score that
 separates flagged summaries from the rest. You can't change it: any other value
 would pass or fail summaries differently from groundline's own decision.
 groundline flags a summary using its own threshold for flagging.
+
+## Reading the reason
+
+The reason's first line names the evaluator that ran and counts the omissions.
+Each omission then gets its own numbered line, with its severity, its omission
+verdict and the fact:
+
+```text
+The omission_all_opus evaluator found 2 omissions, most important first:
+1. (critical, absent) The patient is allergic to penicillin.
+2. (supporting, partial) Patient is being discharged home on day three.
+```
+
+- The severity is how much it would matter to leave the fact out: critical,
+  supporting or peripheral. The lines come in the order groundline sends them:
+  critical first, then supporting, then peripheral.
+- The omission verdict is `absent` when the summary leaves the fact out, and
+  `partial` when it records only part of it.
+- An evaluator whose configuration skips grading sends omissions without a
+  severity. Their lines show only the omission verdict, such as
+  `1. (absent) …`. With two or more omissions, the first line ends "not ranked
+  by importance" instead of "most important first".
+- Square brackets in a fact show as round ones, such as `(per chart)`.
+  DeepEval 4.3.7's terminal report reads square brackets as formatting, so it
+  would drop the text or stop the run.
+- A `|` in a fact shows as `/`. DeepEval's Markdown report puts the reason in a
+  table cell, and a `|` would end the cell and hide the rest of the reason.
+- With no omissions, the reason is the first line alone: "The omission_all_opus
+  evaluator found no omissions."
+
+DeepEval 4.3.7 also reads square brackets in a test case's `input` and
+`actual_output` as formatting. Text such as `[/day]` makes `evaluate()` stop
+with a `MarkupError` after every evaluation has been paid for:
+
+- The terminal report shows each failing test case's text, so that text can
+  stop the run. A passing test case shrinks to one line and can't, unless you
+  pass `truncate_passing_cases=False`.
+- The HTML report from `file_output_dir` shows every test case in full, so any
+  test case's text can stop the run while DeepEval writes the report. The
+  Markdown report isn't affected.
+
+To avoid it, pass `display_config=DisplayConfig(print_results=False)`, with
+`DisplayConfig` imported from `deepeval.evaluate`, and read the results that
+`evaluate()` returns. The setting turns off the HTML or Markdown report from
+`file_output_dir` as well. DeepEval tracks a fix in
+[issue 3642](https://github.com/confident-ai/deepeval/issues/3642).
+
+### How each tool shows the lines
+
+DeepEval 4.3.7's terminal report puts the lines one under another in the
+Reason column of its results table:
+
+```text
+Status ┃ Metric              ┃ Score ┃ Threshold ┃ Reason
+━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ FAIL  │ Groundline Omission │ 0.25  │ 0.50      │ The omission_all_opus evaluator found 2 omissions, most important first:
+       │                     │       │           │ 1. (critical, absent) The patient is allergic to penicillin.
+       │                     │       │           │ 2. (supporting, partial) Patient is being discharged home on day three.
+```
+
+DeepEval 3.7 and 4.0 print the reason inside the metric's bullet, so the
+lines after the first start at the left margin:
+
+```text
+  - ❌ Groundline Omission (score: 0.25, threshold: 0.5, strict: False, evaluation model: groundline, reason: The omission_all_opus evaluator found 2 omissions, most important first:
+1. (critical, absent) The patient is allergic to penicillin.
+2. (supporting, partial) Patient is being discharged home on day three., error: None)
+```
+
+Confident AI shows the reason on one cut-off line in the test case's row:
+
+```text
+The omission_all_opus evaluator found 2 omissions, most important first: 1. (critical, a…
+```
+
+Expanding the result shows each line, as in the example at the top of this
+section.
 
 ## The disclaimer
 

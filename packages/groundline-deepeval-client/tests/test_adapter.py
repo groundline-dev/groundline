@@ -12,9 +12,10 @@ from typing import Any
 import groundline_client as sdk
 import groundline_deepeval_client
 import pytest
-from fake_groundline import DISCLAIMER, FakeGroundline, omission_reply
+from fake_groundline import DISCLAIMER, FakeGroundline, finding, omission_reply
 from groundline_deepeval_client._adapter import (
-    OmissionResult,
+    Omission,
+    OmissionEvaluationResult,
     detect_omissions,
     detect_omissions_async,
 )
@@ -24,7 +25,7 @@ SECRET_KEY = "test-key-not-a-real-secret"  # betterleaks:allow a dummy value
 PACKAGE_FOLDER = Path(groundline_deepeval_client.__file__).parent
 
 
-def run_check(fake: FakeGroundline, *, is_async: bool) -> OmissionResult:
+def run_check(fake: FakeGroundline, *, is_async: bool) -> OmissionEvaluationResult:
     api_key = Secret(SECRET_KEY)
     source, summary = "The source text.", "The summary text."
     if is_async:
@@ -50,16 +51,38 @@ def run_check(fake: FakeGroundline, *, is_async: bool) -> OmissionResult:
 def test_the_adapter_sends_the_texts_and_returns_what_the_api_found(
     fake_groundline: FakeGroundline, is_async: bool
 ):
+    # The findings come in an order no sort would produce: by severity, the
+    # unranked one would move, and by text, "Fact A." would come first.
     fake_groundline.reply(
-        omission_reply(flagged=True, score=0.25, omitted_facts=["Fact A.", "Fact B."])
+        omission_reply(
+            flagged=True,
+            score=0.25,
+            evaluator="omission_all_haiku",
+            findings=[
+                finding("Fact C.", severity="supporting", verdict="partial"),
+                finding("Fact B.", severity=None, verdict="absent"),
+                finding("Fact A.", severity="critical", verdict="absent"),
+            ],
+        )
     )
 
     result = run_check(fake_groundline, is_async=is_async)
 
-    assert result == OmissionResult(
+    assert result == OmissionEvaluationResult(
         flagged=True,
         score=0.25,
-        omitted_facts=["Fact A.", "Fact B."],
+        evaluator="omission_all_haiku",
+        omissions=[
+            Omission(
+                omitted_fact="Fact C.",
+                severity="supporting",
+                omission_verdict="partial",
+            ),
+            Omission(omitted_fact="Fact B.", severity=None, omission_verdict="absent"),
+            Omission(
+                omitted_fact="Fact A.", severity="critical", omission_verdict="absent"
+            ),
+        ],
         disclaimer=DISCLAIMER,
     )
     [request] = fake_groundline.requests
@@ -79,7 +102,10 @@ def set_in(reply: dict[str, Any], path: tuple[str | int, ...], value: object):
     parent[path[-1]] = value
 
 
-# Each path leads to a field the adapter reads, and the value has the wrong type.
+# Each path leads to a field the adapter reads, and the value is one the SDK
+# passes through but the adapter can't use: the wrong type, blank text, a
+# severity outside the API's three, or a commission finding in an omission
+# evaluation's answer.
 @pytest.mark.parametrize(
     ("path", "value"),
     [
@@ -87,21 +113,33 @@ def set_in(reply: dict[str, Any], path: tuple[str | int, ...], value: object):
         (("score",), "high"),
         (("findings", 0, "statement"), None),
         (("findings", 0, "statement"), 3),
+        (("findings", 0, "statement"), " \n"),
+        (("findings", 0, "severity"), "major"),
+        (("findings", 0, "severity"), 3),
+        (("findings", 0, "verdict"), "contradicted"),
+        (("findings", 0, "type"), "commission"),
+        (("metadata", "pipeline"), None),
+        (("metadata", "pipeline"), 3),
+        (("metadata", "pipeline"), ""),
         (("metadata", "disclaimer"), None),
     ],
     ids=str,
 )
-def test_an_answer_with_a_wrongly_typed_field_raises_an_error_naming_it(
+def test_an_answer_with_an_unusable_field_raises_an_error_naming_it(
     fake_groundline: FakeGroundline, path: tuple[str | int, ...], value: object
 ):
-    # The SDK doesn't check types. Without the adapter's check, a string would
-    # decide the test case's pass or fail, and a statement or disclaimer that
-    # isn't text would raise a TypeError, which makes DeepEval pay for the
-    # evaluation a second time.
-    reply = omission_reply(omitted_facts=["Fact A."])
+    # The SDK doesn't check types, and it keeps a severity it doesn't know as
+    # it came. Without the adapter's check, a string would decide the test
+    # case's pass or fail, an unknown severity or a commission would appear in
+    # the reason as if it were an omission, blank text would leave a gap in the
+    # reason where the fact or evaluator goes, and a value that isn't text would
+    # raise a TypeError, which makes DeepEval pay for the evaluation a second
+    # time.
+    reply = omission_reply(findings=[finding("Fact A.")])
     set_in(reply, path, value)
     fake_groundline.reply(reply)
-    field = str(path[-1])
+    # In backticks, so that "type" can't match an ordinary word in the message.
+    field = f"`{path[-1]}`"
 
     with pytest.raises(sdk.GroundlineError) as raised:
         run_check(fake_groundline, is_async=False)
@@ -155,8 +193,8 @@ def parse_module(name: str) -> ast.Module:
 
 
 def test_only_the_adapter_calls_the_api_so_no_other_module_holds_a_response():
-    # The adapter hands back its own OmissionResult (see the first test), so a
-    # field the API renames needs changing in this one module only.
+    # The adapter hands back its own OmissionEvaluationResult (see the first
+    # test), so a field the API renames needs changing in this one module only.
     api_names = {"evaluate_omissions", "evaluate_omissions_async", "OmissionsResponse"}
     users = {
         path.name
