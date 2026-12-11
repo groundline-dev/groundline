@@ -11,12 +11,15 @@
 # named after you, for this computer only. You change a row by its number, and
 # Enter keeps them all; they're saved in infra/terraform.tfvars.
 #
-# Run again, it works from what exists in the AWS project you're signed in to:
+# Run again, or when Terraform's state already holds this folder's deployment
+# in the project, it works from what exists in the AWS project you're signed
+# in to, with the deployment's own name from that state:
 # - A running server is upgraded: a lasting deployment to the latest main, a
 #   disposable one to your branch's last pushed commit, or with make
 #   aws-upgrade, to TO. If nothing differs, it says it's already up to date and
-#   only checks the server. If an upgrade of a lasting deployment fails, it goes
-#   back to the commit that ran before, as the plan says, and exits with 1.
+#   only checks the server. If an upgrade of a lasting deployment moves
+#   forward and fails after it starts changing the server, it goes back to
+#   the commit that ran before, as the plan says, and exits with 1.
 # - A lasting deployment whose data make aws-destroy kept gets a new server,
 #   with that data, after a summary of its saved settings.
 # - Otherwise, such as after a disposable server's time limit, it shows the
@@ -60,7 +63,8 @@ if [ -n "$missing" ]; then
   echo
   explain "This needs $missing, which Homebrew can install:"
   bullet "brew install$formulas"
-  confirm "Install $missing with Homebrew now?" || fail "install $missing, then run this again"
+  confirm "Install $missing with Homebrew now?" \
+    || cancel "$(current_cancel_note)"$'\n'"Install $missing, then run this again."
   # shellcheck disable=SC2086  # one formula a word
   brew install $formulas
 fi
@@ -75,7 +79,6 @@ fi
 export AWS_PROFILE="${AWS_PROFILE:-$wizard_profile}"
 first_run=""
 [ -f infra/terraform.tfvars ] || first_run=yes
-[ -z "$upgrade_to" ] || [ -z "$first_run" ] || fail "there's no deployment to upgrade yet: run make aws-up first"
 # The summary shows the project as a row, which can change it; a deployment
 # that exists can't move, so make aws-project chooses another project.
 project_source=chosen s_project_why="the project you signed in to"
@@ -98,37 +101,26 @@ branch="$(git branch --show-current)"
 
 # --- What exists already, and the settings ---
 
+# A first run looks too when this project's Terraform state names this
+# folder's deployment, such as after the summary's project row stopped there.
 state=none
-[ -n "$first_run" ] || state="$(deployment_state)"
+if [ -z "$first_run" ] || [ -n "$(found_deployment_name)" ]; then
+  state="$(deployment_state)"
+fi
+# The deployment found keeps its own name and settings, whatever the file
+# said. That stays, even after a cancel, since it describes what exists.
+[ "$state" = none ] || adopt_found_deployment
+[ ! -f infra/terraform.tfvars ] || first_run=""
+[ -z "$upgrade_to" ] || [ -z "$first_run" ] || fail "there's no deployment to upgrade yet: run make aws-up first"
+# A run that creates a server saves its summary in infra/terraform.tfvars
+# before the plan, so a cancel puts the file back. A running deployment's
+# run changes it otherwise only to save an access mode chosen in place of an
+# unrecognized one, which stays even if there's nothing to deploy.
+[ "$state" = running ] || keep_tfvars_until_approved
+[ "$state" != stopped ] || refuse_stopped "$(deployment_name)"
+set_cancel_note "$(canceled_message "$(deployment_name)" "$state")"
 [ -z "$upgrade_to" ] || [ "$state" = running ] \
   || fail "$(deployment_name) has no server in $(project_label) to upgrade: run make aws-up to deploy it"
-
-# save_summary: save the summary's rows in infra/terraform.tfvars. The first
-# run writes it from infra/terraform.tfvars.example; later ones change only
-# these settings, keeping the rest.
-save_summary() {
-  if [ -n "$first_run" ]; then
-    awk -v name="$s_name" -v email="$s_email" '
-      /^deployment_name[[:space:]]*=/ { print "deployment_name = \"" name "\""; next }
-      /^budget_alert_email[[:space:]]*=/ { print "budget_alert_email = \"" email "\""; next }
-      { print }
-    ' infra/terraform.tfvars.example >infra/terraform.tfvars
-  else
-    save_setting deployment_name "$s_name"
-    save_setting budget_alert_email "$s_email"
-  fi
-  save_access_mode "$s_access"
-  save_setting lifetime "$s_lifetime"
-  if [ "$s_lifetime" = lasting ]; then
-    save_setting auto_terminate_hours 0
-  elif [ "$(tfvars_value auto_terminate_hours)" = 0 ]; then
-    save_setting auto_terminate_hours 8
-  fi
-  # $5 is a disposable deployment's default, so it isn't written unless set.
-  if [ "$s_lifetime" = lasting ] || [ "$s_budget" != 5 ] || [ -n "$(tfvars_value budget_amount)" ]; then
-    save_setting budget_amount "$s_budget"
-  fi
-}
 
 # record_settings: the summary's rows in the run record.
 record_settings() {
@@ -151,22 +143,30 @@ case "$state" in
     else
       load_settings ask
       src_project="$project_source"
-      # The folder's own deployment doesn't count as using its name.
-      taken="$(grep -vxF -- "$s_name" <<<"$taken" || true)"
       s_branch=branch src_branch=default
       { [ "$s_lifetime" != lasting ] && ! on_main; } || s_branch=main
       if [ "$state" = expired-disposable ]; then
+        # The folder's own deployment doesn't count as using its name.
+        taken="$(grep -vxF -- "$s_name" <<<"$taken" || true)"
         echo
         explain "$s_name's server has terminated, probably because its time limit passed. Enter deploys it again with these settings."
+        explain "To change the locked settings, run make aws-destroy to remove what's left, then make aws-up to start fresh."
+      elif name_taken "$s_name"; then
+        answer_warn "$s_name is already used in this project, so it suggests another name."
+        src_name=default
+        guess_name "$s_lifetime"
       fi
       intro="Here's what will be deployed, from your settings in infra/terraform.tfvars:"
     fi
-    review_summary "$intro" "project name email lifetime budget access branch"
+    if [ "$state" = expired-disposable ]; then
+      review_summary "$intro" "email budget access branch" "project name lifetime" "locked"
+    else
+      review_summary "$intro" "project name email lifetime budget access branch"
+    fi
     record_settings
     guard_lasting_folder "$s_name" "$s_lifetime"
-    [ "$s_branch" = main ] || [ "$s_lifetime" != lasting ] || lasting_branch_guard "$s_name" "$branch" none
-    # Saved only once the summary is accepted, so stopping before saves nothing.
-    save_summary
+    [ "$s_branch" = main ] || [ "$s_lifetime" != lasting ] || lasting_branch_guard "$s_name" "$branch" "$state"
+    save_summary "$first_run"
     answer_ok "saved your settings in infra/terraform.tfvars"
     want="$s_branch" ref_source="$src_branch"
     ;;
@@ -188,6 +188,8 @@ case "$state" in
     since="$(kept_since "$s_name")"
     echo
     explain "$s_name has no server. Its data volume and address were kept${since:+ on $since}, for about \$$(kept_data_cost "$(optional_output data_volume_gib infra/data)") a month."
+    # Settings rebuilt from kept data have no email when git has none.
+    [ -n "$s_email" ] || edit_setting email
     review_summary "$s_name's settings, as saved in infra/terraform.tfvars:" "email budget access" "project name lifetime"
     src_project=previous
     record_settings
@@ -252,12 +254,13 @@ else
   if [ -z "$key" ]; then
     echo
     # -s keeps the Anthropic API key off the screen and out of your shell history.
-    read -rsp "  Paste an Anthropic API key for the server, or press Enter to skip: " key || key=""
+    key_question="Paste an Anthropic API key for the server, or press Enter to skip"
+    read -rsp "  $key_question: " key || cancel_unanswered "$key_question"
     echo
   fi
   if [ -n "$key" ]; then
     # Kept in this shell until step 2, which stores it once you approve the
-    # plan (store_pending_key), so cancelling stores nothing.
+    # plan (store_pending_key), so canceling stores nothing.
     pending_key=yes
     answer_ok "your Anthropic API key is stored once you approve the plan in step 2"
     # Only what happens to the key: the key itself never goes in the record.
@@ -284,31 +287,39 @@ target_main() {
   export REPOSITORY_URL
 }
 
-# target_branch: your branch's last commit, pushed first if it isn't yet. The
-# server clones it from whichever GitHub remote has it, such as your fork, so
-# nobody needs to push to groundline-dev/groundline.
-target_branch() {
+# confirm_dirty_branch: check that deploying the last commit is what you want.
+confirm_dirty_branch() {
   if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     echo
     explain "You have uncommitted changes. The server gets its code from GitHub, so it runs your last commit, $(git rev-parse --short HEAD), without them."
     bullet "Changes in scripts/ and infra/ still apply: they run on your Mac, not the server."
     bullet "To run your other changes on the server, commit them and run make aws-up again. It then offers to push them to GitHub."
     confirm "Deploy $(git rev-parse --short HEAD) without your uncommitted changes?" \
-      || fail "commit your changes, then run make aws-up again"
+      || cancel "$(current_cancel_note)"$'\n'"To include them, commit your changes, then run make aws-up again."
   fi
-  git fetch --quiet --all --prune
-  if ! remote_with HEAD >/dev/null; then
-    remote="$(git config "branch.$branch.remote" || echo origin)"
-    echo
-    explain "The server gets its code from GitHub, but your last commit, $(git rev-parse --short HEAD), isn't pushed yet."
-    bullet "Pushing sends $branch to $remote: $(git remote get-url "$remote")"
-    bullet "If $branch has an open pull request, its new commits show up there."
-    confirm "Push $branch to $remote, so the server can clone it?" \
-      || fail "push $branch to a public GitHub repository, such as your fork, then run this again"
-    git push --set-upstream "$remote" "$branch"
-  fi
+}
+
+# target_branch: your branch's last commit. push_branch pushes it, if it isn't
+# on GitHub yet, once the run knows there's something to deploy.
+target_branch() {
   REF="$(git rev-parse HEAD)" REF_NAME="$branch"
   unset REPOSITORY_URL
+}
+
+# push_branch: push your branch's last commit if no GitHub remote has it yet.
+# The server clones it from whichever GitHub remote has it, such as your fork,
+# so nobody needs to push to groundline-dev/groundline.
+push_branch() {
+  git fetch --quiet --all --prune
+  remote_with HEAD >/dev/null && return
+  remote="$(git config "branch.$branch.remote" || echo origin)"
+  echo
+  explain "The server gets its code from GitHub, but your last commit, $(git rev-parse --short HEAD), isn't pushed yet."
+  bullet "Pushing sends $branch to $remote: $(git remote get-url "$remote")"
+  bullet "If $branch has an open pull request, its new commits show up there."
+  confirm "Push $branch to $remote, so the server can clone it?" \
+    || cancel "$(current_cancel_note)"$'\n'"Push $branch to a public GitHub repository, such as your fork, then run this again."
+  git push --set-upstream "$remote" "$branch"
 }
 
 # target_commit COMMIT: the commit make aws-upgrade TO= names. It's cloned
@@ -336,7 +347,7 @@ case "$want" in
   commit)
     target_commit "$upgrade_to"
     # Callers rely on a lasting deployment, so code that isn't on main goes to
-    # it only once its name is typed (U6).
+    # it only once its name is typed.
     [ -n "$on_main_branch" ] || [ "$lifetime" != lasting ] || lasting_branch_guard "$name" "$upgrade_to" running
     ;;
 esac
@@ -349,23 +360,51 @@ record '.decisions.git_ref = {value: $v, name: $n, source: $s}' --arg v "$REF" -
 kind=new running_ref="" rolls_back=""
 if [ "$state" = running ]; then
   kind=upgraded
-  # Its git_ref output says which commit it runs; a server deployed before
-  # that output existed doesn't have it.
-  running_ref="$(optional_output git_ref)"
+  instance="$(optional_output instance_id)"
+  terraform_ref="$(optional_output git_ref)"
+  running_ref="$terraform_ref"
   running_repository="$(optional_output repository_url)"
-  differs=""
+  differs="" upgrade_reason=""
+  read -r server_state server_ref last_ref <<<"$(server_commit)"
+  case "$server_state" in
+    finished)
+      running_ref="$server_ref"
+      if [ -z "$terraform_ref" ]; then
+        upgrade_reason="Terraform has no commit recorded for this server."
+      elif [ "$running_ref" != "$terraform_ref" ]; then
+        upgrade_reason="The server runs ${running_ref:0:7}, but Terraform recorded ${terraform_ref:0:7}."
+      fi
+      ;;
+    unfinished | starting | failed)
+      [ "$server_state" != unfinished ] || running_ref="${last_ref:-$terraform_ref}"
+      upgrade_reason="$(capitalized "$(server_state_words "$server_state" "$server_ref" reason)")"
+      ;;
+    *) warn "$(server_state_words "" "" reason) Using Terraform's record." ;;
+  esac
+  [ -z "$upgrade_reason" ] || differs=yes
   [ "$REF" = "$running_ref" ] || differs=yes
   [ "$access_mode" = "$(optional_output access_mode)" ] || differs=yes
   saved_settings="$(saved_app_settings)"
   [ -n "$saved_settings" ] && [ "$saved_settings" = "$(deployed_app_settings)" ] || differs=yes
+  saved_email="$(optional_output budget_alert_email)"
+  saved_budget="$(optional_output budget_amount)"
+  [ "${saved_email:-$s_email}" = "$s_email" ] || differs=yes
+  same_amount "${saved_budget:-$s_budget}" "$s_budget" || differs=yes
   [ -z "${pending_key:-}" ] || differs=yes
-  # Restricted access allows one IP, so a new IP needs it updated.
+  # Restricted access allows one IP, so a new IP needs it changed.
   if [ "$access_mode" = restricted ] && [ -z "$differs" ]; then
     # Assigned first, so failing to find the IP stops here.
     current_ip="$(public_ipv4)"
     [ "$current_ip/32" = "$(optional_output allowed_cidr)" ] || differs=yes
   fi
   [ -n "$differs" ] || kind=same
+fi
+# Only a run that deploys your branch asks about it: first whether to leave
+# out your uncommitted changes, then whether to push, so stopping at the first
+# question pushes nothing.
+if [ "$want" = branch ] && [ "$kind" != same ]; then
+  confirm_dirty_branch
+  push_branch
 fi
 
 # target_words: the commit this run deploys, in words, for what it says.
@@ -389,29 +428,41 @@ fi
 case "$snap_kind" in
   take) snap_words="It takes a snapshot of its data first; if that fails, the server isn't changed." ;;
   resume) snap_words="It first finishes the snapshot of its data an earlier deploy started, $snap_kept; if that fails, the server isn't changed." ;;
-  same) snap_words="${REF:0:7} has already run on its data, so it keeps the snapshot from before ${REF:0:7}, $snap_kept, rather than take a new one." ;;
+  same) snap_words="It takes no new snapshot: it keeps $snap_kept, which holds its data from before ${REF:0:7}." ;;
   older) snap_words="${REF:0:7} is older than $snap_before, which has already run on its data, so it keeps the snapshot from before $snap_before, $snap_kept, for restoring." ;;
 esac
 
 if [ "$kind" = same ]; then
   echo
-  if [ "$want" = commit ]; then
-    ok "Already up to date: $name runs ${REF:0:7}, and infra/terraform.tfvars matches the server."
-  else
-    ok "Already up to date: $name runs $target_words, and infra/terraform.tfvars matches the server."
-  fi
+  # Only what was compared: the email and budget have no outputs on a server
+  # last deployed before they existed.
+  matched="access"$'\n'"app settings"
+  [ -z "$saved_budget" ] || matched+=$'\n'"budget"
+  [ -z "$saved_email" ] || matched+=$'\n'"email alerts"
+  # join_names sorts, which keeps this order.
+  matched="$(join_names <<<"$matched")"
+  ok "Already up to date: $name runs $target_words, with your $matched."
+  explain "Other changes to infra/terraform.tfvars, such as instance_type, wait for the next upgrade. REF=${running_ref:0:7} make aws-deploy applies them now."
 elif [ "$kind" = upgraded ]; then
   answer_ok "step 1 done: upgrading $name in $project to ${REF:0:7}${REF_NAME:+ ($REF_NAME)}"
   lead="$name runs ${running_ref:0:7}."
   [ "$lifetime" != lasting ] || lead="$name is a lasting deployment running ${running_ref:0:7}."
   echo
+  [ -z "$upgrade_reason" ] || explain "$upgrade_reason"
+  if [ "$server_state" = unfinished ] && [ -n "$last_ref" ]; then
+    lead="The last commit $name finished applying was ${running_ref:0:7}."
+  fi
   if [ -z "$running_ref" ]; then
     explain "$name doesn't say which commit it runs. Upgrading it to $target_words:"
     [ -z "$snap_words" ] || explain "$snap_words"
   else
     case "$(commit_change "$running_ref" "$REF")" in
       same)
-        explain "$lead Applying your settings to it keeps its code, data and address."
+        if [ -n "$upgrade_reason" ]; then
+          explain "Deploying $target_words keeps its data and address."
+        else
+          explain "$lead Applying your settings to it keeps its code, data and address."
+        fi
         # Data that has no completed snapshot yet gets one, whatever the run.
         case "$snap_kind" in take | resume) explain "$snap_words" ;; esac
         ;;
@@ -451,7 +502,7 @@ fi
 # of a lasting deployment, without asking, since the plan said it would, then
 # check it. It changes the code only. If that fails too, it stops there.
 roll_back() {
-  local why="$1" snapshot status=0
+  local why="$1" snapshot status=0 server_state server_ref commit_words
   snapshot="$(run_result snapshot)"
   step "Going back to ${running_ref:0:7}"
   explain "$why, so it goes back to ${running_ref:0:7}, as the plan said. Only the code changes: the data stays as it is."
@@ -463,19 +514,27 @@ roll_back() {
   fi
   if [ "$status" != 0 ]; then
     record_result rollback failed
-    fail "going back to ${running_ref:0:7} failed too, so it stopped there rather than try again. The server may run either commit: make aws-status shows which. The snapshot $snapshot from before the upgrade is kept; docs/deploying-to-aws.md, \"Rolling back\", says how to restore it."
+    read -r server_state server_ref _ <<<"$(server_commit)"
+    if [ "$server_state" = finished ] && [ -n "$server_ref" ]; then
+      commit_words="The server runs ${server_ref:0:7}."
+    else
+      commit_words="$(capitalized "$(server_state_words "$server_state" "$server_ref" reason)")"
+    fi
+    fail "going back to ${running_ref:0:7} failed too. It stopped after one try. $commit_words The snapshot $snapshot from before the upgrade is kept. See \"Rolling back\" in docs/deploying-to-aws.md to restore it."
   fi
   record_result rollback succeeded
   record '.outcome = "rolled-back"'
   echo >&2
-  error "rolled back to ${running_ref:0:7}: the upgrade to ${REF:0:7} failed. If ${REF:0:7} changed the database, ${running_ref:0:7} may not work with it. The snapshot $snapshot from before the upgrade is kept; docs/deploying-to-aws.md, \"Rolling back\", says how to restore it."
+  error "went back to ${running_ref:0:7}: the upgrade to ${REF:0:7} failed. If ${REF:0:7} changed the database, ${running_ref:0:7} may not work with it. The snapshot $snapshot from before the upgrade is kept; docs/deploying-to-aws.md, \"Rolling back\", says how to restore it."
   echo >&2
   exit 1
 }
 
 # rollback_ready: whether a failed upgrade goes back on its own: only a
-# lasting deployment moving forward, once its snapshot is taken.
-rollback_ready() { [ -n "$rolls_back" ] && [ -n "$(run_result snapshot)" ]; }
+# lasting deployment moving forward, with a snapshot, once server changes begin.
+rollback_ready() {
+  [ -n "$rolls_back" ] && [ -n "$(run_result snapshot)" ] && [ "$(run_result server_changing)" = yes ]
+}
 
 step "Step 2 of 3: deploy"
 if [ "$kind" = same ]; then
@@ -512,14 +571,14 @@ if [ "$status" != 0 ]; then
   if [ "$status" != 130 ] && [ "$(run_result access_denied)" = yes ] && [ "$kind" = upgraded ]; then
     # A 403 means this computer's IP changed, not that the upgrade broke it.
     echo >&2
-    error "$name runs ${REF:0:7}, but the check couldn't reach it from this computer's IP. That isn't the upgrade's fault, so it wasn't rolled back. To allow your current IP, run make aws-up again."
+    error "$name runs ${REF:0:7}, but the check couldn't reach it from this computer's IP. That isn't the upgrade's fault, so it didn't go back. To allow your current IP, run make aws-up again."
     echo >&2
   elif [ "$status" != 130 ] && rollback_ready; then
     roll_back "The upgrade to ${REF:0:7} failed its check"
   elif [ "$status" != 130 ] && [ "$kind" = upgraded ] && [ "$lifetime" = lasting ] && [ -n "$running_ref" ] \
     && [ "$(commit_change "$running_ref" "$REF")" = rollback ]; then
     echo >&2
-    error "${REF:0:7} failed its check, and $name runs it. It wasn't rolled back, because this moved to an older commit. To go back to ${running_ref:0:7}, run make aws-upgrade TO=${running_ref:0:7}."
+    error "${REF:0:7} failed its check, and $name runs it. It didn't go back, because this moved to an older commit. To go back to ${running_ref:0:7}, run make aws-upgrade TO=${running_ref:0:7}."
     echo >&2
   fi
   exit "$status"
@@ -530,9 +589,8 @@ app_url="$(optional_output app_url)"
 if [ -n "$app_url" ]; then
   echo
   case "$kind" in
-    new) ok "$name is up and running at $app_url" ;;
-    upgraded) ok "$name is up and running ${REF:0:7} at $app_url" ;;
-    same) ok "all good: $name runs ${REF:0:7} at $app_url" ;;
+    new | upgraded) ok "$name is up and running at $app_url, on commit ${REF:0:7}." ;;
+    same) ok "$name is up and running at $app_url, on commit ${REF:0:7} (already up to date)." ;;
   esac
 fi
 what_next

@@ -24,12 +24,20 @@ name="$(deployment_name)"
 instance="$(optional_output instance_id)"
 [ -n "$instance" ] || fail "$name has no server in $(project_label) to change: run make aws-up to deploy it"
 require_running
-running_ref="$(optional_output git_ref)"
+set_cancel_note "$(canceled_message "$name" running)"
+running_ref="$(running_commit or-nothing)"
+if [ -z "$running_ref" ]; then
+  warn "$(server_state_words "" "" reason) Using Terraform's record."
+  running_ref="$(optional_output git_ref)"
+fi
 [ -n "$running_ref" ] \
   || fail "the server doesn't say which commit it runs, so applying settings would change its code too. Run make aws-up instead."
 
 load_settings
-saved_email="$s_email" saved_budget="$s_budget" saved_access="$s_access"
+saved_email="$(optional_output budget_alert_email)"
+saved_budget="$(optional_output budget_amount)"
+saved_access="$(optional_output access_mode)"
+saved_email="${saved_email:-$s_email}" saved_budget="${saved_budget:-$s_budget}" saved_access="${saved_access:-$s_access}"
 review_summary "$name's settings, as saved in infra/terraform.tfvars:" "email budget access" "project name lifetime"
 record_decision project "$(project_label), $region" previous
 record_decision deployment_name "$name" previous
@@ -39,18 +47,25 @@ record_decision budget_amount "$s_budget" "$src_budget"
 record_decision access_mode "$s_access" "$src_access"
 record '.decisions.git_ref = {value: $v, name: "", source: "previous"}' --arg v "$running_ref"
 
-# access_words MODE: who can reach the server, in a few words.
-access_words() {
-  if [ "$1" = restricted ]; then echo "only this computer"; else echo "any IP over HTTPS"; fi
-}
 changes=()
 [ "$s_email" = "$saved_email" ] || changes+=("email alerts to: $saved_email → $s_email")
-[ "$s_budget" = "$saved_budget" ] || changes+=("budget: $(budget_threshold "$saved_budget" 100) → $(budget_threshold "$s_budget" 100) a month")
+same_amount "$saved_budget" "$s_budget" \
+  || changes+=("budget: $(budget_threshold "$saved_budget" 100) → $(budget_threshold "$s_budget" 100) a month")
 [ "$s_access" = "$saved_access" ] || changes+=("access: $(access_words "$saved_access") → $(access_words "$s_access")")
+# Restricted access allows one IP, so a new IP for this computer is a change.
+if [ "$s_access" = restricted ] && [ "$saved_access" = restricted ]; then
+  # Assigned first, so failing to find the IP stops here.
+  current_ip="$(public_ipv4)"
+  allowed_cidr="$(optional_output allowed_cidr)"
+  allowed_ip="${allowed_cidr%/32}"
+  [ "$current_ip/32" = "$allowed_cidr" ] \
+    || changes+=("allowed IP: ${allowed_ip:-unknown} → $current_ip (this computer)")
+fi
 if [ "${#changes[@]}" = 0 ]; then
   record '.plan.summary = ["nothing to change"]'
   echo
   ok "nothing changed: $name keeps its settings."
+  what_next
   exit 0
 fi
 
@@ -62,21 +77,14 @@ bullet "$name keeps running ${running_ref:0:7}, with its data and address."
 # Saved now, since scripts/aws-deploy reads them from the file, and put back
 # if you stop before approving its plan. Once it's approved, they stay, so
 # running this again carries on.
-saved="$(mktemp)"
-on_exit "rm -f -- '$saved'"
-cp infra/terraform.tfvars "$saved"
-put_back() {
-  [ "$(jq -r '.plan.approved' "$GROUNDLINE_RUN_STATE" 2>/dev/null)" = true ] \
-    || cp "$saved" infra/terraform.tfvars
-}
-# Before finish_run, which deletes the record this reads.
-exit_actions=(put_back "${exit_actions[@]}")
+keep_tfvars_until_approved
 save_setting budget_alert_email "$s_email"
 save_setting budget_amount "$s_budget"
 save_access_mode "$s_access"
 
+# Changing settings isn't an upgrade, so a disposable server keeps its deadline.
 REF="$running_ref" REF_NAME="the commit it runs now" REPOSITORY_URL="$(optional_output repository_url)" \
-  scripts/aws-deploy
+  GROUNDLINE_KEEP_DEADLINE=yes scripts/aws-deploy
 
 echo
 step "Checking the server"
@@ -87,3 +95,4 @@ record_result smoke_test passed
 app_url="$(optional_output app_url)"
 echo
 ok "$name runs with its new settings${app_url:+ at $app_url}"
+what_next

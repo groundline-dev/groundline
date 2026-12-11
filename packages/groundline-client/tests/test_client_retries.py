@@ -186,6 +186,43 @@ def test_any_other_error_is_raised_after_one_attempt(is_async: bool):
     assert len(inner.limits) == 1
 
 
+# A server that says not to retry
+
+
+@SYNC_AND_ASYNC
+@pytest.mark.parametrize("status", [408, 429, 502, 503, 504])
+def test_an_answer_that_says_not_to_retry_is_returned_after_one_attempt(
+    status: int, is_async: bool
+):
+    clock = FakeClock()
+    inner = Scripted(clock, [reply(status, {"X-Should-Retry": "false"})])
+
+    response = send(build(inner, is_async=is_async), is_async)
+
+    assert response.status_code == status
+    assert (len(inner.limits), clock.waits) == (1, [])
+
+
+@SYNC_AND_ASYNC
+def test_the_dont_retry_value_is_read_whatever_its_capitals(is_async: bool):
+    inner = Scripted(FakeClock(), [reply(503, {"x-should-retry": "False"})])
+
+    send(build(inner, is_async=is_async), is_async)
+
+    assert len(inner.limits) == 1
+
+
+@SYNC_AND_ASYNC
+@pytest.mark.parametrize("value", ["true", "no", ""])
+def test_any_other_value_leaves_the_retry_rules_as_they_are(value: str, is_async: bool):
+    inner = Scripted(FakeClock(), [reply(503, {"X-Should-Retry": value}), reply(200)])
+
+    response = send(build(inner, is_async=is_async), is_async)
+
+    assert response.status_code == 200
+    assert len(inner.limits) == 2
+
+
 # Attempts
 
 
@@ -655,7 +692,10 @@ def test_a_refused_connection_is_retried_then_raised(
 ):
     caplog.set_level(logging.INFO, logger=RETRY_LOGGER)
     client: Any = sdk.GroundlineClient(
-        base_url=f"http://127.0.0.1:{closed_port}", api_key=api_key, max_attempts=3
+        api_url=f"http://127.0.0.1:{closed_port}",
+        api_key=api_key,
+        max_attempts=3,
+        allow_insecure_http=True,
     )
 
     with pytest.raises(sdk.ServerUnavailableError):
@@ -668,24 +708,55 @@ def test_a_refused_connection_is_retried_then_raised(
 
 
 @SYNC_AND_ASYNC
-def test_a_proxy_set_in_the_environment_is_still_used(
+def test_a_proxy_set_in_the_environment_is_still_used_for_https(
     is_async: bool,
     fake_server: FakeServer,
     api_key: str,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    # The fake server stands in for the proxy: a proxied plain-HTTP request
-    # names the target's full URL as its path.
-    monkeypatch.setenv("HTTP_PROXY", fake_server.url)
+    # The fake server stands in for the proxy: for an https URL the client first
+    # asks it to CONNECT to the target.
+    monkeypatch.setenv("HTTPS_PROXY", fake_server.url)
     monkeypatch.delenv("NO_PROXY", raising=False)
     monkeypatch.delenv("no_proxy", raising=False)
     client: Any = sdk.GroundlineClient(
-        base_url="http://api.test.invalid", api_key=api_key
+        api_url="https://api.test.invalid", api_key=api_key, max_attempts=1
     )
 
-    # The fake server has no route for that path, so the call raises; only the
+    # The fake server refuses to open the tunnel, so the call raises; only the
     # request it received matters here.
     with pytest.raises(sdk.GroundlineError):
         call(client, "health", request_for(fake_server, None), is_async=is_async)
 
-    assert fake_server.requests[0].path == "http://api.test.invalid/health"
+    assert [(sent.method, sent.path) for sent in fake_server.requests] == [
+        ("CONNECT", "api.test.invalid:443")
+    ]
+
+
+@SYNC_AND_ASYNC
+@pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "[::1]"])
+def test_local_http_never_goes_through_a_proxy_from_the_environment(
+    host: str,
+    is_async: bool,
+    fake_server: FakeServer,
+    api_key: str,
+    closed_port: int,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # The fake server stands in for the proxy, and must receive nothing. Nothing
+    # listens on the target port, so the direct call can't be answered.
+    for variable in ("HTTP_PROXY", "ALL_PROXY"):
+        monkeypatch.setenv(variable, fake_server.url)
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    client: Any = sdk.GroundlineClient(
+        api_url=f"http://{host}:{closed_port}",
+        api_key=api_key,
+        max_attempts=1,
+        allow_insecure_http=True,
+    )
+
+    with pytest.raises(sdk.ServerUnavailableError):
+        call(client, "health", request_for(fake_server, None), is_async=is_async)
+
+    assert fake_server.requests == []

@@ -259,7 +259,9 @@ There are three test suites. They differ in what they use for Postgres and Claud
 
 None of them starts the Docker stack, runs `terraform test` or touches AWS: `make docker-smoke`, `make infra-check` and `make aws-smoke` do that.
 
-`make core-check` builds the wheel and the sdist and checks that they hold only the package, its license, notice and readme, and the packaging metadata (no `.env`, tests or other local files), and that a wheel built from the sdist has the same files. Anything inside `src/groundline_core/` counts as package, so on your own machine an untracked scratch file there is built in without a complaint; release runs build from a clean checkout. It then installs the wheel with no extras, once with pip and once with uv pip, and checks that every built-in preset and profile loads (which reads every prompt and rubric), that both schema files are there, that the library loads without the server or CLI packages, and that the command and the API say which extra to install. It also type-checks `scripts/library_typing_check.py`, a file that uses only the public names, with pyright strict against each install, so a public name or result field whose type callers can't see fails it. Run it when you change the dependencies in `pyproject.toml`, what `groundline_core` imports when it loads, the public interface, or the files the package ships. CI runs it on every PR, and the release workflow runs it on the files it uploads (`--dist`) and on the copy it installs back from TestPyPI (`--from-index`).
+`make core-check` builds the wheel and the sdist and checks that they hold only the package, its license, notice and readme, and the packaging metadata (no `.env`, tests or other local files), and that a wheel built from the sdist has the same files. Anything inside `src/groundline_core/` counts as package, so on your own machine an untracked scratch file there is built in without a complaint; release runs build from a clean checkout. It then installs the wheel with no extras, once with pip and once with uv pip, and checks that every built-in preset and profile loads (which reads every prompt and rubric), that both schema files are there, that the library loads without the server or CLI packages, and that the command and the API say which extra to install. It also type-checks `scripts/library_typing_check.py`, a file that uses only the public names, with pyright strict against each install, so a public name or result field whose type callers can't see fails it. Run it when you change the dependencies in `pyproject.toml`, what `groundline_core` imports when it loads, the public interface, or the files the package ships. CI runs it on every PR, and the library's release workflow runs it on the files it uploads (`--dist`) and on the copy it installs back from TestPyPI (`--from-index`).
+
+`tests/test_docs_examples.py` runs every Python block in the library guide (`docs/library.md`) and the README as written, each in its own `python -I` process, against a local fake of Anthropic's Messages API (`ANTHROPIC_BASE_URL`), so it costs nothing. The examples read `transcript.txt` and `note.txt`, which the test fills with the sample consultation in `tests/omission_helpers.py`, and the fake's replies quote it. In the guide, a block that isn't Python needs `<!-- not run: why -->` on the line above it. When you add an example, make it complete, imports included, so it runs as written.
 
 CI runs the fast and database tests on every PR, but never the live tests.
 
@@ -334,9 +336,15 @@ make generate-sdk
 
 It writes the API's description to `packages/groundline-client/openapi.json`, clears `_generated/`, and runs the generator, which is pinned in `uv.lock`. Changing the app's version also changes `openapi.json`, so regenerate then too. Upgrading the generator means changing its pin in `packages/groundline-client/pyproject.toml`, running `uv lock`, and regenerating, in one PR.
 
-CI guards the SDK with two jobs. `make sdk-check` regenerates the SDK into a temporary folder and fails if the result differs from the files on disk. It changes nothing in your working tree, so you can run it any time. `make sdk-install-check` builds the wheel, installs it into clean environments with pip and with uv pip, and fails if it pulls in `groundline-core`'s packages (the pipelines, the Anthropic SDK or the server). `tests/test_sdk_spec.py` checks that `openapi.json` is what the export writes from the app (the API's description with the default limits and without request-field defaults, so `/docs` shows defaults that the file doesn't), and the tests in `packages/groundline-client/tests/` check that every endpoint has a generated function and models.
+CI guards the SDK with two jobs and with tests. `make sdk-check` regenerates the SDK into a temporary folder and fails if the result differs from the files on disk. It changes nothing in your working tree, so you can run it any time. `make sdk-install-check` builds the wheel and the sdist, fails if either holds anything but the package (a `.env`, tests, caches, backup copies or other local files), installs the wheel into clean environments with pip and with uv pip, and fails if it pulls in `groundline-core`'s packages (the pipelines, the Anthropic SDK or the server). The release workflow runs the same script on its built files and on the wheel it downloads back from TestPyPI. `tests/test_sdk_spec.py` checks that `openapi.json` is what the export writes from the app (the API's description with the default limits and without request-field defaults, so `/docs` shows defaults that the file doesn't), and the tests in `packages/groundline-client/tests/` check that every endpoint has a generated function and models. `tests/test_sdk_contract.py` runs the real app under uvicorn on a loopback port, with the model and the API-key storage faked, and calls it with the real `GroundlineClient` for both check endpoints, sync and async, so an API change that breaks the SDK fails there. It lives in `tests/` because the SDK package can't depend on `groundline-core`. `packages/groundline-client/tests/test_readme_examples.py` runs every Python block in the SDK README as written, against the SDK's fake server. That server speaks plain HTTP, so the test switches `allow_insecure_http` on, except in a block that makes no call. A comment on the line above a block changes that: `<!-- not run: why -->` shows the block without running it (every block that isn't Python needs one), and `<!-- fake: 429 -->` makes the fake answer every check with a 429, so the example's `except RateLimitError` branch runs, and `<!-- run: makes no call -->` runs a block that only creates a client and checks that it calls nothing, so a renamed argument still fails it. When you add an example to the README, make it complete (imports and sample text included) so it runs as written.
 
-The hand-written layer is `GroundlineClient` in `client.py` (the Client in `CONTEXT.md`). It reads the URL and API key from its arguments or from `GROUNDLINE_API_URL` and `GROUNDLINE_API_KEY`, and has a sync and an `_async` method for each operation. It also retries temporary failures and limits how long a call takes: the rules are in `_retry.py`, and `_http.py` holds the two `httpx2` clients (sync and async) that apply them by overriding `send`, which keeps proxies from the environment working. Its options and their defaults are in the SDK README. Two subclasses of those clients (`ErrorRaisingClient` and its async twin) turn every answer that isn't a success, and every failure to get one, into the SDK's own errors (`errors.py`, with the status mapping in `_error_mapping.py`), so the generated parsing only ever sees a 2xx. `client.py` turns anything the generated code can't parse into a plain `GroundlineError`. The errors never chain the `httpx2` error, because its request holds the API key. Keep it that way, and extend `tests/test_error_secrecy.py` when you add a path that raises. To add an operation:
+To try the SDK against your local server, start it with `make dev` (see [Getting started](#getting-started)) and run this in another terminal. `/health` is public, so any placeholder key works and nothing costs money. Use `127.0.0.1` or `localhost`: `make dev` doesn't listen on `[::1]`.
+
+```sh
+uv run python -c 'from groundline_client import GroundlineClient; print(GroundlineClient("http://127.0.0.1:8000", "placeholder", allow_insecure_http=True).health())'
+```
+
+The hand-written layer is `GroundlineClient` in `client.py` (the Client in `CONTEXT.md`). It reads the URL and API key from its arguments or from `GROUNDLINE_API_URL` and `GROUNDLINE_API_KEY`, and has a sync and an `_async` method for each operation. It also retries temporary failures and limits how long a call takes: the rules are in `_retry.py`, and `_http.py` holds the two `httpx2` clients (sync and async) that apply them by overriding `send`, which keeps proxies from the environment working. Only local `http://` URLs ignore them (ADR 0026). Its options and their defaults are in the SDK README. Two subclasses of those clients (`ErrorRaisingClient` and its async twin) turn every answer that isn't a success, and every failure to get one, into the SDK's own errors (`errors.py`, with the status mapping in `_error_mapping.py`), so the generated parsing only ever sees a 2xx. `client.py` turns anything the generated code can't parse into a plain `GroundlineError`. The errors never chain the `httpx2` error, because its request holds the API key. Keep it that way, and extend `tests/test_error_secrecy.py` when you add a path that raises. To add an operation:
 
 1. Add its sync and `_async` methods to `GroundlineClient`, with the same parameters as the generated `sync` and `asyncio` functions. Each method calls `_call` or `_call_async` with the generated module and its response model. That is what turns an unreadable or undocumented 2xx into an error, so a method that skips it would return `None` for a 202. `tests/test_client_errors.py` checks every route for this.
 2. Export its models from `__init__.py` (the imports and `__all__`).
@@ -346,26 +354,89 @@ Two tests fail if you miss a step: one for a generated operation with no method 
 
 The generated code is exempt from ruff's style and formatting rules, since the generator formats it, and pyright checks it at the basic level. Only the hand-written code (every module directly in `src/groundline_client/`) and the tests are checked in strict mode (`uv run pyright -p packages/groundline-client`, which pre-commit runs).
 
+## The DeepEval package
+
+`packages/groundline-deepeval-client/` holds `groundline-deepeval-client`, a DeepEval metric that runs groundline's omission evaluator through the SDK. The user guide is in the package's README.
+
+The code is in three modules, so that a change to DeepEval's test cases, or to the API's responses, means editing only one of them:
+
+- `_omission_metric.py` is the class DeepEval runs. It holds the metric's settings and passes data between the other two modules.
+- `_translator.py` (the Translator in `CONTEXT.md`) is the only module that reads a DeepEval test case. It picks out the source and the summary, and turns groundline's result into DeepEval's pass or fail, score and reason.
+- `_adapter.py` (the Adapter) is the only module that reads the API's responses. It calls the API through the SDK, checks the answer, and returns its own `OmissionResult`. The adapter imports nothing from DeepEval, so the adapter could move to another framework's integration without changes. `tests/test_adapter.py` fails if another module calls the API, or if the adapter imports DeepEval.
+
+### How one test case is evaluated
+
+```mermaid
+sequenceDiagram
+    participant D as DeepEval evaluate()
+    participant M as Metric<br/>_omission_metric.py
+    participant T as Translator<br/>_translator.py
+    participant A as Adapter<br/>_adapter.py
+    participant G as groundline API<br/>through the SDK
+    D->>M: measure(test case)
+    M->>T: Choose the source and summary
+    T-->>M: Source text, the field it came from, summary
+    M->>A: Detect omissions in the summary
+    A->>G: POST /v1/omissions
+    G-->>A: 200 OK: flagged, score, findings, disclaimer
+    A-->>M: OmissionResult, after checking the answer's fields
+    M->>T: Turn the result into DeepEval's outcome
+    T-->>M: Pass or fail, score, reason
+    M-->>D: Score, pass or fail and reason for the report
+```
+
+When an evaluation fails, DeepEval gets the error and stops the run, unless `evaluate()` was given `error_config=ErrorConfig(ignore_errors=True)`. The errors are:
+
+- `MissingTextError` from the translator, when the test case has no source or no summary. It subclasses DeepEval's `MissingTestCaseParamsError`, so under `ErrorConfig(skip_on_missing_params=True)` DeepEval skips the test case instead of stopping the run. It also subclasses `ValueError`, so code that catches `ValueError` still catches it.
+- The SDK's errors, through the adapter, when the API answers with an error or can't be reached.
+- `GroundlineError` from the adapter, when `flagged`, `score`, an omitted fact's `statement` or the `disclaimer` has the wrong type, `score` is outside 0 to 1, or `flagged` disagrees with the score.
+
+### Installing and testing
+
+DeepEval isn't one of the package's dependencies, so installing the package never changes a user's copy of DeepEval. `_compat.py` checks the installed DeepEval version when the package is imported.
+
+For development, the root dev group installs `deepeval>=3.7,<5`. `uv sync` sets it up, and `make check` runs the package's tests and strict pyright (`uv run pyright -p packages/groundline-deepeval-client`).
+
+The dev environment has the newest supported DeepEval. To test against the oldest, 3.7, make a separate environment:
+
+```sh
+uv venv /tmp/deepeval-3.7 --python 3.13
+uv pip install --python /tmp/deepeval-3.7 "deepeval==3.7.9" pytest ./packages/groundline-client ./packages/groundline-deepeval-client
+DEEPEVAL_TELEMETRY_OPT_OUT=1 /tmp/deepeval-3.7/bin/python -m pytest -p no:deepeval packages/groundline-deepeval-client/tests
+```
+
 ## Protecting an endpoint
 
 To require an API key on a route, add `dependencies=[Depends(require_api_key)]` from `groundline_core.auth`, and `responses=PROTECTED_RESPONSES` from `groundline_core.api.common` to document the 401 and 503. `POST /v1/omissions` and `POST /v1/commissions` pass `responses=check_responses(...)` instead, which documents every error status a check can answer, with a labeled example of each. It builds the route's default preset, so the 502 examples name the first stage that calls a model, at that model's price, and the 503 example lists the stages that need the Anthropic API key. For `/v1/commissions` that is `commission_quick`; a `commission_reverse_lean` request names its own stages. To use the key's metadata in the handler, take it as a parameter instead: `api_key: Annotated[APIKeyInfo, Depends(require_api_key)]`.
 
 Every route needs it except probes such as `/health` and `/ready` and the docs pages ([ADR 0012](docs/adr/0012-only-probes-and-docs-pages-are-public.md)). A test in `tests/test_api_auth.py` lists the public probes and fails if any other route lacks an API key.
 
-## Releasing groundline-core
+## Releasing
 
-`groundline-core` is published to PyPI by `.github/workflows/release.yml`, which runs only when a maintainer starts it.
+Two packages are published to PyPI from this repository, each by its own workflow. A workflow runs only when a maintainer starts it.
+
+| | Library | SDK |
+| --- | --- | --- |
+| PyPI project | `groundline-core` | `groundline-client` |
+| Workflow file | `release.yml` | `release-sdk.yml` |
+| Name in Actions | Release | Release SDK |
+| Version written in | `pyproject.toml` | `packages/groundline-client/pyproject.toml` |
+| Version policy | README's [Versions](README.md#versions) | SDK README's [Versions](packages/groundline-client/README.md#versions) |
+| Git tag | `groundline-core-v<version>` | `groundline-client-v<version>` |
+| Checks the built files | `scripts/core-install-check` | `scripts/sdk-install-check` |
+
+The two version lines are independent: releasing one doesn't need a release of the other. When the SDK's version changes, add a row for its minor line to the Compatibility table in the SDK README.
 
 ### Versions
 
-The version is written in `pyproject.toml` and follows the policy in the README's [Versions](README.md#versions) section. Write it in the normalized form PyPI uses, such as `0.2.0` or `0.2.0rc1`; the workflow refuses anything else. To release, raise the version in a pull request and merge it. Each version can be published only once.
+Write the version in the normalized form PyPI uses, such as `0.2.0` or `0.2.0rc1`; the workflow refuses anything else. To release, raise the version in a pull request and merge it. Each version can be published only once.
 
 ### Running a release
 
-1. In GitHub, open **Actions → Release → Run workflow** and choose `main`.
-2. The workflow builds the wheel and sdist once, checks their files (`scripts/core-install-check --dist`), uploads them to TestPyPI, installs the wheel back from there and checks it again. This takes about five minutes.
+1. In GitHub, open **Actions**, choose the package's workflow from the table, then **Run workflow** and choose `main`.
+2. The workflow builds the wheel and sdist once, checks their files (`--dist` of the package's check script), uploads them to TestPyPI, installs the wheel back from there and checks it again (`--from-index`). This takes about five minutes.
 3. The `pypi` job then waits for approval. Any of the `pypi` environment's reviewers except the person who started the run can approve it on the run's page.
-4. After approval, the workflow uploads the same files to PyPI, tags the commit `groundline-core-v<version>` and creates a GitHub release, with notes listing the merged pull requests.
+4. After approval, the workflow uploads the same files to PyPI, tags the commit with the package's tag and creates a GitHub release. Its notes list every pull request merged into the repository since the package's previous release, including ones that only touched the other package. With no previous release, `groundline-client`'s notes just say it's the first one.
 
 A run from `main` stops before uploading anything if the version is already on PyPI or TestPyPI, or already tagged (`scripts/release_version.py`). If a run stops partway:
 
@@ -373,9 +444,9 @@ A run from `main` stops before uploading anything if the version is already on P
 - **After TestPyPI, before PyPI** (the check of the TestPyPI install failed, or the approval was rejected): the version stays on TestPyPI for good, so raise the version before running again. Skipping a version number this way is normal.
 - **During the PyPI upload, or in the last job** (the tag and GitHub release): use **Re-run failed jobs** on that same run, which uploads only the files PyPI doesn't have yet. A new run would be refused, because the version is already on TestPyPI, and perhaps on PyPI too.
 
-Start one run at a time: GitHub keeps only one run waiting per branch, and a newer one cancels it.
+Start one run of a workflow at a time: GitHub keeps only one run waiting per branch, and a newer run cancels the waiting one. The two workflows have separate queues, so a library release waiting for approval doesn't hold up an SDK release.
 
-Started from any other branch, the workflow publishes a development version, such as `0.1.0.dev12` (the run number), to TestPyPI and stops there. Use it to try a change to the release process. Because TestPyPI never accepts the same version twice, the development version leaves the real one free for the release. To try again, start a new run: **Re-run all jobs** reuses the run number, and the run is refused.
+Started from any other branch, a workflow publishes a development version, such as `0.1.0.dev12` (the run number), to TestPyPI and stops there. Use it to try a change to the release process. Because TestPyPI never accepts the same version twice, the development version leaves the real one free for the release. To try again, start a new run: **Re-run all jobs** reuses the run number, and the run is refused. GitHub only lets you start a workflow once its file is on `main`, so a new release workflow can't be tried from its own branch.
 
 ### If a release is wrong
 
@@ -383,21 +454,32 @@ Nobody can delete a version from PyPI and upload it again. Yank the bad version 
 
 ### One-time setup
 
-A PyPI account holder and a repository admin do this once, before the first release:
+A PyPI account holder and a repository admin do this once, before a package's first release:
 
-- On pypi.org and on test.pypi.org (separate accounts, each with two-factor authentication), add a pending publisher under **Account settings → Publishing**: project `groundline-core`, owner `groundline-dev`, repository `groundline`, workflow `release.yml`, and environment `pypi` on pypi.org or `testpypi` on test.pypi.org. Trusted publishing then lets the workflow upload without a stored token.
-- In the repository's **Settings → Environments**, create `testpypi` with no reviewers, and `pypi` with the team as required reviewers, **Prevent self-review** on, **Allow administrators to bypass configured protection rules** off (otherwise any admin can skip the approval), and **Deployment branches** limited to `main`. The branch limit is what stops a copy of the workflow pushed to another branch from publishing to PyPI.
+- On pypi.org and on test.pypi.org (separate accounts, each with two-factor authentication), add a pending publisher for each package under **Account settings → Publishing**. Trusted publishing then lets the workflow upload without a stored token. Use owner `groundline-dev` and repository `groundline`, with the project, workflow and environment from this table (the environment is `pypi` on pypi.org and `testpypi` on test.pypi.org):
+
+  | Project | Workflow |
+  | --- | --- |
+  | `groundline-core` | `release.yml` |
+  | `groundline-client` | `release-sdk.yml` |
+
+  A pending publisher doesn't reserve the project name. Add `groundline-client`'s on pypi.org just before its first release, so nobody else can register the name in between.
+- In the repository's **Settings → Environments**, create `testpypi` with no reviewers, and `pypi` with the team as required reviewers, **Prevent self-review** on, **Allow administrators to bypass configured protection rules** off (otherwise any admin can skip the approval), and **Deployment branches** limited to `main`. Both workflows use these two environments. The branch limit is what stops a copy of a workflow pushed to another branch from publishing to PyPI.
 - In the repository's **Settings → Security** (Advanced Security), keep **Private vulnerability reporting** on: SECURITY.md sends reports there.
-- After the first release, add at least one more owner to the project on PyPI, so that one lost login can't lock it.
+- After a package's first release, add at least one more owner to its project on PyPI, so that one lost login can't lock it.
 
 ## Layout
 
 ```
 .agents/skills/            agent skills (see AGENTS.md)
 .claude/skills/            links to .agents/skills/, so Claude Code finds the same skills
-.github/workflows/         ci.yml, the checks on every pull request, and release.yml, which publishes
-                           groundline-core (see Releasing groundline-core)
+.github/workflows/         ci.yml, the checks on every pull request, and release.yml and
+                           release-sdk.yml, which publish groundline-core and groundline-client
+                           (see Releasing)
+.github/PULL_REQUEST_TEMPLATE.md
+                           the sections GitHub fills in for every new pull request
 Dockerfile                 the app image
+docs/                      the library guide (library.md), the AWS guide, decision records (adr/)
 compose.yaml               the stack: Postgres, the setup service and the app
 src/groundline_core/       a leading underscore marks the library's internals (ADR 0018)
   _core/                   the pipeline framework: steps, registry, specs, runner, cache, costs
@@ -424,9 +506,12 @@ infra/                     Terraform for AWS deployments (infra/data/: their dat
                            address), the startup script, the server's apply script, and tests
 packages/groundline-client/  the SDK: its pyproject.toml, openapi.json, src/ (the generated code is
                            in _generated/) and tests/
+packages/groundline-deepeval-client/
+                           the DeepEval metric: src/ (the metric, the translator, the adapter)
+                           and tests/
 scripts/                   db-setup, the stack check behind make docker-smoke, the install check
                            behind make core-check, make generate-sdk and the SDK install check, the
-                           release's version check, and the AWS scripts behind make aws-deploy,
+                           releases' version check, and the AWS scripts behind make aws-deploy,
                            aws-smoke, aws-smoke-live, aws-upgrade-smoke and aws-destroy
 tests/                     the tests
 ```

@@ -46,17 +46,17 @@ make aws-destroy   # when you're done
 **The first run** in a folder goes like this:
 
 1. It offers to install Terraform, the AWS CLI, `jq` and `uv` with Homebrew, if any is missing ([step 1](#1-install-the-tools)).
-2. If you aren't signed in to an AWS project, it asks you to sign in to one in the AWS Management Console, then for its Region, and opens your browser, where you choose the project's session. When your sign-in has expired, it names the project's account ID and asks whether to sign in again to that project, which only opens your browser.
+2. If you aren't signed in to an AWS project, it asks you to sign in to one in the AWS Management Console, then for its Region, and opens your browser, where you choose the project's session. If `aws login` asks a question of its own, such as whether to replace the profile's earlier session, it's shown while it waits for your answer. When your sign-in has expired, it names the project's account ID and asks whether to sign in again to that project, which only opens your browser.
 3. It shows one summary of settings, guessed from your AWS sign-in, your git settings and your branch ([The summary](#the-summary)). Change a row by typing its number, or press Enter to keep them all. Nothing is saved until you do.
 4. It asks for your Anthropic API key, unless one is already stored for this deployment ([step 4](#4-store-your-anthropic-api-key)).
-5. For your branch, it offers to push it if no GitHub remote has it yet, and warns you about uncommitted changes, because the server runs your last commit without them.
+5. For your branch, when there's something to deploy, it warns you about uncommitted changes, because the server runs your last commit without them, then offers to push the branch if no GitHub remote has it yet.
 6. It says in plain words what it will create, and asks once. Then it creates the server and checks it, which takes about 5 to 10 minutes.
 
-**Every later run** upgrades the deployment, asking nothing before the plan ([Upgrading](#upgrading)). What it does depends on what exists in the AWS project you're signed in to:
+**Every later run** upgrades the deployment, asking nothing before the plan ([Upgrading](#upgrading)). So does a first run in a project where Terraform's state already holds this folder's deployment. What it does depends on what exists in the AWS project you're signed in to:
 
-- **A running server** is upgraded: a lasting deployment to the latest `main`, and a disposable one to your branch's last pushed commit, or to `main` if you're on it. If nothing differs, it says "Already up to date" and only checks the server.
+- **A running server** is upgraded: a lasting deployment to the latest `main`, and a disposable one to your branch's last pushed commit, or to `main` if you're on it. If the commit and the [settings it compares](#upgrading) match, it says "Already up to date" and only checks the server.
 - **A lasting deployment whose data `make aws-destroy` kept** gets a new server with that data, after a summary of its saved settings.
-- **No server**, such as after a disposable deployment's time limit: it shows the summary again with your saved settings, then deploys.
+- **No server:** it shows the summary again with your saved settings, then deploys. After a disposable deployment expires, its AWS project, deployment name and lifetime stay locked. To change them, run `make aws-destroy` to remove what's left, then `make aws-up` to start fresh.
 
 Every run ends with the path of its [run record](#run-records).
 
@@ -90,11 +90,11 @@ The guesses follow your branch:
 | Access | unrestricted | restricted |
 | Branch | `main` | your branch |
 
-**On `main`, the guess is now a lasting deployment.** It used to be disposable on every branch. To try a commit instead, change the Lifetime row to disposable, or run `make aws-up` from another branch.
+On `main`, the guess is a lasting deployment. To try a commit instead, change the Lifetime row to disposable, or run `make aws-up` from another branch.
 
 - Changing the lifetime guesses again the rows you haven't changed: the name, budget, access and branch. The summary marks the ones that change. Rows you changed stay as you set them.
 - A name already in use in the project, by a running server or by data `make aws-destroy` kept, isn't guessed: `production` becomes `production-2`, with a note saying why. If you type one, it's refused, so a new deployment can't pick up another one's data.
-- Changing the AWS project asks first, since it opens your browser.
+- Changing the AWS project asks first, since it opens your browser. If this folder's deployment already exists in the project you choose, such as a running server or kept data, it stops there without saving your settings. That project stays chosen, so running `make aws-up` again works with the deployment there. It takes the deployment's name from Terraform's state, so nothing gets renamed. If there's no `infra/terraform.tfvars` yet, or it named another deployment, it writes one from the deployment's state, with the defaults of a first run for what the state doesn't say, and says so. None of the other deployment's settings, such as its `instance_type`, carry over. These settings stay saved even if you cancel, since they describe the deployment that exists.
 - A lasting deployment runs `main`. If you change its Branch row to your branch, it asks you to type the deployment's name, since its callers would get code that isn't merged into `main`.
 
 `make aws-settings` shows the same summary for a running deployment ([Changing settings](#changing-settings)).
@@ -118,7 +118,7 @@ make aws-destroy                   # delete it, then check that everything is go
 make aws-destroy DATA=delete       # also delete a lasting deployment's data, address and snapshot
 ```
 
-The commands wrap what they print to your terminal's width, up to 78 columns. `NO_COLOR=1` turns colour off.
+The commands wrap what they print to your terminal's width, up to 78 columns. `NO_COLOR=1` turns color off.
 
 ### Run records
 
@@ -136,18 +136,18 @@ The record never holds your Anthropic API key, only what happened to it: `stored
 
 ### Stopping
 
-Ctrl-C at a question cancels, changing nothing, and says what exists: a running server, kept data, or nothing.
+Ctrl-C or end of input at a question cancels and says what exists: a running server, kept data, or nothing. In `make aws-up` and `make aws-settings`, canceling before approving a plan leaves `infra/terraform.tfvars` as it was, apart from the settings `make aws-up` saves for a deployment it finds in Terraform's state, and stores no Anthropic API key. If an earlier plan already ran, its changes stay.
 
-While Terraform is changing AWS, the first Ctrl-C lets it finish the change it's making, so nothing is left half-made; run the command again to carry on. A second Ctrl-C stops Terraform at once, which can leave a change half-made. While the server upgrades itself, Ctrl-C stops only the waiting: the server carries on, and `make aws-status` shows what it runs.
+While Terraform is changing AWS, the first Ctrl-C stops it once the calls it has made return, which can leave a change unfinished; run the command again to carry on from what exists. A second Ctrl-C stops Terraform at once, which can leave resources in AWS that Terraform doesn't know about. While the server upgrades itself, Ctrl-C stops only the waiting: the server carries on, and `make aws-status` shows what it runs. Once the server has changed, such as during the check that follows, Ctrl-C says which commit it runs and where; `make aws-smoke` checks it.
 
 ### Exit codes
 
 | Code | Meaning |
 | --- | --- |
-| 0 | It did what you asked, including "Already up to date" and "nothing changed". |
-| 1 | It failed, you canceled at a question, or a failed upgrade went back to the previous commit. The run record's outcome says which: `failed`, `canceled` or `rolled-back`. |
+| 0 | It did what you asked, including "Already up to date", "nothing changed" and `make aws-status` finding nothing deployed. |
+| 1 | It failed, you canceled at a question, or a failed upgrade went back to the previous commit. The run record's outcome says which: `failed`, `canceled` or `rolled-back`. `make aws-status`, which keeps no record, exits with 1 when it ends with "Needs attention", such as for a terminated server or kept data. |
 | 2 | It was run wrongly, such as `make aws-upgrade` without `TO=`. |
-| 130 | You stopped it with Ctrl-C. |
+| 130 | You stopped it with Ctrl-C. The run record's outcome is `canceled`. |
 
 These are the scripts' own exit codes. `make` exits with 2 whenever its command fails, so to tell them apart, run the script itself, such as `scripts/aws-up` or `scripts/aws-upgrade --to <commit>`, or read the run record's outcome.
 
@@ -169,7 +169,7 @@ The server goes in your Region's default VPC, which every new AWS project has. I
 
 ### 2. Sign in and set your Region
 
-The scripts sign in with their own AWS CLI profile, `groundline-deploy`, so they don't change your other profiles. `make aws-up` and `make aws-project` set it up for you. To find the project's Region, open the AWS Management Console, go to Manage projects > Overview > Additional Info > Region, and use its Copy button. Set the profile's Region to that code, such as `us-east-2`. Then sign in, and choose that project's session in the browser:
+The scripts sign in with their own AWS CLI profile, `groundline-deploy`, so they don't change your other profiles. `make aws-up` and `make aws-project` set it up for you. To find the project's Region, open the AWS Management Console, go to View all projects > Overview > Additional Info > Region, and use its Copy button. Set the profile's Region to that code, such as `us-east-2`. Then sign in, and choose that project's session in the browser:
 
 ```sh
 aws configure set region us-east-2 --profile groundline-deploy   # the project's Region code
@@ -196,7 +196,7 @@ To make model calls, your server needs your Anthropic API key in Parameter Store
 
 `make aws-up` stores it for you. If a key is already stored for this deployment, it uses that one without asking. Otherwise it offers `AWS_ANTHROPIC_API_KEY` from your `.env`, then `ANTHROPIC_API_KEY`, showing each key's last 4 characters, and if you accept neither, asks you to paste one. Set `AWS_ANTHROPIC_API_KEY` to use a separate key for deployments alongside your everyday one.
 
-It stores the key only once you approve the plan, so cancelling stores nothing, and a canceled run that would replace a key keeps the old one. Until then the key stays in the script's memory, and it never goes in a file, an environment variable or a command's arguments.
+It stores the key only once you approve the plan, so canceling stores nothing, and a canceled run that would replace a key keeps the old one. Until then the key stays in the script's memory, and it never goes in a file, an environment variable or a command's arguments.
 
 To replace a stored key, run `make aws-up REPLACE_KEY=1`. It asks for a new key as above, and overwrites the stored one once you approve the plan. The server reads the key when it starts and on every upgrade, so it switches to the new key in the same run.
 
@@ -242,9 +242,9 @@ The alert covers the whole AWS project, so it counts every deployment in it. A l
 
 ### Changing settings
 
-`make aws-settings` shows a running deployment's settings as the summary does, from `infra/terraform.tfvars`. Email alerts, Budget and Access can change. The AWS project, deployment name and lifetime are shown without numbers, since they can't change once the deployment exists. If you change something, it lists the changes, saves them and applies them through `make aws-deploy`, which shows its plan and asks. The server keeps the commit it runs, its data and its address, and `make aws-smoke` then checks it. If you don't approve the plan, `infra/terraform.tfvars` goes back to how it was.
+`make aws-settings` shows a running deployment's settings as the summary does, from `infra/terraform.tfvars`. Email alerts, Budget and Access can change. The AWS project, deployment name and lifetime are shown without numbers, since they can't change once the deployment exists. It compares those settings with the deployed values, and with restricted access, this computer's IP with the allowed one. It lists the changes, saves them and applies them through `make aws-deploy`, which shows its plan and asks. For a change of access, the plan says who can reach the server before and after, and that it keeps running the same commit. The server keeps the commit it runs, its data and its address, and `make aws-smoke` then checks it. A disposable server also keeps its deadline, and it says when that is: only an upgrade starts its time limit again. If you don't approve the plan, `infra/terraform.tfvars` goes back to how it was. If the apply fails after you approve it, the saved settings stay. If the server reports an unfinished upgrade or a failed first start, run `make aws-up` before changing settings.
 
-To change anything else, edit `infra/terraform.tfvars`. `make aws-up` notices a changed `access_mode` or `app_settings` and applies it, even when there's no new commit. Other settings, such as `instance_type` or `data_volume_gib`, wait for the next upgrade. To apply them now, run `REF=<the commit it runs> make aws-deploy` (`make aws-status` shows the commit).
+To change anything else, edit `infra/terraform.tfvars`. `make aws-up` notices a changed `access_mode`, `app_settings`, budget or alert email and applies it, even when there's no new commit. Other settings, such as `instance_type` or `data_volume_gib`, wait for the next upgrade. To apply them now, run `REF=<the commit it runs> make aws-deploy` (`make aws-status` shows the commit).
 
 ### All the settings
 
@@ -270,7 +270,7 @@ To change anything else, edit `infra/terraform.tfvars`. `make aws-up` notices a 
 | `REPLACE_KEY` | Unset, so a stored Anthropic API key is reused | `make aws-up REPLACE_KEY=1` |
 | `DATA` | Unset, so `make aws-destroy` keeps a lasting deployment's data | `make aws-destroy DATA=delete` |
 
-`infra/terraform.tfvars.example` lists the `terraform.tfvars` settings, and `.env.example` lists `AWS_ANTHROPIC_API_KEY` next to the local settings. `make aws-deploy` fills in the rest of Terraform's variables: the Region, the selected mode, the developer's public IP only for restricted mode, and the commit. Missing settings are saved as restricted HTTPS. For an unrecognized saved value, `make aws-up` presents the two supported modes and saves your selection; cancellation or EOF preserves the setting. `make aws-deploy` and `make aws-settings` stop with instructions to choose through `make aws-up` or correct the file. Deployment scripts pass the supported mode explicitly, so environment or auto-tfvars overrides cannot silently broaden access. This corrects local settings; it does not change a running server until deployment changes are approved and applied. Calling Terraform directly requires valid input values.
+`infra/terraform.tfvars.example` lists the `terraform.tfvars` settings, and `.env.example` lists `AWS_ANTHROPIC_API_KEY` next to the local settings. `make aws-deploy` fills in the rest of Terraform's variables: the Region, the selected mode, the developer's public IP only for restricted mode, and the commit. If `access_mode` is missing, the scripts use restricted HTTPS by default. The mode is written when settings are saved. If the saved value isn't one of the two modes, `make aws-up` asks you to pick one and saves your choice. If you cancel or give no answer, the setting stays as it was. `make aws-deploy` and `make aws-settings` stop instead and tell you to choose through `make aws-up` or fix the file. The scripts pass the mode to Terraform themselves, so an environment variable or an auto-tfvars file can't open up access without you knowing. Fixing the setting changes only your local file: a running server changes only once you approve and apply a deployment. If you run Terraform yourself, you have to give it valid values.
 
 ### App settings
 
@@ -285,7 +285,7 @@ app_settings = {
 
 A setting left out uses the app's default: a 120-second check timeout, up to three attempts per model call, a 5 MiB request body and 200,000 characters each for source and summary. [Request size limits](../DEVELOPMENT.md#request-size-limits) describes each one. Terraform rejects a name it doesn't know, a value of 0 or less, and a fraction where the app needs a whole number, before anything changes.
 
-To change a setting, edit `app_settings` and run `make aws-up` or `make aws-deploy`. The plan says which settings change, and the server is updated in place in seconds; it keeps its data. Every deploy ends by listing the settings the server runs with. The settings are the same for disposable and lasting deployments.
+To change a setting, edit `app_settings` and run `make aws-up` or `make aws-deploy`. The plan says which settings change, and the server is upgraded in place in seconds; it keeps its data. Every deploy ends by listing the settings the server runs with. The settings are the same for disposable and lasting deployments.
 
 To check a running deployment's limits, open its base URL with `/docs` appended (or `/api`, which shows the same documentation). The 413 response description shows the body limit in bytes. Expand the `OmissionsRequest` schema to see `maxLength` for `source` and `summary`.
 
@@ -303,7 +303,7 @@ There are no database passwords to set. The first time a deployment's server sta
 
 The server clones the code from GitHub without signing in. `main` comes from groundline-dev/groundline, so deploying it needs no push and no fork. A branch comes from whichever GitHub remote has it, such as your fork, which has to be public. You don't need permission to push to groundline-dev/groundline.
 
-`make aws-up`, `make aws-upgrade` and `make aws-settings` run `make aws-deploy` for you. Run on its own, it deploys the commit you have checked out. To run another, use `REF=<branch, tag or commit> make aws-deploy`. It first creates the deployment's data volume and Elastic IP, if they don't exist yet, then the server. Before changing anything, it says in plain words what will change and asks you to choose 1 to go ahead. On a first deploy, that one question covers both: it says the server comes next, and the server's plan then goes ahead without asking again, as long as it only creates things. Choosing 2 first shows a short version of Terraform's plan: which resources change, which settings change and what forces a replacement. To see every setting of every resource instead, run it with `FULL_PLAN=1`, such as `FULL_PLAN=1 make aws-up`. It refuses any plan that would delete or replace the data volume or the Elastic IP; only `make aws-destroy` deletes those.
+`make aws-up`, `make aws-upgrade` and `make aws-settings` run `make aws-deploy` for you. Run on its own, it deploys the commit you have checked out. To run another, use `REF=<branch, tag or commit> make aws-deploy`. It first creates the deployment's data volume and Elastic IP, if they don't exist yet, then the server. Before changing anything, it says in plain words what will change and asks you to choose 1 to go ahead. When Terraform has nothing to change but the server still would, such as an upgrade to finish or retry, or a new Anthropic API key to store, it asks the same question about those. A server that already runs the commit, with no new key to store, is left as it is, deadline included: it says there's nothing to change. On a first deploy, that one question covers both: it says the server comes next, and the server's plan then goes ahead without asking again, as long as it only creates things. Choosing 2 first shows a short version of Terraform's plan: which resources change, which settings change and what forces a replacement. To see every setting of every resource instead, run it with `FULL_PLAN=1`, such as `FULL_PLAN=1 make aws-up`; option 2 says so. On a first deploy, that plan covers only the data volume and Elastic IP: the server's own plan is made once they exist. It refuses any plan that would delete or replace the data volume or the Elastic IP; only `make aws-destroy` deletes those.
 
 A new server takes about 5 to 10 minutes to build the image and start.
 
@@ -311,13 +311,15 @@ A new server takes about 5 to 10 minutes to build the image and start.
 
 Running `make aws-up` again upgrades a running deployment: a lasting one to the latest `main`, and a disposable one to your branch's last pushed commit, or to `main` if you're on it. Before the plan, it says which commit the server runs and which it moves to, and lists the commits in between, up to 10. To deploy a specific commit, newer or older, run `make aws-upgrade TO=<commit>`; the commit has to be on GitHub. A commit that isn't on `main` goes to a lasting deployment only once you type the deployment's name, since its callers would get it.
 
-If the commit, the access mode, the app settings and, for restricted access, your IP all match the server, `make aws-up` says "Already up to date" and only checks the server.
+`make aws-up` says "Already up to date" and only checks the server when the last commit the server finished applying matches the target and Terraform's record, the access mode and app settings match, and there's no new Anthropic API key to store. It also checks your IP for restricted access and compares the budget amount and alert email when Terraform has those outputs. Other changes to `infra/terraform.tfvars`, such as `instance_type`, wait for the next upgrade. To apply them now, run `REF=<the commit it runs> make aws-deploy`.
+
+If the server reports an unfinished upgrade, `make aws-up` deploys the commit it chose for this run. `make aws-status` shows the last commit the server finished applying, if known, and ends with "Needs attention" while an upgrade is unfinished. If `make aws-up` can't ask the server which commit it runs, it warns you and uses Terraform's record.
 
 Deploying another commit to a running server upgrades it in place, over SSM. The server checks out the commit, rewrites its `.env` (reading the Anthropic API key again), rebuilds the image, restarts what changed, runs any database migrations and reloads Caddy. It keeps its data, API keys, address and HTTPS certificate. An upgrade takes a few minutes, during which the API may not answer; if the image doesn't build, the old version keeps running. `make aws-deploy` checks that the server reports running the new commit. One deploy changes the server at a time: if `make aws-deploy` stops watching an upgrade, such as when it's interrupted, the server finishes it, and a retry waits up to 10 minutes for it before changing anything, Terraform and the snapshot included. A deploy to a server that is still starting waits for it to start, for up to 40 minutes. A deploy that waits longer stops without changing anything.
 
 On a lasting deployment, `make aws-deploy` takes a snapshot of the data volume before a commit newer than any that has run on it runs: on an in-place upgrade, a replaced server (a change to `infra/bootstrap.sh.tftpl` replaces it), or a server started on data `make aws-destroy` kept. It takes the snapshot after you approve the plan and before Terraform changes anything, waits for it to complete, then deletes the older one. Each snapshot's `groundline-pre-upgrade` tag holds the commit it was taken before. Deploying that commit or an older one keeps the snapshot, since it's still the way back from that commit: a settings change, a retry, a rollback, or going forward again after one. Data with no snapshot yet gets one. Only a completed snapshot counts: if one doesn't complete, nothing on the server changes, and the next run waits for it again, or takes a new one if it failed. If AWS can't list the snapshots, nothing on the server changes. The plan says which commit the server moves to.
 
-**Going back on its own.** When an upgrade moves a lasting deployment to a newer commit, the plan says it will go back if the upgrade fails. If the upgrade step fails, or `make aws-smoke` fails afterwards, `make aws-up` deploys the commit the server ran before without asking again, checks it, and exits with 1; the run record's outcome is `rolled-back`. Only the code goes back: the data stays as the new commit left it, and the pre-upgrade snapshot is kept, whether this upgrade took it or kept the one it had. So retrying an upgrade that went back goes back again if it fails. If the new commit changed the database, the old one may not work with it; restore the snapshot as below.
+**Going back on its own.** When an upgrade moves a lasting deployment to a newer commit, the plan says it will go back if the upgrade fails. Once the snapshot is ready and the server can start changing, a failure in the upgrade or in `make aws-smoke` afterwards makes `make aws-up` deploy the commit the server ran before. It does so without asking again, checks it, and exits with 1. The run record's outcome is `rolled-back`. Only the code goes back: the data stays as the new commit left it, and the pre-upgrade snapshot is kept, whether this upgrade took it or kept the one it had. So retrying an upgrade that went back goes back again if it fails. If the new commit changed the database, the old one may not work with it; restore the snapshot as below.
 
 It doesn't go back:
 
@@ -326,7 +328,7 @@ It doesn't go back:
 - when restricted access turns the check away with 403, a sign that your IP changed; run `make aws-up` again to allow your new IP;
 - when you stop it with Ctrl-C.
 
-It tries going back once. If that fails too, it stops and says so, and `make aws-status` shows which commit runs.
+It tries going back once. If that fails too, it stops and reports which commit the server runs, which upgrade is unfinished, or that it couldn't tell.
 
 **Rolling back.** To go back to an earlier commit yourself, run `make aws-upgrade TO=<commit>`. The plan warns that it's older than the running commit, and the rollback keeps the pre-upgrade snapshot. If the newer commit ran a database migration the older one doesn't understand, restore that snapshot first:
 
@@ -351,7 +353,7 @@ A folder that holds a lasting deployment can't deploy to another project ([Lasti
 
 ## The time limit
 
-Each disposable server shuts itself down 8 hours after it first starts, and AWS then terminates it. Just before, it releases its Elastic IP, and terminating deletes its data volume, so a forgotten server leaves nothing that costs money. `make aws-deploy` prints the time, and `make aws-status` shows how long is left. Each upgrade starts the limit again.
+Each disposable server shuts itself down 8 hours after it first starts, and AWS then terminates it. Just before, it releases its Elastic IP, and terminating deletes its data volume, so a forgotten server leaves nothing that costs money. `make aws-deploy` prints the time, and `make aws-status` shows how long is left. Each upgrade starts the limit again; `make aws-settings` keeps the server's deadline.
 
 `make aws-reset-deadline` moves the deadline to 8 hours from now, or to `HOURS=n` hours from now for fewer. It never moves it earlier, and never more than 8 hours ahead, so a server outlasts the limit only while someone keeps resetting its deadline. To change the limit, set `auto_terminate_hours` in `infra/terraform.tfvars` and redeploy; 0 turns it off. A lasting deployment has no time limit.
 
@@ -359,11 +361,11 @@ Terminating removes the server, its data and its address. Its security group, IA
 
 ## Selecting and switching HTTPS access
 
-The first `make aws-up` guesses unrestricted on `main` and restricted on any other branch, and the summary's Access row changes it. To switch a running deployment, run `make aws-settings` and change Access, then review the plan. Switching updates the server in place; it keeps its database, API keys and address. A missing `access_mode` means `restricted`, and an unrecognized one makes `make aws-up` ask which to use. Choose unrestricted if callers use other public IPs.
+The first `make aws-up` guesses unrestricted on `main` and restricted on any other branch, and the summary's Access row changes it. To switch a running deployment, run `make aws-settings` and change Access, then review the plan. Switching upgrades the server in place; it keeps its database, API keys and address. A missing `access_mode` means `restricted`, and an unrecognized one makes `make aws-up` ask which to use. Choose unrestricted if callers use other public IPs.
 
 HTTPS ingress opens during Terraform apply, before the smoke checks run. Wait for those checks to pass before giving callers the endpoint and API keys; the checks do not gate network access.
 
-When your public IP changes, a restricted deployment turns your requests away with 403. Run `make aws-up` again: it notices that the allowed IP differs and updates it, along with any upgrade it would make anyway. To update only the IP, run `REF=<the commit it runs> make aws-deploy` (`make aws-status` shows the commit). Either way, it updates the allowed-IP tag and upgrades the server in place, which reloads Caddy, while preserving the server, database, API keys and certificate. It retries metadata reconciliation within a bounded window and reports failure if the approved access configuration cannot be loaded. Do not consider that deployment successful until a retry and smoke checks pass.
+When your public IP changes, a restricted deployment turns your requests away with 403. Run `make aws-up` again: it notices that the allowed IP differs and changes it, along with any upgrade it would make anyway. To change only the IP, run `REF=<the commit it runs> make aws-deploy` (`make aws-status` shows the commit). Either way, it changes the allowed-IP tag and upgrades the server in place, which reloads Caddy, while preserving the server, database, API keys and certificate. If it can't load the new access settings after retrying for a while, it says so. Don't treat the deployment as working until a rerun and the smoke checks pass.
 
 ## HTTPS and certificate lifecycle
 
@@ -472,9 +474,10 @@ A server costs about $0.025 an hour, with its data volume and address, so a disp
 ## Troubleshooting
 
 - **`make aws-smoke` times out:** it prints the end of the server's startup log (`/var/log/groundline-bootstrap.log`) and the containers' status and logs. A failed startup also leaves `/var/lib/groundline/bootstrap-failed`. A new server waits for its Elastic IP and its data volume before it downloads anything; the log says if either never arrived.
-- **Restricted HTTPS returns 403 from a new network:** smoke checks report the access denial immediately. Your public IP may have changed. Run `make aws-up` again, or `REF=<the commit it runs> make aws-deploy` to keep the code as it is, and review the allowed-IP update ([Selecting and switching HTTPS access](#selecting-and-switching-https-access)). The server and data are preserved.
+- **Restricted HTTPS returns 403 from a new network:** smoke checks report the access denial immediately. Your public IP may have changed. Run `make aws-up` again, or `REF=<the commit it runs> make aws-deploy` to keep the code as it is, and review the allowed-IP change ([Selecting and switching HTTPS access](#selecting-and-switching-https-access)). The server and data are preserved.
 - **`make aws-deploy` fails because a role or budget already exists:** something in the AWS project still uses the same `deployment_name`, such as what's left of a terminated server. Run `make aws-destroy`, or pick another name in `infra/terraform.tfvars`.
 - **`make aws-deploy` says your server was made before deployments kept their data on a data volume:** its database is on its own disk, which a data volume can't adopt. Run `make aws-destroy`, then `make aws-up` for a new one.
+- **`make aws-up` says your server is stopped:** someone stopped it, such as in the EC2 console. `make aws-up` and `make aws-deploy` stop without changing anything. Start it in the EC2 console and run `make aws-up` again, or run `make aws-destroy` to remove it.
 - **`make aws-up` says this folder manages a lasting deployment:** the folder deploys only that one. Use another clone or worktree ([Lasting deployments](#lasting-deployments)).
 - **An upgrade fails:** a lasting deployment that moved forward goes back to the previous commit on its own ([Upgrading](#upgrading)). Otherwise it says so and doesn't report success: run `make aws-up` again, or `make aws-upgrade TO=<the previous commit>`.
 - **AWS calls that worked start failing with Access Denied:** your project may have reached its spend limit, which pauses it. Check in AWS Settings, under Billing.

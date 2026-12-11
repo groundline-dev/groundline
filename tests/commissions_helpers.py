@@ -110,6 +110,32 @@ def support_reply(*rows: tuple[str, bool, str | None]) -> str:
     )
 
 
+# The findings those two issues lead to, as the API reports them.
+
+DOSE_COMMISSION = {
+    "type": "commission",
+    "severity": "critical",
+    "verdict": "contradicted",
+    "confidence": 0.95,
+    "statement": DOSE,
+    "source_evidence": DOSE_SOURCE,
+    "summary_evidence": None,
+    "evidence_found": True,
+    "explanation": "The source says something different.",
+}
+EXAM_COMMISSION = {
+    "type": "commission",
+    "severity": "supporting",
+    "verdict": "unsupported",
+    "confidence": 0.7,
+    "statement": EXAM,
+    "source_evidence": None,
+    "summary_evidence": None,
+    "evidence_found": None,
+    "explanation": "The source does not mention this claim.",
+}
+
+
 # --- the lean preset's replies, in its prompts' own words -----------------------
 
 SKIING = "She was skiing"

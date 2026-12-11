@@ -70,6 +70,10 @@ build-backend = "uv_build"
 dev = [
     "groundline-core[server,cli]",
     "groundline-client",
+    "groundline-deepeval-client",
+    # The DeepEval package doesn't install DeepEval itself (see its
+    # pyproject.toml), so its tests need it from here.
+    "deepeval>=3.7,<5",
     "pre-commit>=4.7.0",
     "jsonschema>=4.26.0",
     "pyright>=1.1.414",
@@ -86,6 +90,7 @@ members = ["packages/*"]
 
 [tool.uv.sources]
 groundline-client = { workspace = true }
+groundline-deepeval-client = { workspace = true }
 
 [tool.uv]
 # The uv versions allowed for local development, CI (setup-uv reads this setting)
@@ -126,4 +131,12 @@ markers = [
     "live: calls the real model API and costs money (run with: pytest -m live)",
     "db: needs a local PostgreSQL 18 (run with: pytest -m db)",
 ]
-addopts = "-m 'not live and not db'"
+# `-p no:deepeval` turns off the pytest plugin that installing DeepEval adds. The
+# plugin imports DeepEval as soon as pytest starts, and DeepEval decides on import
+# whether to load .env and send usage data, so it would do both before the DeepEval
+# package's conftest.py could switch them off. With sentry-sdk 3, DeepEval 3.7.0 to
+# 4.1.6 also crash on that import.
+addopts = "-m 'not live and not db' -p no:deepeval"
+# DeepEval installs pytest-asyncio, which warns on every run until this is set.
+# No test here uses it: the async tests call asyncio.run themselves.
+asyncio_default_fixture_loop_scope = "function"

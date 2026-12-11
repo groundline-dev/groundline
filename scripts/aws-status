@@ -8,8 +8,7 @@
 # It acts on the project make aws-up or make aws-project last chose; to reach a
 # deployment in another project, run make aws-project first.
 #
-# It reads the deadline from the server through SSM Run Command, so it shows a
-# deadline make aws-reset-deadline moved.
+# It reads the commit and deadline from the server through SSM Run Command.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/aws-common.sh
@@ -28,32 +27,42 @@ use_project
 # With nothing deployed, terraform output exits 0 and prints nothing.
 instance="$(optional_output instance_id)"
 if [ -z "$instance" ]; then
-  other_deployments
   # make aws-destroy keeps a lasting deployment's data and address. A
   # disposable deployment has them without a server only if its first deploy
-  # stopped after making them.
+  # stopped after making them. Either costs money, so it needs attention;
+  # nothing at all doesn't.
   kept="$(optional_output public_ip infra/data)"
-  if [ -n "$kept" ]; then
-    monthly="$(kept_data_cost "$(optional_output data_volume_gib infra/data)")"
-    if [ "$(optional_output lifetime infra/data)" = lasting ]; then
-      fail "your lasting deployment has no server in $(project_label), but its data and address ($kept) are kept, for about \$$monthly a month: make aws-up brings it back, and make aws-destroy DATA=delete deletes them"
-    fi
-    fail "your deployment has no server in $(project_label), but a data volume and address ($kept) are left from a deploy that didn't finish, for about \$$monthly a month: make aws-up uses them, and make aws-destroy deletes them"
+  if [ -z "$kept" ]; then
+    explain "Nothing is deployed in $(project_label). make aws-up deploys it."
+    other_deployments
+    echo
+    exit 0
   fi
-  fail "you have nothing deployed to $(project_label): run make aws-up"
+  other_deployments
+  monthly="$(kept_data_cost "$(optional_output data_volume_gib infra/data)")"
+  if [ "$(optional_output lifetime infra/data)" = lasting ]; then
+    fail "your lasting deployment has no server in $(project_label), but its data and address ($kept) are kept, for about \$$monthly a month: make aws-up brings it back, and make aws-destroy DATA=delete deletes them"
+  fi
+  fail "your deployment has no server in $(project_label), but a data volume and address ($kept) are left from a deploy that didn't finish, for about \$$monthly a month: make aws-up uses them, and make aws-destroy deletes them"
 fi
-# Runs on exit, so it also follows a failure, such as a terminated server,
-# before the verdict.
-exit_actions=(other_deployments needs_attention)
+# On failure, the error already ends with a blank line. On success, the
+# notices are printed below, before What next.
+exit_actions=('other_deployments no_leading_blank' needs_attention)
 
 require_running
 explain "The server ($instance) is running in $(project_label) at $(terraform -chdir=infra output -raw app_url)"
 lifetime="$(deployed_lifetime)"
-running="$(optional_output git_ref)"
-explain "It's a $lifetime deployment${running:+, running ${running:0:7}}."
-
-deadline="$(on_server "cat $deadline_file 2>/dev/null || echo none" | tr -d '[:space:]')" \
-  || fail "couldn't read the deadline from the server; if it started in the last few minutes, try again shortly"
+server="$(server_commit with-deadline)"
+{
+  read -r server_state running last_ref
+  read -r deadline || true
+} <<<"$server"
+if [ "$server_state" != finished ] || [ -z "$running" ]; then
+  [ "$server_state" != unfinished ] \
+    || explain "It's a $lifetime deployment.${last_ref:+ The last commit it finished applying was ${last_ref:0:7}.}"
+  fail "$(server_state_words "$server_state" "$running")"
+fi
+explain "It's a $lifetime deployment, running ${running:0:7}."
 [ "$deadline" = none ] || [[ "$deadline" =~ ^[0-9]+$ ]] \
   || fail "the server's deadline file holds '$deadline', not a time"
 # Says where your other deployments are before What next, so What next comes last.

@@ -26,7 +26,9 @@ OMISSIONS = OPERATIONS[0]
 
 def make_client(fake_server: FakeServer, api_key: str, **options: Any) -> Any:
     options.setdefault("max_attempts", 1)
-    return sdk.GroundlineClient(base_url=fake_server.url, api_key=api_key, **options)
+    return sdk.GroundlineClient(
+        api_url=fake_server.url, api_key=api_key, **options, allow_insecure_http=True
+    )
 
 
 def call(
@@ -193,20 +195,55 @@ def test_an_error_body_of_the_wrong_shape_still_gives_the_class_for_its_status(
 
 
 @SYNC_AND_ASYNC
-def test_a_redirect_raises_a_plain_error_and_is_not_followed(
-    is_async: bool, fake_server: FakeServer, api_key: str
+@pytest.mark.parametrize("status", [300, 301, 302, 303, 304, 307, 308])
+@pytest.mark.parametrize(
+    "target",
+    ["https://elsewhere.invalid/SENTINEL", "https://SENTINEL:notaport/"],
+    ids=["usable-target", "unparseable-target"],
+)
+def test_a_redirect_is_named_and_not_followed_and_its_target_is_not_repeated(
+    target: str, status: int, is_async: bool, fake_server: FakeServer, api_key: str
 ):
+
     error = raised_by(
         fake_server,
         api_key,
         is_async,
-        302,
-        b"",
-        {"Location": f"{fake_server.url}/elsewhere"},
+        status,
+        {"detail": f"moved to {target}"},
+        {"Location": target},
     )
 
     assert type(error) is sdk.GroundlineError
-    assert error.status_code == 302
+    assert error.status_code == status
+    assert str(error) == (
+        f"The API answered with a redirect (status {status}). The SDK doesn't "
+        "follow redirects: check the API URL."
+    )
+    assert error.detail is None
+    assert "SENTINEL" not in repr(error)
+    assert len(fake_server.requests) == 1
+
+
+@SYNC_AND_ASYNC
+def test_a_redirect_is_not_followed_even_when_the_caller_asks(
+    is_async: bool, fake_server: FakeServer, api_key: str
+):
+    fake_server.reply(
+        "GET", "/health", 302, {}, {"Location": f"{fake_server.url}/ready"}
+    )
+    generated = make_client(fake_server, api_key)._client
+    http = (
+        generated.get_async_httpx_client() if is_async else generated.get_httpx_client()
+    )
+    # Without the hook that drops `Location`, so only `send` stops the redirect.
+    http.event_hooks = {}
+    with pytest.raises(sdk.GroundlineError) as raised:
+        if is_async:
+            asyncio.run(http.get("/health", follow_redirects=True))
+        else:
+            http.get("/health", follow_redirects=True)
+    assert raised.value.status_code == 302
     assert len(fake_server.requests) == 1
 
 
@@ -306,7 +343,10 @@ def test_a_refused_connection_raises_a_server_unavailable_error(
     is_async: bool, api_key: str, closed_port: int
 ):
     client: Any = sdk.GroundlineClient(
-        base_url=f"http://127.0.0.1:{closed_port}", api_key=api_key, max_attempts=1
+        api_url=f"http://127.0.0.1:{closed_port}",
+        api_key=api_key,
+        max_attempts=1,
+        allow_insecure_http=True,
     )
 
     with pytest.raises(sdk.GroundlineError) as raised:

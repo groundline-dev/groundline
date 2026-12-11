@@ -17,7 +17,7 @@ wizard_profile=groundline-deploy
 # account ID, in this folder.
 workspaces_dir=infra/terraform.tfstate.d
 
-# Colour and bold only where the output goes to a terminal, not to a file or a
+# Color and bold only where the output goes to a terminal, not to a file or a
 # log, and not when NO_COLOR is set (https://no-color.org) or the terminal can't
 # show it (TERM=dumb).
 plain_terminal() { [ -n "${NO_COLOR:-}" ] || [ "${TERM:-}" = dumb ]; }
@@ -39,7 +39,7 @@ case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
 esac
 
 # output_width FD: the columns to wrap at: the terminal's width (COLUMNS, if it's
-# set, as most tools honour it), but never more than 78, which keeps lines easy
+# set, as most tools honor it), but never more than 78, which keeps lines easy
 # to read; 78 when FD isn't a terminal. Worked out once, when this file is
 # sourced, so every line of a run wraps the same way.
 output_width() {
@@ -93,9 +93,9 @@ wrap_text() {
 
 # say WIDTH HANG FIRST TEXT [STYLE]: print TEXT wrapped at WIDTH columns. The
 # first line starts with FIRST, such as "  ok: ", which is HANG columns wide
-# without its colour codes; the lines after it are indented HANG spaces, so
+# without its color codes; the lines after it are indented HANG spaces, so
 # they line up under the text. STYLE, such as $bold, applies to the text of
-# each line, after wrapping, so colour codes never count towards the width.
+# each line, after wrapping, so color codes never count toward the width.
 say() {
   local width="$1" hang="$2" first="$3" text="$4" style="${5:-}" end="" pad index
   [ -z "$style" ] || end="$reset"
@@ -107,9 +107,8 @@ say() {
   done
 }
 
-# On Ctrl-C, end the current line, so make's "Interrupt" message starts on a
-# line of its own. Only the script you ran does this, not the scripts it runs,
-# so there's one line break, not one from each.
+# At a question, the script you ran handles Ctrl-C and prints what the run
+# leaves in place. Child scripts share the current message in the run state.
 if [ -z "${GROUNDLINE_AWS_SCRIPT:-}" ]; then
   export GROUNDLINE_AWS_SCRIPT=$$
   # The command you ran, such as make aws-up, for messages that say to run it
@@ -117,18 +116,25 @@ if [ -z "${GROUNDLINE_AWS_SCRIPT:-}" ]; then
   export GROUNDLINE_AWS_COMMAND="make $(basename "$0")"
   # make aws-upgrade runs scripts/aws-up with the commit to deploy.
   [ -z "${GROUNDLINE_UPGRADE_TO:-}" ] || GROUNDLINE_AWS_COMMAND="make aws-upgrade TO=$GROUNDLINE_UPGRADE_TO"
-  trap 'echo; exit 130' INT
+  trap cancel_on_interrupt INT
 fi
 
 ok() { say "$out_width" 4 "${green}ok:${reset} " "$*"; }
 warn() { say "$err_width" 9 "${yellow}warning:${reset_err} " "$*" >&2; }
 error() { say "$err_width" 7 "${red}error:${reset_err} " "$*" >&2; }
 fail() {
-  # A message starting "canceled" is a cancel, wherever it ends the run.
-  case "$*" in canceled*) record '.outcome = "canceled"' ;; esac
   error "$*"
   echo >&2
   exit 1
+}
+
+# cancel MESSAGE [STATUS]: end the run as canceled. An empty message is for
+# a caller that already printed its warning.
+cancel() {
+  record '.outcome = "canceled"'
+  [ -z "$1" ] || error "$1"
+  echo >&2
+  exit "${2:-1}"
 }
 
 # top_level: true in the script you ran, false in one it runs, such as
@@ -210,11 +216,20 @@ detail() { say "$out_width" 6 "      " "$*"; }
 # everything else and the answer goes after its last line. Like read -p, it
 # prints to stderr, and only when the answer comes from a terminal.
 prompt_line() {
-  local index
-  # Said once a run, before its first question, where someone is typing.
-  if [ -t 0 ] && [ -z "${GROUNDLINE_ENTER_HINT:-}" ]; then
-    export GROUNDLINE_ENTER_HINT=shown
-    say "$err_width" 2 "  " "Press Enter to keep the value in [brackets]. Ctrl-C cancels, changing nothing." >&2
+  local index hint=""
+  # Said once a run each, where someone is typing: Ctrl-C before the first
+  # question, and Enter before the first question that shows a default in
+  # [brackets], which is the last thing in its text.
+  if [ -t 0 ]; then
+    if [ -z "${GROUNDLINE_ENTER_HINT:-}" ] && [[ "$1" == *"["*"]:" ]]; then
+      export GROUNDLINE_ENTER_HINT=shown
+      hint="Press Enter to keep the value shown in [brackets]."
+    fi
+    if [ -z "${GROUNDLINE_CANCEL_HINT:-}" ]; then
+      export GROUNDLINE_CANCEL_HINT=shown
+      hint="${hint:+$hint }Ctrl-C cancels, changing nothing."
+    fi
+    [ -z "$hint" ] || say "$err_width" 2 "  " "$hint" >&2
   fi
   wrap_text "$err_width" 2 "$1"
   if [ -t 0 ]; then
@@ -256,7 +271,9 @@ runs_dir=infra/runs
 # by make aws-up, adds to; the script you ran writes it out when it exits.
 
 # on_exit COMMAND: run COMMAND when the script exits, after any added before.
-# One EXIT trap runs them all, so adding one never replaces another.
+# One EXIT trap runs them all, so adding one never replaces another. Ctrl-C is
+# ignored from then on, by them and by the tools they run, so pressing it
+# again after a run stopped still puts the settings back and leaves the record.
 exit_actions=()
 on_exit() {
   exit_actions+=("$1")
@@ -264,6 +281,7 @@ on_exit() {
 }
 run_exit_actions() {
   exit_status=$?
+  trap '' INT
   local action
   for action in ${exit_actions[@]+"${exit_actions[@]}"}; do
     eval "$action" || true
@@ -311,6 +329,34 @@ run_value() {
   jq -r --arg k "$1" '.[$k] // empty' "$GROUNDLINE_RUN_STATE"
 }
 
+set_cancel_note() {
+  cancel_note="$1"
+  record '.cancel_note = $note' --arg note "$1"
+}
+
+current_cancel_note() {
+  local note
+  note="$(run_value cancel_note)"
+  printf '%s\n' "${note:-${cancel_note:-canceled: nothing was changed.}}"
+}
+
+cancel_on_interrupt() {
+  # Terraform and in-place upgrades can report their own interruption.
+  [ "$(run_value outcome)" != canceled ] || exit 130
+  echo >&2
+  cancel "$(current_cancel_note)" 130
+}
+
+# cancel_because REASON: stop with "canceled: REASON", then what the run
+# leaves, from the cancel note.
+cancel_because() {
+  cancel "canceled: $1"$'\n'"$(current_cancel_note)"
+}
+
+cancel_unanswered() {
+  cancel_because "no answer to \"$1\""
+}
+
 # run_result NAME: a result this run recorded, such as snapshot, or nothing.
 run_result() {
   [ -n "${GROUNDLINE_RUN_STATE:-}" ] && [ -f "$GROUNDLINE_RUN_STATE" ] || return 0
@@ -328,7 +374,7 @@ run_base() {
   command="${GROUNDLINE_AWS_COMMAND:-make $(basename "$0")}"
   command="${command#make aws-}"
   command="${command%% *}"
-  name="$(tfvars_value deployment_name)"
+  name="$(run_deployment_name)"
   base="$runs_dir/${stamp}_${account:-unknown}_${name:-new}_${command}"
   local candidate="$base"
   while [ -e "$candidate.json" ] || [ -e "$candidate.log" ]; do
@@ -351,7 +397,8 @@ ensure_run_log() {
 # tool_version COMMAND...: the first line COMMAND prints, or nothing.
 tool_version() { "$@" 2>/dev/null | head -n 1 || true; }
 
-# finish_run: write this run's record and print its path, last. On exit only.
+# finish_run: write this run's record and print its path, last. On exit only,
+# as an exit action, which run_exit_actions runs with Ctrl-C ignored.
 finish_run() {
   local status="${exit_status:-0}" outcome log path label terraform_version name
   [ -f "${GROUNDLINE_RUN_STATE:-}" ] || return 0
@@ -367,12 +414,12 @@ finish_run() {
   log="$(run_value log_path)"
   if [ -n "$log" ]; then path="${log%.log}.json"; else path="$(run_base).json"; fi
   terraform_version="$(tool_version terraform version -json | jq -r '.terraform_version // empty' 2>/dev/null || true)"
-  name="$(tfvars_value deployment_name)"
+  name="$(run_deployment_name)"
   (umask 077 && jq --arg finished "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg outcome "$outcome" \
     --arg commit "$(tool_version git rev-parse --short HEAD)" --arg terraform "$terraform_version" \
     --arg aws_cli "$(tool_version aws --version | cut -d' ' -f1)" \
     --arg account "${account:-}" --arg region "${region:-}" --arg name "$name" \
-    'del(.stamp) + {finished_at: $finished, outcome: $outcome,
+    'del(.stamp, .cancel_note) + {finished_at: $finished, outcome: $outcome,
       tool: {commit: $commit, terraform: $terraform, aws_cli: $aws_cli},
       project: {account: $account, region: $region}, deployment: $name}
       | .tool |= with_entries(select(.value != ""))' \
@@ -402,7 +449,7 @@ file_link() {
 # ACCOUNT, with their logs. The time comes first in each name, so they sort in
 # order.
 prune_runs() {
-  local records=() record_file index
+  local LC_ALL=C records=() record_file index
   for record_file in "$runs_dir"/*_"$1"_"$2"_*.json; do
     [ -e "$record_file" ] && records+=("$record_file")
   done
@@ -417,10 +464,11 @@ prune_runs() {
 # whole of it is.
 #
 # Ctrl-C: COMMAND runs in a process group of its own, so the terminal's Ctrl-C
-# reaches only this script, which passes each one on, once. Terraform finishes
-# the change it's making on the first and stops at once on the second, so the
-# first says it's stopping safely. Either way the run then stops, saying to run
-# the command again, since Terraform picks up from what exists.
+# reaches only this script, which passes each one on, once. On the first,
+# Terraform makes no new calls and stops once the ones it made return, giving
+# up on what they were waiting for; on the second it stops at once. Either way
+# the run then stops, saying to run the command again, since Terraform picks
+# up from what exists.
 run_logged() {
   local doing_text="$1" done_text="$2" note="$3" started status pid saved_trap
   shift 3
@@ -448,9 +496,7 @@ run_logged() {
   # The run record's line, printed last, says where the whole log is.
   if [ "$interrupts" -gt 0 ]; then
     echo >&2
-    error "canceled partway. Run ${GROUNDLINE_AWS_COMMAND:-it} again to carry on from what exists."
-    echo >&2
-    exit 130
+    cancel "canceled partway. Run ${GROUNDLINE_AWS_COMMAND:-it} again to carry on from what exists." 130
   fi
   if [ "$status" != 0 ]; then
     explain "Its last lines, from the log:" >&2
@@ -464,7 +510,7 @@ run_logged() {
 stopping() {
   echo >&2
   if [ "$1" = 1 ]; then
-    check_warn "Stopping safely: Terraform is finishing the change it's making. Run ${GROUNDLINE_AWS_COMMAND:-it} again to carry on. Ctrl-C again stops it at once, which can leave a change half-made."
+    check_warn "Stopping: Terraform stops once the calls it has made return. Run ${GROUNDLINE_AWS_COMMAND:-it} again to carry on. Ctrl-C again stops it at once, which can leave resources Terraform doesn't know about."
   else
     check_warn "Stopping at once."
   fi
@@ -480,7 +526,7 @@ ask() {
   [ -n "${2:-}" ] && suffix=" [$2]"
   echo
   prompt_line "$1$suffix:"
-  read -rp "$prompt" answer || fail "canceled: no answer to \"$1\""
+  read -rp "$prompt" answer || cancel_unanswered "$1"
   # For the run record: whether Enter kept the default.
   answer_source=chosen
   [ -n "$answer" ] || [ -z "${2:-}" ] || answer_source=default
@@ -499,13 +545,12 @@ choose() {
   done
 }
 
-# confirm QUESTION: true if the answer is yes or empty. With no input left, such
-# as when nobody is typing, it's false, so nothing is used or pushed unasked.
+# confirm QUESTION: true if the answer is yes or empty. EOF cancels the run.
 confirm() {
   local reply prompt
   echo
   prompt_line "$1 [Y/n]:"
-  read -rp "$prompt" reply || return 1
+  read -rp "$prompt" reply || cancel_unanswered "$1"
   answer_source=chosen
   [ -n "$reply" ] || answer_source=default
   case "$reply" in "" | [Yy] | [Yy][Ee][Ss]) return 0 ;; *) return 1 ;; esac
@@ -517,10 +562,27 @@ confirm_no() {
   local reply prompt
   echo
   prompt_line "$1 [y/N]:"
-  read -rp "$prompt" reply || return 1
+  read -rp "$prompt" reply || cancel_unanswered "$1"
   answer_source=chosen
   [ -n "$reply" ] || answer_source=default
   case "$reply" in [Yy] | [Yy][Ee][Ss]) return 0 ;; *) return 1 ;; esac
+}
+
+# aws_text ARGS...: run aws ARGS... and print its output. The AWS CLI can
+# write warnings to its error output even when a call works, so that output is
+# kept apart: printed instead, without its leading blank lines, only when the
+# call fails, for the caller's error message.
+aws_text() {
+  local errors output status=0
+  errors="$(mktemp)"
+  output="$(aws "$@" 2>"$errors")" || status=$?
+  if [ "$status" = 0 ]; then
+    printf '%s\n' "$output"
+  else
+    sed '/./,$!d' "$errors"
+  fi
+  rm -f -- "$errors"
+  return "$status"
 }
 
 # use_project: pick the AWS project to act on and its Terraform state: the one
@@ -533,8 +595,8 @@ use_project() {
   [ -n "$region" ] || fail "no AWS project chosen yet: run make aws-up or make aws-project"
   # The AWS CLI's own error for an expired sign-in says to run aws login, which
   # signs in a different profile, so only its other errors are shown.
-  if ! account="$(aws sts get-caller-identity --region "$region" --query Account \
-    --output text 2>&1)"; then
+  if ! account="$(aws_text sts get-caller-identity --region "$region" --query Account \
+    --output text)"; then
     case "$account" in
       *[Ee]xpired*) fail "your AWS sign-in has expired. Run make aws-project to sign in again." ;;
       *) fail "couldn't check your AWS sign-in: $account" ;;
@@ -576,39 +638,108 @@ choose_project() {
   bullet "No project yet? Create one at https://settings.aws.com > Project > Create project, then sign in to it."
   echo
   prompt_line "Press Enter once you're signed in to the project in your browser:"
-  read -rp "$prompt" _ || fail "canceled: no project chosen"
+  read -rp "$prompt" _ || cancel_because "no project chosen"
   echo
-  explain "Each project has its own Region. To copy it, in the console go to Manage projects > Overview > Additional Info > Region, and use its Copy button."
+  explain "Each project has its own Region. To copy it, in the console go to View all projects > Overview > Additional Info > Region, and use its Copy button."
   while :; do
     ask "The project's Region code, such as us-east-2" "$current"
     [[ "$answer" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]+$ ]] && break
     hint "That isn't a Region code. Codes look like us-east-2 or eu-west-1."
   done
-  aws configure set region "$answer" --profile "$AWS_PROFILE"
   echo
   explain "Next, your browser opens to give these scripts access to the project."
   bullet "Choose the session of the project you just signed in to."
   echo
   prompt_line "Press Enter to open the browser and choose the project's session:"
-  read -rp "$prompt" _ || fail "canceled: no project chosen"
+  read -rp "$prompt" _ || cancel_because "no project chosen"
+  aws configure set region "$answer" --profile "$AWS_PROFILE"
   aws_login
 }
 
 # aws_login: sign the profile in to the project whose session the developer
-# chooses in the browser. aws login prints its sign-in link, the credentials it
-# saved and a tip; only the link is shown, in case the browser doesn't open,
-# and the rest only if it fails.
+# chooses in the browser. aws login's output is shown as it comes (login_output),
+# so a question it asks, such as whether to replace the profile's earlier
+# session, is in view while it waits for the answer. All of it is shown again
+# if it fails.
 aws_login() {
   local log
   log="$(mktemp)"
   # PYTHONUNBUFFERED makes aws login print the link at once, not when it exits.
-  if ! PYTHONUNBUFFERED=1 aws login --profile "$AWS_PROFILE" 2>&1 \
-    | awk -v logfile="$log" '/^https:\/\// { print "  If the browser didn'"'"'t open, use this link:"; print "  " $0; fflush() } { print > logfile }'; then
+  if ! PYTHONUNBUFFERED=1 aws login --profile "$AWS_PROFILE" 2>&1 | login_output "$log"; then
     cat "$log" >&2
     rm -f "$log"
     fail "aws login failed"
   fi
   rm -f "$log"
+}
+
+# Lines aws login prints that these scripts leave out: its words around the
+# sign-in link, which login_output says its own way, the credentials it saved
+# and its tip about --profile, which the scripts set for you. Each is the
+# start of a line, as the AWS CLI prints it.
+login_noise=("Attempting to open your default browser" "If you are unable to open the URL" \
+  "Updated profile " 'Use "--profile ')
+
+# login_output LOG: show aws login's output, from stdin, indented, as it comes,
+# and keep all of it in LOG. Its questions end without a newline, so it's read
+# a character at a time: a line is held back only while it could still be its
+# sign-in link or one of login_noise, and shown as soon as it can't. The link
+# gets a line saying what it's for, in case the browser doesn't open. Blank
+# lines are left out.
+login_output() {
+  local log="$1" char line="" showing="" held start
+  : >"$log"
+  while IFS= read -r -d '' -n 1 char; do
+    printf '%s' "$char" >>"$log"
+    if [ "$char" = $'\n' ]; then
+      if [ -n "$showing" ]; then
+        echo
+      elif [ -n "$line" ]; then
+        login_line "$line"
+      fi
+      line="" showing=""
+    elif [ -n "$showing" ]; then
+      printf '%s' "$char"
+    else
+      line+="$char"
+      held=""
+      for start in "https://" ${login_noise[@]+"${login_noise[@]}"}; do
+        # Held while LINE is the start of START, or starts with it.
+        if [ "${start#"$line"}" != "$start" ] || [ "${line#"$start"}" != "$line" ]; then
+          held=yes
+          break
+        fi
+      done
+      if [ -z "$held" ]; then
+        printf '  %s' "$line"
+        showing=yes
+      fi
+    fi
+  done
+  # The last line, if it had no newline.
+  if [ -n "$showing" ]; then
+    echo
+  elif [ -n "$line" ]; then
+    login_line "$line"
+  fi
+}
+
+# login_line LINE: show one whole line of aws login's output that
+# login_output held back: its sign-in link, with what it's for, or nothing for
+# one of login_noise.
+login_line() {
+  local start
+  case "$1" in
+    https://*)
+      echo "  If the browser didn't open, use this link:"
+      echo "  $1"
+      return
+      ;;
+  esac
+  for start in ${login_noise[@]+"${login_noise[@]}"}; do
+    case "$1" in "$start"*) return ;; esac
+  done
+  echo "  $1"
 }
 
 # project_label: the project's name and account ID, such as "Groundline
@@ -661,6 +792,34 @@ save_setting() {
 
 # deployment_name: the deployment_name in infra/terraform.tfvars, or nothing.
 deployment_name() { tfvars_value deployment_name; }
+
+# A restored settings file may name a different deployment from this run.
+run_deployment_name() {
+  local chosen
+  chosen="$(jq -r '.decisions.deployment_name.value // empty' "$GROUNDLINE_RUN_STATE")"
+  if [ -n "$chosen" ]; then printf '%s\n' "$chosen"; else deployment_name; fi
+}
+
+# Save the settings before they change, and put them back before finish_run
+# deletes the approval this reads.
+keep_tfvars_until_approved() {
+  saved_tfvars=""
+  if [ -f infra/terraform.tfvars ]; then
+    saved_tfvars="$(mktemp)"
+    on_exit 'rm -f -- "$saved_tfvars"'
+    cp -p infra/terraform.tfvars "$saved_tfvars"
+  fi
+  exit_actions=(put_back_tfvars ${exit_actions[@]+"${exit_actions[@]}"})
+}
+
+put_back_tfvars() {
+  [ "$(jq -r '.plan.approved' "$GROUNDLINE_RUN_STATE")" != true ] || return 0
+  if [ -n "$saved_tfvars" ]; then
+    cmp -s "$saved_tfvars" infra/terraform.tfvars || cp -p "$saved_tfvars" infra/terraform.tfvars
+  else
+    rm -f infra/terraform.tfvars
+  fi
+}
 
 # The monthly prices quoted, as in us-east-1: a gp3 data volume, per GiB, and
 # an Elastic IP, at $0.005 an hour. infra/README.md's Costs section breaks
@@ -846,8 +1005,7 @@ configured_access_mode() {
   case "$status" in
     0) echo "$mode" ;;
     1)
-      save_access_mode restricted
-      "$notice" 'No access_mode set. Saved the IP-restricted HTTPS default.'
+      "$notice" 'No access_mode set. Using the IP-restricted HTTPS default.'
       echo restricted
       ;;
     *)
@@ -1004,13 +1162,45 @@ guess_row() {
 # previous. An unrecognized access_mode fails, or with ask, is asked about, as
 # configured_access_mode does.
 load_settings() {
-  s_name="$(deployment_name)" s_email="$(tfvars_value budget_alert_email)"
-  s_lifetime="$(configured_lifetime)" s_budget="$(tfvars_value budget_amount)"
-  s_access="$(configured_access_mode "${1:-fail}")" s_project_why="" s_name_taken="" s_lifetime_why=""
+  # One assignment per line: a statement with several command substitutions
+  # takes its exit status from the last, which would lose a fail in an earlier.
+  s_name="$(deployment_name)"
+  s_email="$(tfvars_value budget_alert_email)"
+  s_lifetime="$(configured_lifetime)"
+  s_budget="$(tfvars_value budget_amount)"
+  s_access="$(configured_access_mode "${1:-fail}")"
+  s_project_why="" s_name_taken="" s_lifetime_why=""
   [ -n "$s_budget" ] || s_budget="$([ "$s_lifetime" = lasting ] && echo 35 || echo 5)"
   src_project=previous src_name=previous src_email=previous src_lifetime=previous
   src_budget=previous src_access=previous src_branch=previous
   mark_name="" mark_access="" mark_budget="" mark_branch=""
+}
+
+# save_summary [NEW]: save the summary's rows in infra/terraform.tfvars. With
+# NEW, for a first run, it writes the file from infra/terraform.tfvars.example;
+# otherwise it changes only these settings, keeping the rest.
+save_summary() {
+  if [ -n "${1:-}" ]; then
+    awk -v name="$s_name" -v email="$s_email" '
+      /^deployment_name[[:space:]]*=/ { print "deployment_name = \"" name "\""; next }
+      /^budget_alert_email[[:space:]]*=/ { print "budget_alert_email = \"" email "\""; next }
+      { print }
+    ' infra/terraform.tfvars.example >infra/terraform.tfvars
+  else
+    save_setting deployment_name "$s_name"
+    save_setting budget_alert_email "$s_email"
+  fi
+  save_access_mode "$s_access"
+  save_setting lifetime "$s_lifetime"
+  if [ "$s_lifetime" = lasting ]; then
+    save_setting auto_terminate_hours 0
+  elif [ "$(tfvars_value auto_terminate_hours)" = 0 ]; then
+    save_setting auto_terminate_hours 8
+  fi
+  # $5 is a disposable deployment's default, so it isn't written unless set.
+  if [ "$s_lifetime" = lasting ] || [ "$s_budget" != 5 ] || [ -n "$(tfvars_value budget_amount)" ]; then
+    save_setting budget_amount "$s_budget"
+  fi
 }
 
 # summary_label ROW: the row's name in the summary.
@@ -1089,12 +1279,14 @@ summary_row() {
   fi
 }
 
-# review_summary INTRO ROWS [LOCKED_ROWS]: show the rows under INTRO, numbered,
-# and LOCKED_ROWS, which can't change, without numbers; let the developer
-# change rows by number until Enter keeps them all.
+# review_summary INTRO ROWS [LOCKED_ROWS [LOCKED_NOTE]]: show the rows under
+# INTRO, numbered, and LOCKED_ROWS without numbers, with a note on each.
+# Let the developer change rows by number until Enter keeps them all.
 review_summary() {
   local intro="$1" key number count
+  local locked_note="${4:-}"
   local -a keys
+  [ -n "$locked_note" ] || locked_note="can't change once the deployment exists"
   set -f
   # shellcheck disable=SC2206  # one row a word; globbing is off
   keys=($2)
@@ -1104,7 +1296,7 @@ review_summary() {
     echo
     explain "$intro"
     for key in ${3:-}; do
-      summary_row - "$(summary_label "$key")" "$(summary_text "$key") (can't change once the deployment exists)"
+      summary_row - "$(summary_label "$key")" "$(summary_text "$key") ($locked_note)"
     done
     number=0
     for key in "${keys[@]}"; do
@@ -1130,12 +1322,13 @@ edit_setting() {
       confirm_no "Sign in to a different AWS project? Your browser opens to choose it." || return 0
       choose_project
       use_project
+      refuse_existing_deployment
       s_project_why="the project you just signed in to" src_project=chosen
       taken="$(taken_names)"
       if [ "$src_name" = default ]; then
         guess_name "$s_lifetime"
       elif name_taken "$s_name"; then
-        answer_warn "$s_name is already used in $(project_label), so the name is a guess again."
+        answer_warn "$s_name is already used in $(project_label), so it suggests another name."
         src_name=default
         guess_name "$s_lifetime"
       fi
@@ -1204,18 +1397,44 @@ edit_setting() {
   esac
 }
 
-# deployment_state: what exists of this folder's deployment in this AWS
+# instance_state INSTANCE: the EC2 instance's state, such as running or
+# stopped; terminated if AWS no longer knows it. If AWS can't say, such as when
+# it's throttled, it prints "couldn't check the server (INSTANCE): " and AWS's
+# error instead, for the caller's message, and fails.
+instance_state() {
+  local state
+  if state="$(aws_text ec2 describe-instances --region "$region" --instance-ids "$1" \
+    --query 'Reservations[0].Instances[0].State.Name' --output text)"; then
+    printf '%s\n' "$state"
+    return
+  fi
+  case "$state" in
+    *NotFound*) echo terminated ;;
+    *)
+      printf "couldn't check the server (%s): %s\n" "$1" "$state"
+      return 1
+      ;;
+  esac
+}
+
+# deployment_state [DONE]: what exists of this folder's deployment in this AWS
 # project, from its Terraform state and AWS: running (a server starting or
-# running), kept-data (a lasting deployment's data and address, which make
+# running), stopped (a server stopping or stopped, such as in the EC2
+# console), kept-data (a lasting deployment's data and address, which make
 # aws-destroy kept, with no server), expired-disposable (a disposable
 # deployment whose server has terminated, probably at its time limit), or none.
+# Fails if AWS can't say whether the server is there, such as when it's
+# throttled, saying nothing was DONE (changed, or deleted for make
+# aws-destroy) and to try again.
 deployment_state() {
   local instance state
   instance="$(optional_output instance_id)"
   if [ -n "$instance" ]; then
-    state="$(aws ec2 describe-instances --region "$region" --instance-ids "$instance" \
-      --query 'Reservations[0].Instances[0].State.Name' --output text 2>/dev/null || true)"
-    case "$state" in pending | running) echo running && return ;; esac
+    state="$(instance_state "$instance")" || fail "$state. Nothing was ${1:-changed}; try again."
+    case "$state" in
+      pending | running) echo running && return ;;
+      stopping | stopped) echo stopped && return ;;
+    esac
   fi
   if [ -n "$(optional_output volume_id infra/data)" ] && [ "$(deployed_lifetime)" = lasting ]; then
     echo kept-data
@@ -1224,6 +1443,85 @@ deployment_state() {
   else
     echo none
   fi
+}
+
+# refuse_existing_deployment: after the summary's AWS project row changed, stop
+# if this folder's deployment already exists in that project, since the
+# summary and the name were worked out for a new one. The project stays
+# chosen, so the next make aws-up starts from what exists there.
+refuse_existing_deployment() {
+  local found name what
+  found="$(deployment_state)"
+  case "$found" in
+    running) what="a running server" ;;
+    stopped) what="a stopped server" ;;
+    kept-data) what="kept data" ;;
+    expired-disposable) what="an expired server" ;;
+    *) return 0 ;;
+  esac
+  name="$(found_deployment_name)"
+  name="${name:-$(deployment_name)}"
+  [ -n "$name" ] || name="this folder's deployment"
+  cancel "canceled: $name already has $what in $(project_label). Run make aws-up again to work with it there."
+}
+
+# found_deployment_name: the name of this folder's deployment in this AWS
+# project, from its Terraform state (infra/data/ keeps it), or nothing.
+found_deployment_name() { optional_output deployment_name infra/data; }
+
+# adopt_found_deployment: make infra/terraform.tfvars describe the deployment
+# this folder's Terraform state holds in this AWS project, so make aws-up works
+# with it and no plan renames it or changes its settings. With no file, such
+# as after a first run's cancel, or a file naming another deployment, such as
+# the one in the project used before, it writes the file from the
+# deployment's outputs; what they don't say is guessed as on a first run. The
+# other deployment's settings, such as its instance_type, aren't kept. A file
+# with no name gets the found one. Needs $branch.
+adopt_found_deployment() {
+  local name saved_name value
+  name="$(found_deployment_name)"
+  [ -n "$name" ] || return 0
+  saved_name="$(deployment_name)"
+  [ "$saved_name" != "$name" ] || return 0
+  if [ -f infra/terraform.tfvars ] && [ -z "$saved_name" ]; then
+    save_setting deployment_name "$name"
+    answer_ok "this folder's deployment in $(project_label) is $name: saved its name in infra/terraform.tfvars"
+    return 0
+  fi
+  # Removed first, so nothing below reads the other deployment's settings.
+  rm -f infra/terraform.tfvars
+  guess_settings
+  s_name="$name" src_name=previous
+  s_lifetime="$(deployed_lifetime)"
+  src_lifetime=previous
+  value="$(optional_output budget_alert_email)"
+  [ -z "$value" ] || { s_email="$value" src_email=previous; }
+  value="$(optional_output access_mode)"
+  case "$value" in restricted | unrestricted) s_access="$value" src_access=previous ;; esac
+  value="$(optional_output budget_amount)"
+  [ -z "$value" ] || { s_budget="$(awk -v amount="$value" 'BEGIN { printf "%g", amount }')" src_budget=previous; }
+  guess_for_lifetime
+  save_summary new
+  value="$(optional_output auto_terminate_hours)"
+  [ -z "$value" ] || save_setting auto_terminate_hours "$value"
+  # The volume can't shrink, so it keeps its size.
+  value="$(optional_output data_volume_gib infra/data)"
+  [ -z "$value" ] || save_setting data_volume_gib "$value"
+  # Terraform reads the JSON object as it is.
+  value="$(deployed_app_settings)"
+  [ "$value" = '{}' ] || printf 'app_settings = %s\n' "$value" >>infra/terraform.tfvars
+  if [ -n "$saved_name" ]; then
+    answer_warn "infra/terraform.tfvars named $saved_name, but this folder's deployment in $(project_label) is $name, so it works with $name and saved $name's settings from Terraform's state in place of $saved_name's."
+  else
+    answer_ok "this folder's deployment in $(project_label) is $name: saved its settings from Terraform's state in infra/terraform.tfvars"
+  fi
+}
+
+# refuse_stopped NAME: stop, changing nothing, because deployment_state found
+# NAME's server stopped: an upgrade can't reach it over SSM, and a new server
+# would leave it behind.
+refuse_stopped() {
+  fail "$1's server ($(optional_output instance_id)) is stopped: start it in the EC2 console and run make aws-up again, or run make aws-destroy to remove it."
 }
 
 # commits_between FROM TO: the commits TO adds to FROM, one a line under the
@@ -1244,12 +1542,17 @@ commit_count() { git rev-list --count "$1..$2" 2>/dev/null || true; }
 # kept_since NAME: the day make aws-destroy kept deployment NAME's data, such
 # as 2026-11-12, from its run record; nothing if there's no record of it.
 kept_since() {
-  local path latest=""
-  for path in "$runs_dir"/*_"${account:-}"_"$1"_destroy*.json; do
-    [ -f "$path" ] && latest="$path"
+  local LC_ALL=C path index since
+  local -a paths=("$runs_dir"/*_"${account:-}"_"$1"_destroy*.json)
+  for ((index = ${#paths[@]} - 1; index >= 0; index -= 1)); do
+    path="${paths[index]}"
+    [ -f "$path" ] || continue
+    since="$(jq -r 'select(.outcome == "succeeded") | .finished_at[0:10] // empty' "$path" 2>/dev/null)" || continue
+    if [ -n "$since" ]; then
+      printf '%s\n' "$since"
+      return
+    fi
   done
-  [ -n "$latest" ] || return 0
-  jq -r 'select(.outcome == "succeeded") | .finished_at[0:10] // empty' "$latest" 2>/dev/null || true
 }
 
 # lasting_branch_guard NAME BRANCH STATE: a lasting deployment's callers rely on
@@ -1259,14 +1562,16 @@ lasting_branch_guard() {
   echo
   explain "Callers rely on the lasting deployment $1. Deploying $2 puts code that isn't merged into main in front of them."
   ask "To deploy $2 to it anyway, type the deployment's name ($1)"
-  [ "$answer" = "$1" ] || fail "$(canceled_message "$1" "$3")"
+  [ "$answer" = "$1" ] || cancel "$(canceled_message "$1" "$3")"
 }
 
 # canceled_message NAME STATE: what stopping now leaves, from what exists:
-# running (a server), kept-data (data make aws-destroy kept), or none.
+# running (a server), stopped (a stopped server), kept-data (data make
+# aws-destroy kept), or none.
 canceled_message() {
   case "$2" in
     running) echo "canceled: $1 keeps running what it runs now" ;;
+    stopped) echo "canceled: $1 keeps its stopped server and its data." ;;
     kept-data) echo "canceled: no server was started. $1's data and address are unchanged." ;;
     expired-disposable) echo "canceled: no server was started." ;;
     *) echo "canceled: nothing was created." ;;
@@ -1297,10 +1602,11 @@ deployed_access_mode() {
 
 # store_pending_key: store the Anthropic API key make aws-up handed this script
 # on file descriptor 3, once. aws-deploy calls it once the server's plan is
-# approved, before Terraform applies it, so cancelling stores nothing, and
-# cancelling a run that would replace a key keeps the old one. With nothing to
-# approve, it's stored after the apply. The key goes from the pipe to the AWS
-# CLI's stdin: never in an argument, an environment variable or a file.
+# approved, before Terraform applies it, so canceling stores nothing, and
+# canceling a run that would replace a key keeps the old one. With nothing for
+# Terraform to change, aws-deploy asks before storing it all the same. The key
+# goes from the pipe to the AWS CLI's stdin: never in an argument, an
+# environment variable or a file.
 store_pending_key() {
   [ "${GROUNDLINE_KEY_ON_FD3:-}" = yes ] && [ -z "${key_stored:-}" ] || return 0
   key_stored=yes
@@ -1311,7 +1617,7 @@ store_pending_key() {
   # printf is a shell builtin, so the key isn't in any process's arguments.
   printf '%s' "$key" | aws ssm put-parameter --region "$region" --name "$anthropic_parameter" \
     --type SecureString --value file:///dev/stdin ${GROUNDLINE_KEY_OVERWRITE:+--overwrite} >/dev/null \
-    || fail "couldn't store your Anthropic API key in $anthropic_parameter, so nothing was changed"
+    || fail "couldn't store your Anthropic API key in $anthropic_parameter, so the server wasn't changed"
   unset key
   if [ "$lifetime" = lasting ]; then
     check_ok "stored it in $(project_label)'s Parameter Store; make aws-destroy DATA=delete deletes it"
@@ -1352,16 +1658,17 @@ shared_project_warning() {
   fi
 }
 
-# other_deployments: say which other AWS projects still hold a deployment of
-# yours, read from their Terraform state, and how to reach it.
+# other_deployments [no_leading_blank]: say which other AWS projects still hold
+# a deployment of yours, read from their Terraform state, and how to reach it.
 other_deployments() {
-  local state other
+  local state other leading="${1:-}"
   for state in "$workspaces_dir"/*/terraform.tfstate; do
     [ -f "$state" ] || continue
     other="$(basename "$(dirname "$state")")"
     [ "$other" != "$account" ] || continue
     [ -n "$(jq -r '.outputs.instance_id.value // empty' "$state" 2>/dev/null)" ] || continue
-    echo
+    [ "$leading" = no_leading_blank ] || echo
+    leading=""
     explain "You also have a test deployment in account $other."
     bullet "To check it or delete it, run make aws-project and choose that project, then make aws-status or make aws-destroy."
   done
@@ -1446,13 +1753,7 @@ gone_reminder() {
 # or missing instance gets the aws-destroy reminder.
 require_running() {
   local state
-  if ! state="$(aws ec2 describe-instances --region "$region" --instance-ids "$instance" \
-    --query 'Reservations[0].Instances[0].State.Name' --output text 2>&1)"; then
-    case "$state" in
-      *NotFound*) state=terminated ;;
-      *) fail "couldn't check instance $instance: $state" ;;
-    esac
-  fi
+  state="$(instance_state "$instance")" || fail "$state"
   case "$state" in
     pending | running) ;;
     shutting-down | terminated)
@@ -1461,6 +1762,7 @@ require_running() {
       echo >&2
       exit 1
       ;;
+    stopping | stopped) fail "the server ($instance) is stopped: start it in the EC2 console, or run make aws-destroy to remove it." ;;
     *) fail "the server ($instance) is $state, not running: run make aws-deploy to replace it" ;;
   esac
 }
@@ -1507,9 +1809,9 @@ on_server_bounded() {
   while [ "$SECONDS" -lt "$until" ]; do
     remaining=$((until - SECONDS))
     [ "$remaining" -le 5 ] || remaining=5
-    if response="$(aws ssm get-command-invocation --region "$region" --command-id "$id" \
+    if response="$(aws_text ssm get-command-invocation --region "$region" --command-id "$id" \
       --instance-id "$instance" --cli-connect-timeout 3 --cli-read-timeout "$remaining" \
-      --output json 2>&1)"; then
+      --output json)"; then
       status="$(jq -r .Status <<<"$response")" || return 1
       case "$status" in
         Success) jq -r '.StandardOutputContent' <<<"$response"; return ;;
@@ -1526,6 +1828,82 @@ on_server_bounded() {
   done
   echo "SSM command $id did not complete within $seconds seconds" >&2
   return 1
+}
+
+# server_commit [with-deadline]: print the server's commit state, and optionally
+# its deadline on a second line. Print nothing if SSM can't answer.
+server_commit() {
+  local reply command='set -e
+markers=/var/lib/groundline
+if target="$(cat "$markers/upgrading-to" 2>/dev/null)"; then
+  last="$(cat "$markers/deployed-commit" 2>/dev/null || true)"
+  printf "unfinished %s %s\n" "$target" "$last"
+elif [ -e "$markers/deployed-commit" ]; then
+  commit="$(cat "$markers/deployed-commit")"
+  echo "finished $commit"
+elif [ -e "$markers/bootstrap-done" ]; then
+  commit="$(git -C /opt/groundline rev-parse HEAD)"
+  echo "finished $commit"
+elif [ -e "$markers/bootstrap-failed" ]; then
+  echo failed
+else
+  echo starting
+fi'
+  if [ "${1:-}" = with-deadline ]; then
+    command+=$'\n'"cat $deadline_file 2>/dev/null || echo none"
+  fi
+  reply="$(on_server "$command" 15 2>/dev/null)" || return 0
+  printf '%s\n' "$reply"
+}
+
+# server_state_words STATE TARGET [reason]: what server_commit's STATE means
+# when the server hasn't finished a commit, then what to do, so every command
+# says it the same way: unfinished (an upgrade to TARGET), starting, failed,
+# or anything else for no answer. With reason, only what it means, for a
+# caller that acts on it itself, such as make aws-up, which retries.
+server_state_words() {
+  local reason next
+  case "$1" in
+    unfinished)
+      reason="the upgrade to ${2:0:7} didn't finish, or is still running."
+      next="Run make aws-up to apply the upgrade."
+      ;;
+    starting)
+      reason="the server is still starting for the first time."
+      next="Try again shortly."
+      ;;
+    failed)
+      reason="the server's first start failed."
+      next="Run make aws-up to retry."
+      ;;
+    *)
+      reason="couldn't ask the server which commit it runs."
+      next="If it just started, try again shortly."
+      ;;
+  esac
+  if [ "${3:-}" = reason ]; then echo "$reason"; else echo "$reason $next"; fi
+}
+
+# running_commit [or-nothing]: print the commit the server finished applying
+# (server_commit), or fail with why it can't say (server_state_words). With
+# or-nothing, print nothing instead when SSM can't answer, for a caller that
+# has somewhere else to look.
+running_commit() {
+  local server_state ref
+  read -r server_state ref _ <<<"$(server_commit)"
+  if [ "$server_state" = finished ] && [ -n "$ref" ]; then
+    echo "$ref"
+  elif [ -z "$server_state" ] && [ "${1:-}" = or-nothing ]; then
+    return 0
+  else
+    fail "$(server_state_words "$server_state" "$ref")"
+  fi
+}
+
+# capitalized TEXT: TEXT with its first letter in upper case, such as one of
+# server_state_words' phrases used as a sentence of its own.
+capitalized() {
+  printf '%s%s\n' "$(printf %s "${1:0:1}" | tr '[:lower:]' '[:upper:]')" "${1:1}"
 }
 
 # what_next [DEADLINE]: what you can do with your running server. Each command
@@ -1589,16 +1967,42 @@ describe_deadline() {
   fi
 }
 
-# describe_commit PLAN_JSON: the commit an update of the server moves it to,
+# access_words MODE: who can reach the server, in a few words.
+access_words() {
+  if [ "$1" = restricted ]; then echo "only this computer"; else echo "any IP over HTTPS"; fi
+}
+
+# server_tag PLAN_JSON before|after TAG: the server's tag TAG before or after
+# an in-place upgrade the plan makes, or nothing.
+server_tag() {
+  jq -r --arg when "$2" --arg tag "$3" '[.resource_changes[]
+    | select(.type == "aws_instance" and .change.actions == ["update"])
+    | .change[$when].tags[$tag] // empty][0] // empty' <<<"$1"
+}
+
+# describe_access PLAN_JSON: who can reach the server before and after an
+# in-place upgrade, from its groundline-access-mode tag, if that changes.
+describe_access() {
+  local from to
+  from="$(server_tag "$1" before groundline-access-mode)"
+  to="$(server_tag "$1" after groundline-access-mode)"
+  if [ -n "$from" ] && [ -n "$to" ] && [ "$from" != "$to" ]; then
+    bullet_more "Who can reach it changes: $(access_words "$from") → $(access_words "$to")."
+  fi
+}
+
+# describe_commit PLAN_JSON: the commit an upgrade of the server moves it to,
 # from its groundline-git-ref tag, and whether that's older than the one it
-# runs, which is a rollback.
+# runs, which is a rollback. If the commit stays the same, it says so.
 describe_commit() {
   local from to
-  from="$(jq -r '[.resource_changes[] | select(.type == "aws_instance" and .change.actions == ["update"])
-    | .change.before.tags["groundline-git-ref"] // empty][0] // empty' <<<"$1")"
-  to="$(jq -r '[.resource_changes[] | select(.type == "aws_instance" and .change.actions == ["update"])
-    | .change.after.tags["groundline-git-ref"] // empty][0] // empty' <<<"$1")"
-  if [ -z "$from" ] || [ -z "$to" ] || [ "$from" = "$to" ]; then
+  from="$(server_tag "$1" before groundline-git-ref)"
+  to="$(server_tag "$1" after groundline-git-ref)"
+  if [ -z "$from" ] || [ -z "$to" ]; then
+    return 0
+  fi
+  if [ "$from" = "$to" ]; then
+    bullet_more "It keeps running ${to:0:7}."
     return 0
   fi
   bullet_more "It's upgraded from ${from:0:7} to ${to:0:7}."
@@ -1607,7 +2011,7 @@ describe_commit() {
   fi
 }
 
-# describe_settings PLAN_JSON: the app settings an update of the server
+# describe_settings PLAN_JSON: the app settings an upgrade of the server
 # changes, one a line, from its groundline-setting-<NAME> tags.
 describe_settings() {
   local change
@@ -1638,6 +2042,10 @@ friendly_name() {
   esac
 }
 
+# same_amount A B: true if two amounts are equal as numbers. Terraform can
+# print a number differently from how it was saved, such as 35.00 for 35.
+same_amount() { awk -v a="$1" -v b="$2" 'BEGIN { exit (a != b) }'; }
+
 # join_names: turn names on stdin, one a line, into "a, b and c", without repeats.
 join_names() {
   sort -u | awk '{ names[NR] = $0 }
@@ -1645,7 +2053,7 @@ join_names() {
 }
 
 # plan_changes: a jq filter for the resources a plan's JSON changes, as an
-# array. What counts as a change decides what's described, labelled and, in
+# array. What counts as a change decides what's described, labeled and, in
 # make_plan, approved in advance, so it's written once.
 plan_changes='[.resource_changes[]? | select(.mode == "managed" and .change.actions != ["no-op"])]'
 
@@ -1707,7 +2115,8 @@ describe_plan() {
         describe_limit
         ;;
       aws_instance:update)
-        bullet "update your server ($id) in place. It keeps its data."
+        bullet "upgrade your server ($id) in place. It keeps its data."
+        describe_access "$1"
         describe_commit "$1"
         describe_settings "$1"
         ;;
@@ -1726,7 +2135,7 @@ describe_plan() {
   # Everything here except the server, the data volume and the address is free;
   # update this if that changes.
   [ -z "$created" ] || bullet "create its $(printf %s "$created" | join_names), which are free."
-  [ -z "$updated" ] || bullet "update its $(printf %s "$updated" | join_names)."
+  [ -z "$updated" ] || bullet "change its $(printf %s "$updated" | join_names)."
   [ -z "$deleted" ] || bullet "delete its $(printf %s "$deleted" | join_names)."
 }
 
@@ -1747,12 +2156,14 @@ show_plan() {
     | grep -E '^  # |forces replacement|^[[:space:]]+~ |^Plan: ' || true
 }
 
-# run_before_apply: run the function named in before_apply, if a caller set it
-# (as before_apply=NAME plan_and_apply ...), once a plan's changes are
-# approved and before they're made, so cancelling a plan skips it.
+# run_before_apply [approved]: run the function named in before_apply, if a
+# caller set it (as before_apply=NAME plan_and_apply ...), once a plan's
+# changes are approved and before they're made, so canceling a plan skips it.
+# It passes on approved when the plan's question was approved, or went ahead
+# without asking; a plan that changes only outputs is applied without either.
 run_before_apply() {
   if [ -n "${before_apply:-}" ]; then
-    "$before_apply"
+    "$before_apply" "$@"
   fi
 }
 
@@ -1794,7 +2205,7 @@ make_plan() {
   if [ "${allow_data_deletion:-}" != yes ] && jq -e '[.resource_changes[]?
     | select(.mode == "managed" and (.type == "aws_ebs_volume" or .type == "aws_eip")
       and (.change.actions | index("delete")))] | length > 0' <<<"$plan_json" >/dev/null; then
-    fail "this plan would delete the deployment's data volume or address, so nothing was changed. FULL_PLAN=1 shows Terraform's whole plan."
+    fail "this plan would delete the deployment's data volume or address, so it wasn't applied. FULL_PLAN=1 shows Terraform's whole plan."
   fi
   if jq -e "$plan_changes"' | all(.change.actions == ["create"])' <<<"$plan_json" >/dev/null; then
     planned_only_creates=yes
@@ -1857,6 +2268,10 @@ apply_plans() {
   echo
   explain "Making these changes will:"
   echo "$summary"
+  for ((index = 0; index + 1 < ${#pairs[@]}; index += 2)); do
+    [ -z "${pairs[index + 1]}" ] \
+      || record '.plan.summary += $lines[0]' --slurpfile lines "${pairs[index + 1]}.record"
+  done
   # No default: applying can delete the server and its data, so Enter alone
   # doesn't approve it.
   if [ -n "${preapproved:-}" ]; then
@@ -1866,7 +2281,11 @@ apply_plans() {
   else
     echo
     option 1 "Make these changes"
-    option 2 "Show Terraform's plan first"
+    if [ -n "${FULL_PLAN:-}" ]; then
+      option 2 "Show Terraform's whole plan first"
+    else
+      option 2 "Show Terraform's plan first (short; FULL_PLAN=1 shows all of it)"
+    fi
     option 3 "Cancel, changing nothing"
     choose "Make the changes above? (1 make them, 2 show the plan, 3 cancel)" 3
   fi
@@ -1874,27 +2293,22 @@ apply_plans() {
     for ((index = 0; index + 1 < ${#pairs[@]}; index += 2)); do
       [ -z "${pairs[index + 1]}" ] || show_plan "${pairs[index]}" "${pairs[index + 1]}"
     done
-    echo
-    option 1 "Make these changes"
-    option 2 "Cancel, changing nothing"
-    choose "Make the changes above? (1 make them, 2 cancel)" 2
+    # The server's plan, which the summary's last bullet stands for, can't be
+    # made until what this plan creates exists (plan_and_apply).
+    if [ -n "${summary_next:-}" ]; then
+      echo
+      explain "The server's own plan is made once these exist, and goes ahead without asking if it only creates things."
+    fi
+    choose_make_or_cancel
     [ "$answer" = 1 ] || answer=3
   fi
-  # The run record keeps the plan, approved or not.
-  for ((index = 0; index + 1 < ${#pairs[@]}; index += 2)); do
-    [ -z "${pairs[index + 1]}" ] \
-      || record '.plan.summary += $lines[0]' --slurpfile lines "${pairs[index + 1]}.record"
-  done
-  if [ "$answer" = 1 ]; then
-    record '.plan.approved = true'
-  else
-    record '.plan.approved = false'
-  fi
-  [ "$answer" = 1 ] || fail "${cancel_message:-canceled: nothing changed}"
+  # An earlier approval still counts if its changes went ahead before this question.
+  [ "$answer" = 1 ] || cancel "$(current_cancel_note)"
+  record '.plan.approved = true'
   plan_changed=yes
   # What has to wait for approval but come before the apply, such as the
   # pre-upgrade snapshot and storing the Anthropic API key.
-  run_before_apply
+  run_before_apply approved
   # Each folder's apply is a step of its own, named for what it does, with
   # Terraform's output in the run's log.
   local label=() line
@@ -1905,6 +2319,41 @@ apply_plans() {
     run_logged "${label[0]}" "${label[1]}" "${label[2]}" \
       terraform -chdir="${pairs[index]}" apply -input=false -no-color "${pairs[index + 1]}"
   done
+}
+
+# choose_make_or_cancel: ask whether to make the changes said above, with no
+# default, and read 1 (make them) or 2 (cancel) into $answer.
+choose_make_or_cancel() {
+  echo
+  option 1 "Make these changes"
+  option 2 "Cancel, changing nothing"
+  choose "Make the changes above? (1 make them, 2 cancel)" 2
+}
+
+# Why a rollback goes ahead without asking (GROUNDLINE_PREAPPROVED=yes).
+rollback_approved="The plan you approved said it would do this if the upgrade failed, so it goes ahead without asking."
+
+# approve_changes CHANGE...: ask the one approval for changes no Terraform
+# plan shows, such as an in-place upgrade when Terraform has nothing to
+# change, as apply_plans does: say what each CHANGE does, record them as the
+# plan, and record the approval, or cancel. A rollback goes ahead without
+# asking.
+approve_changes() {
+  local change
+  echo
+  explain "Making these changes will:"
+  for change in "$@"; do
+    bullet "$change"
+    record '.plan.summary += [$line]' --arg line "$change"
+  done
+  if [ "${GROUNDLINE_PREAPPROVED:-}" = yes ]; then
+    echo
+    explain "$rollback_approved"
+  else
+    choose_make_or_cancel
+    [ "$answer" = 1 ] || cancel "$(current_cancel_note)"
+  fi
+  record '.plan.approved = true'
 }
 
 # plan_and_apply ROOT NOTHING_TO_DO TERRAFORM_PLAN_ARGUMENTS...: make_plan and
@@ -1923,7 +2372,7 @@ plan_and_apply() {
     planned_summary+=$'\n'"$(bullet "$summary_next")"
   fi
   if [ "${GROUNDLINE_PREAPPROVED:-}" = yes ]; then
-    why="The plan you approved said it would do this if the upgrade failed, so it goes ahead without asking."
+    why="$rollback_approved"
   elif [ "${approved_in_advance:-}" = yes ] && [ "$planned_only_creates" = yes ]; then
     why="You approved this above, and it only creates things, so it goes ahead without asking again."
   fi

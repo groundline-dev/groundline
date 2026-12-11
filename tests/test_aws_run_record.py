@@ -10,12 +10,14 @@ however it ends, and the last 10 of each deployment are kept.
 import json
 import re
 import stat
+import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from tests import aws_fakes
-from tests.test_aws_access_modes import checkout, invoke, stub_children
+from tests.test_aws_access_modes import checkout, invoke, settings, stub_children
+from tests.test_aws_key_after_approval import CREATE_SERVER
 from tests.test_aws_lasting import DESTROYABLE, destroy, lasting
 
 __all__ = ["checkout"]  # the fixture, which pytest finds by its name here
@@ -23,6 +25,22 @@ __all__ = ["checkout"]  # the fixture, which pytest finds by its name here
 RECORD_NAME = re.compile(
     r"\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ_123456789012_staging_destroy(_\d+)?\.json"
 )
+
+
+def test_scripts_use_cancel_for_canceled_messages():
+    result = subprocess.run(
+        [
+            "grep",
+            "-REn",
+            r"""(^|[[:space:]])fail[[:space:]]+['"]?canceled""",
+            "scripts/",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
 
 
 def disposable_world(**fields: Any) -> dict[str, Any]:
@@ -87,6 +105,20 @@ def test_a_cancel_is_recorded_with_the_plan_it_turned_down(checkout: Path):
     assert record["plan"]["summary"]
     assert "log_path" not in record
     assert result.stderr.endswith(f"Run record: {path.relative_to(checkout)}\n\n")
+
+
+def test_eof_at_the_deploy_plan_records_the_plan(checkout: Path):
+    settings(checkout, "restricted")
+    world = aws_fakes.new_world(plan=CREATE_SERVER, data_outputs={})
+
+    result, _ = invoke(checkout, "aws-deploy", world)
+
+    assert result.returncode == 1
+    assert 'canceled: no answer to "Make the changes above?' in result.stderr
+    _, record = only_record(checkout)
+    assert record["outcome"] == "canceled"
+    assert record["plan"]["approved"] is False
+    assert record["plan"]["summary"]
 
 
 def test_a_failure_is_recorded_and_points_to_the_log(checkout: Path):

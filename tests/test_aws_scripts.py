@@ -299,7 +299,13 @@ def deadline_world(state: str, deadline: str, **fields: Any) -> dict[str, Any]:
             "auto_terminate_hours": "8",
         },
         existing={INSTANCE: state},
-        ssm_replies=[{"when": "terminate-at", "stdout": f"{deadline}\n"}],
+        ssm_replies=[
+            {
+                "when": aws_fakes.COMMIT_PROBE,
+                "stdout": f"finished {'a' * 40}\n{deadline}\n",
+            },
+            {"when": "terminate-at", "stdout": f"{deadline}\n"},
+        ],
         **fields,
     )
 
@@ -328,6 +334,29 @@ def test_status_reminds_to_destroy_a_server_that_terminated(tmp_path: Path):
     assert result.returncode != 0, result.output
     assert "make aws-destroy" in result.output
     assert result.sent_commands() == []
+
+
+def test_status_separates_other_project_notices_after_a_terminated_server(
+    tmp_path: Path,
+):
+    accounts = ("234567890123", "345678901234")
+    workspaces = tmp_path / "checkout/infra/terraform.tfstate.d"
+    for account in accounts:
+        state = workspaces / account / "terraform.tfstate"
+        state.parent.mkdir(parents=True)
+        state.write_text(json.dumps({"outputs": {"instance_id": {"value": INSTANCE}}}))
+
+    result = run(STATUS, tmp_path, deadline_world("terminated", "0"))
+
+    assert result.returncode == 1, result.output
+    assert "\n\n\n" not in result.output
+    assert "has terminated" in result.output
+    for account in accounts:
+        assert (
+            f"\n\nYou also have a test deployment in account {account}."
+            in result.output
+        )
+    assert result.output.endswith("Needs attention: see above.\n\n")
 
 
 def test_reset_deadline_moves_the_deadline_to_the_limit_from_now_by_default(
@@ -647,6 +676,31 @@ def test_aws_project_ends_with_the_commands_to_choose_from(tmp_path: Path):
     assert result.output.endswith("\n\n")
 
 
+def test_aws_login_shows_its_question_and_its_link(tmp_path: Path):
+    question = (
+        "\nProfile test is already configured to use session "
+        "arn:aws:signin:eu-north-1:123456789012:session/a. Do you want to "
+        "overwrite it to use arn:aws:signin:eu-north-1:123456789012:session/b "
+        "instead? (y/n): "
+    )
+    world = aws_fakes.new_world(login_question=question)
+
+    # Choose another project: don't keep this one, Enter once signed in, Enter
+    # keeps the Region, Enter opens the browser, then y answers aws login.
+    result = run(PROJECT, tmp_path, world, answer="n\n\n\n\ny\n")
+
+    assert result.returncode == 0, result.output
+    assert result.world["login_answer"] == "y"
+    # aws login's question is shown while it waits, with no newline after it.
+    assert f"  {question.strip()}" in result.output
+    assert (
+        f"  If the browser didn't open, use this link:\n  {aws_fakes.LOGIN_LINK}\n"
+    ) in result.output
+    # Not its own words around the link, the session it saved or its tip.
+    for left_out in ("Attempting to open", "--remote", "Updated profile", "--profile"):
+        assert left_out not in result.output
+
+
 @pytest.mark.parametrize("script", [STATUS, RESET_DEADLINE])
 def test_commands_that_leave_the_server_running_end_with_what_next(
     script: Path, tmp_path: Path
@@ -664,7 +718,7 @@ def test_a_passing_smoke_test_ends_with_what_next(app: FakeApp, tmp_path: Path):
 
     assert result.returncode == 0, result.output
     assert_ends_with_what_next(result.output)
-    # Each check says what it confirms (U1 in ignore/ALL-133-pr48-ux-notes.md).
+    # Each check says what it confirms.
     assert "ok: the server answers (GET /health returned 200)" in result.output
     assert "ok: an unknown API key is turned away (401)" in result.output
     assert (

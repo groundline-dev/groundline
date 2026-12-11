@@ -10,6 +10,8 @@ from openapi_spec_validator import validate
 
 from groundline_core._disclaimer import SHORT_DISCLAIMER
 from groundline_core._evaluate import DEFAULT_COMMISSIONS_PRESET, DEFAULT_PRESET
+from groundline_core._evaluators.alarm import rescaled_score
+from groundline_core._evaluators.omissions.stages.alarm import PARTIAL_WEIGHT
 from groundline_core.api.commissions import CommissionsRequest, CommissionsResponse
 from groundline_core.api.common import ApiModel, ErrorBody, InvalidRequestBody
 from groundline_core.api.errors import DATABASE_UNAVAILABLE
@@ -103,6 +105,56 @@ def test_each_check_has_a_valid_example_request_and_response(
             model.model_validate(example)
 
 
+CHECK_RESPONSES: list[type[ApiModel]] = [OmissionsResponse, CommissionsResponse]
+
+
+def _example(model: type[ApiModel]) -> dict[str, Any]:
+    return schema["components"]["schemas"][model.__name__]["examples"][0]
+
+
+@pytest.mark.parametrize("model", CHECK_RESPONSES)
+def test_each_response_examples_numbers_agree_with_each_other(model: type[ApiModel]):
+    example = _example(model)
+    alarm = example["metadata"]["alarm"]
+    findings = example["findings"]
+    counts = example["counts"]
+
+    assert example["flagged"] == (alarm["score"] >= alarm["threshold"])
+    assert example["score"] == pytest.approx(
+        rescaled_score(alarm["score"], alarm["threshold"]), abs=1e-4
+    )
+    # The alarm score is the highest confidence among the critical findings.
+    # Only the omissions check weights a partly recorded fact down.
+    partial_weight = PARTIAL_WEIGHT if model is OmissionsResponse else 1
+    assert alarm["score"] == pytest.approx(
+        max(
+            (
+                f["confidence"] * (partial_weight if f["verdict"] == "partial" else 1)
+                for f in findings
+                if f["severity"] == "critical"
+            ),
+            default=0,
+        )
+    )
+    if counts is not None:
+        verdicts = [f["verdict"] for f in findings]
+        assert counts["partial"] == verdicts.count("partial")
+        assert counts["absent"] == verdicts.count("absent")
+        assert counts["total"] == (
+            counts["present"] + counts["partial"] + counts["absent"]
+        )
+
+
+@pytest.mark.parametrize("model", CHECK_RESPONSES)
+def test_each_response_examples_usage_fits_the_short_example_request(
+    model: type[ApiModel],
+):
+    # The example request is three sentences, so even a check with several model
+    # calls reads only a few thousand tokens. A higher figure was copied from a
+    # run on a long consultation.
+    assert _example(model)["metadata"]["usage"]["input_tokens"] < 5_000
+
+
 def test_the_served_examples_keep_the_nulls_a_real_response_has():
     # FastAPI strips every null from the schema it builds, so the docs would show
     # a commissions response without `counts` and `summary_evidence`.
@@ -176,6 +228,14 @@ def test_a_401_documents_its_bearer_challenge():
     responses = schema["paths"][CHECKS[0]]["post"]["responses"]
 
     assert "WWW-Authenticate" in responses["401"]["headers"]
+
+
+@pytest.mark.parametrize("path", CHECKS)
+def test_a_checks_503_documents_the_header_that_stops_retries(path: str):
+    response = schema["paths"][path]["post"]["responses"]["503"]
+
+    assert "X-Should-Retry" in response.get("headers", {})
+    assert "X-Should-Retry" in response["description"]
 
 
 @pytest.mark.parametrize(

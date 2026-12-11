@@ -3,7 +3,7 @@
 Messages have values filled in at run time, such as a project name or a path, so
 lines wrapped by hand ran long. Each helper now wraps at the terminal's width or
 78 columns, whichever is smaller, with later lines indented to line up with the
-text, and never breaks a word, so a path or URL stays whole. Colour is added
+text, and never breaks a word, so a path or URL stays whole. Color is added
 after wrapping, and NO_COLOR or TERM=dumb turns it off.
 
 These run the helpers with the bash on PATH, and with macOS's /bin/bash 3.2 too
@@ -88,7 +88,7 @@ def run(shell: str, body: str, **env: str) -> str:
 
 
 def run_in_terminal(shell: str, body: str, **env: str) -> str:
-    """Like run, but with stdout and stderr on a pseudo-terminal, so colour is on."""
+    """Like run, but with stdout and stderr on a pseudo-terminal, so color is on."""
     return terminal(shell, body, False, env)
 
 
@@ -224,11 +224,11 @@ def test_a_token_that_fits_on_its_own_line_moves_to_the_next_line(shell: str):
 
 
 @pytest.mark.parametrize("shell", shells())
-def test_colour_is_added_after_wrapping(shell: str):
+def test_color_is_added_after_wrapping(shell: str):
     output = run_in_terminal(
         shell, f'ok "{LONG}"; warn "{LONG}"; step "{LONG}"', COLUMNS="40"
     )
-    assert ANSI.search(output), "colour should be on in a terminal"
+    assert ANSI.search(output), "color should be on in a terminal"
     for line in printed_lines(output):
         plain = ANSI.sub("", line)
         assert len(plain) <= 40 or " " not in plain.strip(), line
@@ -265,12 +265,44 @@ def test_a_long_question_wraps_and_keeps_its_last_line_for_the_answer(shell: str
 
 @pytest.mark.parametrize("shell", shells())
 def test_how_enter_and_ctrl_c_work_is_said_once(shell: str):
-    hint = "Press Enter to keep the value in [brackets]. Ctrl-C cancels"
+    enter = "Press Enter to keep the value shown in [brackets]."
+    cancel = "Ctrl-C cancels, changing nothing."
+    both = f"{enter} {cancel}"
+    reset = {"GROUNDLINE_ENTER_HINT": "", "GROUNDLINE_CANCEL_HINT": ""}
+    # Each is said once, even though two questions show a default.
     body = 'prompt_line "First? [Y/n]:"; prompt_line "Second? [Y/n]:"'
-    typed = run_typing(shell, body, GROUNDLINE_ENTER_HINT="")
-    assert typed.count(hint) == 1, typed
+    # The line may wrap, so compare the words.
+    typed = " ".join(run_typing(shell, body, **reset).split())
+    assert typed.count(enter) == 1, typed
+    assert typed.count(cancel) == 1, typed
+    # Both before the same first question are said as one line.
+    assert typed.count(both) == 1, typed
     # Nobody is typing, so there's nobody to tell.
-    assert hint not in run(shell, body)
+    unseen = " ".join(run(shell, body).split())
+    assert enter not in unseen
+    assert cancel not in unseen
+
+
+@pytest.mark.parametrize("shell", shells())
+def test_the_enter_hint_waits_for_a_question_that_shows_a_default(shell: str):
+    enter = "Press Enter to keep the value shown in [brackets]."
+    cancel = "Ctrl-C cancels, changing nothing."
+    body = (
+        'prompt_line "Press Enter once you are signed in:"; echo PLAIN-DONE >&2; '
+        'prompt_line "Second? [Y/n]:"; prompt_line "Third? [Y/n]:"'
+    )
+    reset = {"GROUNDLINE_ENTER_HINT": "", "GROUNDLINE_CANCEL_HINT": ""}
+    # The lines may wrap, so compare the words.
+    typed = " ".join(run_typing(shell, body, **reset).split())
+    before, after = typed.split("PLAIN-DONE")
+    # The first question has no brackets, so it only says how Ctrl-C works.
+    assert cancel in before
+    assert enter not in before
+    # The first question with a default says how Enter works, once.
+    assert enter in after
+    assert cancel not in after
+    assert typed.count(enter) == 1, typed
+    assert typed.count(cancel) == 1, typed
 
 
 @pytest.mark.parametrize("shell", shells())

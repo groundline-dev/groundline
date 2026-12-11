@@ -68,6 +68,8 @@ broken = json.loads(os.environ['BROKEN'])
 w['outputs']['git_ref'] = subprocess.check_output(
     ['git', 'rev-parse', os.environ['REF']], text=True).strip()
 w['outputs'].update(broken.get('outputs', {}))
+# What the server says afterwards, when it isn't what Terraform recorded.
+w['ssm_replies'][:0] = broken.get('server_says', [])
 # A lasting upgrade to a newer commit replaces the pre-upgrade snapshot; a
 # rollback keeps it.
 if not broken.get('rollback'):
@@ -205,7 +207,7 @@ def test_a_lasting_upgrade_checks_an_earlier_runs_snapshot_was_finished(
         ),
         (
             {"snapshots_after": [], "rollback": True, "lasting": True},
-            "but the pre-upgrade snapshots changed",
+            "should have kept only snap-1, the pre-upgrade snapshot for restoring",
         ),
     ],
 )
@@ -230,6 +232,33 @@ def test_the_settings_limit_is_the_one_in_app_settings(tmp_path: Path):
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "(50000 characters)" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("reply", "says"),
+    [
+        (
+            f"unfinished {COMMIT} {RUNNING}\n",
+            "the upgrade to aaaaaaa didn't finish, or is still running. "
+            "Run make aws-up to apply the upgrade.",
+        ),
+        (
+            f"finished {RUNNING}\n",
+            "the server doesn't say it finished upgrading to aaaaaaa: it finished "
+            "bbbbbbb",
+        ),
+    ],
+    ids=["unfinished", "finished another commit"],
+)
+def test_an_upgrade_the_server_didnt_finish_fails(
+    tmp_path: Path, reply: str, says: str
+):
+    server_says = [{"when": aws_fakes.COMMIT_PROBE, "stdout": reply}]
+    result, world = run(tmp_path, server_says=server_says)
+
+    assert result.returncode != 0
+    assert says in aws_fakes.flat(result.stderr)
+    assert revoked(world)
 
 
 def test_the_commit_has_to_differ_from_the_running_one(tmp_path: Path):

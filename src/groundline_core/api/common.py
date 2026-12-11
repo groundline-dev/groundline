@@ -9,7 +9,7 @@ written to be safe, or left to `groundline_core.api.errors`, which never repeats
 import logging
 from collections.abc import AsyncGenerator, Generator
 from contextlib import contextmanager
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -31,7 +31,13 @@ from groundline_core._core.deadline import check_deadline
 from groundline_core._disclaimer import full_disclaimer
 from groundline_core._evaluate import default_registry, model_users
 from groundline_core._evaluators.report import usage_text
-from groundline_core._result import Alarm, Counts, Finding, Usage
+from groundline_core._result import (
+    Alarm,
+    Counts,
+    EvaluationResult,
+    Finding,
+    Usage,
+)
 from groundline_core._settings import ENV_FILE, missing_key_error, read_settings
 from groundline_core.api.errors import (
     AUTHENTICATION_UNAVAILABLE,
@@ -43,6 +49,9 @@ from groundline_core.presets import load_preset
 from groundline_core.profiles import load_builtin_profile
 
 logger = logging.getLogger("groundline.api")
+
+SHOULD_RETRY_HEADER = "X-Should-Retry"
+"""Sent as `false` with an error that trying again can't fix (ADR 0024)."""
 
 
 class ApiModel(BaseModel):
@@ -206,9 +215,12 @@ def check_responses(spec: PipelineSpec) -> dict[int | str, dict[str, Any]]:
     )
     unavailable = error_response(
         ErrorBody,
-        "Authentication is unavailable, the Anthropic API key is missing or "
-        "rejected, or the settings can't be read. Authentication timeouts "
-        "return 503, including whole-check expiry during authentication.",
+        "Authentication is unavailable, or a setup error stops the check: the "
+        "Anthropic API key is missing or rejected, it can't use the model, the "
+        "model doesn't exist, or the settings can't be read. A setup error sends "
+        f"`{SHOULD_RETRY_HEADER}: false`, because trying again won't help until "
+        "the server's setup is fixed. Authentication timeouts return 503, "
+        "including whole-check expiry during authentication.",
         authentication_unavailable=(
             "Authentication unavailable",
             {"detail": AUTHENTICATION_UNAVAILABLE},
@@ -228,6 +240,12 @@ def check_responses(spec: PipelineSpec) -> dict[int | str, dict[str, Any]]:
             {"detail": "time limit expired while waiting for the model"},
         ),
     )
+    unavailable["headers"] = {
+        SHOULD_RETRY_HEADER: {
+            "description": "`false` on a setup error; absent otherwise.",
+            "schema": {"type": "string"},
+        }
+    }
     return PROTECTED_RESPONSES | {502: upstream, 503: unavailable, 504: timeout}
 
 
@@ -326,28 +344,54 @@ def model_client() -> ModelClient | None:
     return None
 
 
-def alarm_of[A: Alarm](alarm: Alarm, model: type[A]) -> A:
-    """The result's alarm in the endpoint's own `Alarm` model, which says what
-    that check's alarm score is."""
-    return model(score=alarm.score, threshold=alarm.threshold, level=alarm.level)
+def build_check_response[R: CheckResponse[Any, Any]](
+    result: EvaluationResult, response_model: type[R]
+) -> R:
+    """A finished check's result as the endpoint's own response."""
+    # The response model's fields name its metadata and alarm models, so a
+    # caller can't pair it with another check's.
+    metadata_model = cast(
+        type[Metadata[Any]], response_model.model_fields["metadata"].annotation
+    )
+    alarm_model = cast(type[Alarm], metadata_model.model_fields["alarm"].annotation)
+    return response_model(
+        evaluation_type=result.evaluation_type,
+        flagged=result.flagged,
+        score=result.score,
+        findings=result.findings,
+        counts=result.counts,
+        metadata=metadata_model(
+            pipeline=result.pipeline,
+            alarm=alarm_model(
+                score=result.alarm.score,
+                threshold=result.alarm.threshold,
+                level=result.alarm.level,
+            ),
+            usage=result.usage,
+            disclaimer=result.disclaimer,
+        ),
+    )
 
 
 @contextmanager
 def check_failures() -> Generator[None]:
     """Turn what stops a check into the HTTP error it deserves: 503 for a setup
-    error (the Anthropic API key is missing or rejected, or the settings can't
-    be read), 504 when a time limit runs out, and 502 for any other model
-    failure. Groundline's error messages are safe to send (they never quote the
-    source, the summary, a key or Anthropic's own error text). Anything else is
-    a bug of ours: it passes through, and the app-wide handler answers 500. That
-    includes a spec or profile error, since the API runs only built-in ones."""
+    error (such as a missing or rejected Anthropic API key, or settings that
+    can't be read), which also tells the client not to retry, 504 when a time
+    limit runs out, and 502 for any other model failure. Groundline's error
+    messages are safe to send (they never quote the source, the summary, a key
+    or Anthropic's own error text). Anything else is a bug of ours: it passes
+    through, and the app-wide handler answers 500. That includes a spec or
+    profile error, since the API runs only built-in ones."""
     try:
         yield
     except (SpecError, ProfileError):
         raise
     except SetupError as error:
         logger.warning("can't check: %s%s", error, file_line(error.path))
-        raise HTTPException(503, detail=str(error)) from error
+        raise HTTPException(
+            503, detail=str(error), headers={SHOULD_RETRY_HEADER: "false"}
+        ) from error
     except ModelTimeoutError as error:
         spent = _spent(error)
         logger.warning("%s timed out (reason=%s)%s", _where(error), error.reason, spent)
