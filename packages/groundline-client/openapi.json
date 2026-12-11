@@ -559,32 +559,26 @@
   },
   "components": {
     "schemas": {
-      "CommissionsAlarm": {
+      "CommissionsFlagging": {
         "properties": {
-          "score": {
+          "highest_critical_confidence": {
             "type": "number",
-            "title": "Score",
+            "title": "Highest Critical Confidence",
             "description": "The highest unsupported confidence among the critical commissions; 0 if\nthere are none."
           },
-          "threshold": {
+          "threshold_for_flagging": {
             "type": "number",
-            "title": "Threshold",
-            "description": "The alarm score at or above which the summary is flagged."
-          },
-          "level": {
-            "type": "string",
-            "title": "Level",
-            "description": "The threshold level used, such as strict."
+            "title": "Threshold For Flagging",
+            "description": "The highest critical confidence at or above which the summary is flagged."
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "score",
-          "threshold",
-          "level"
+          "highest_critical_confidence",
+          "threshold_for_flagging"
         ],
-        "title": "CommissionsAlarm"
+        "title": "CommissionsFlagging"
       },
       "CommissionsMetadata": {
         "properties": {
@@ -593,9 +587,9 @@
             "title": "Pipeline",
             "description": "The pipeline that ran. It is a validated preset, whose measured results\napply to this run."
           },
-          "alarm": {
-            "$ref": "#/components/schemas/CommissionsAlarm",
-            "description": "The alarm score, the threshold it was compared with, and the threshold\nlevel. The summary is flagged when the alarm score reaches the threshold."
+          "flagging": {
+            "$ref": "#/components/schemas/CommissionsFlagging",
+            "description": "The highest critical confidence, and the threshold for flagging it was\ncompared with. The summary is flagged when the highest critical confidence\nreaches the threshold."
           },
           "usage": {
             "$ref": "#/components/schemas/Usage",
@@ -611,7 +605,7 @@
         "type": "object",
         "required": [
           "pipeline",
-          "alarm",
+          "flagging",
           "usage",
           "disclaimer"
         ],
@@ -640,7 +634,7 @@
               "commission_reverse_lean"
             ],
             "title": "Preset",
-            "description": "Which validated preset to run.\n\n`commission_quick` (the default): Quick commission check (one Haiku call that lists the unsupported or contradicted claims, refute off, alarm). Measured on 172 held-out commission pairs: 151 caught, 1/110 clean notes flagged, about $0.001 per note. It passed its pre-registered test.\n\n`commission_reverse_lean`: Lean commission check (Opus claims, one Opus support check, Opus refute, alarm). Measured on 172 commission pairs: 166 caught, 0/110 clean notes flagged, about $0.14 per note. It matched the exact preset's catches, but failed both of its pre-registered tests, a paired-score margin less than two pairs wide and a false-alarm limit, so it isn't confirmed to that standard."
+            "description": "Which validated preset to run.\n\n`commission_quick` (the default): Quick commission check (one Haiku call that lists the unsupported or contradicted claims, refute off, flagging). Measured on 172 held-out commission pairs: 151 caught, 1/110 clean notes flagged, about $0.001 per note. It passed its pre-registered test.\n\n`commission_reverse_lean`: Lean commission check (Opus claims, one Opus support check, Opus refute, flagging). Measured on 172 commission pairs: 166 caught, 0/110 clean notes flagged, about $0.14 per note. It matched the exact preset's catches, but failed both of its pre-registered tests, a paired-score margin less than two pairs wide and a false-alarm limit, so it isn't confirmed to that standard."
           }
         },
         "additionalProperties": false,
@@ -668,12 +662,12 @@
           "flagged": {
             "type": "boolean",
             "title": "Flagged",
-            "description": "Whether the alarm score reached the threshold."
+            "description": "Whether the highest critical confidence reached the threshold for flagging."
           },
           "score": {
             "type": "number",
             "title": "Score",
-            "description": "From 0 to 1. Higher is better. A score below 0.5 means the summary is\nflagged, and a summary passes at 0.5 or above; the flag is exactly the\nalarm's. The score is the alarm score turned around and rescaled around the\nalarm's threshold. A flag means a claim wasn't found in the source, for\na reviewer to check; the score doesn't say how good the summary is overall.\nA summary with no claims the source fails to support scores 1."
+            "description": "From 0 to 1. Higher is better. A score below 0.5 means the summary is\nflagged, and a summary passes at 0.5 or above; the flag is exactly\nthe flagging step's. The score is the highest critical confidence turned\naround and rescaled around the threshold for flagging. A flag means a claim\nwasn't found in the source, for a reviewer to check; the score doesn't say how\ngood the summary is overall. A summary with no claims the source fails to support\nscores 1."
           },
           "findings": {
             "items": {
@@ -696,7 +690,7 @@
           },
           "metadata": {
             "$ref": "#/components/schemas/CommissionsMetadata",
-            "description": "How the check ran: the pipeline, the alarm behind the flag, and the usage."
+            "description": "How the check ran: the pipeline, the flagging, and the usage."
           }
         },
         "additionalProperties": false,
@@ -729,12 +723,11 @@
             ],
             "flagged": true,
             "metadata": {
-              "alarm": {
-                "level": "default",
-                "score": 0.97,
-                "threshold": 0.85
-              },
               "disclaimer": "groundline's results help a person review a summary. They aren't medical advice or a clinical decision. A summary that isn't flagged can still leave out or misstate important facts, so check it before relying on it. You're responsible for any decision made using groundline's results. groundline is provided \"as is\", and its authors accept no liability for outcomes from its use (see sections 7 and 8 of the Apache License 2.0).",
+              "flagging": {
+                "highest_critical_confidence": 0.97,
+                "threshold_for_flagging": 0.85
+              },
               "pipeline": "commission_quick",
               "usage": {
                 "calls": 1,
@@ -928,32 +921,26 @@
         "title": "InvalidRequestBody",
         "description": "The body of a 422."
       },
-      "OmissionsAlarm": {
+      "OmissionsFlagging": {
         "properties": {
-          "score": {
+          "highest_critical_confidence": {
             "type": "number",
-            "title": "Score",
+            "title": "Highest Critical Confidence",
             "description": "The highest missing confidence among critical facts still flagged, with\npartials at half weight; 0 if there are none."
           },
-          "threshold": {
+          "threshold_for_flagging": {
             "type": "number",
-            "title": "Threshold",
-            "description": "The alarm score at or above which the summary is flagged."
-          },
-          "level": {
-            "type": "string",
-            "title": "Level",
-            "description": "The threshold level used, such as strict."
+            "title": "Threshold For Flagging",
+            "description": "The highest critical confidence at or above which the summary is flagged."
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "score",
-          "threshold",
-          "level"
+          "highest_critical_confidence",
+          "threshold_for_flagging"
         ],
-        "title": "OmissionsAlarm"
+        "title": "OmissionsFlagging"
       },
       "OmissionsMetadata": {
         "properties": {
@@ -962,9 +949,9 @@
             "title": "Pipeline",
             "description": "The pipeline that ran. It is a validated preset, whose measured results\napply to this run."
           },
-          "alarm": {
-            "$ref": "#/components/schemas/OmissionsAlarm",
-            "description": "The alarm score, the threshold it was compared with, and the threshold\nlevel. The summary is flagged when the alarm score reaches the threshold."
+          "flagging": {
+            "$ref": "#/components/schemas/OmissionsFlagging",
+            "description": "The highest critical confidence, and the threshold for flagging it was\ncompared with. The summary is flagged when the highest critical confidence\nreaches the threshold."
           },
           "usage": {
             "$ref": "#/components/schemas/Usage",
@@ -980,7 +967,7 @@
         "type": "object",
         "required": [
           "pipeline",
-          "alarm",
+          "flagging",
           "usage",
           "disclaimer"
         ],
@@ -1028,12 +1015,12 @@
           "flagged": {
             "type": "boolean",
             "title": "Flagged",
-            "description": "Whether the alarm score reached the threshold."
+            "description": "Whether the highest critical confidence reached the threshold for flagging."
           },
           "score": {
             "type": "number",
             "title": "Score",
-            "description": "From 0 to 1. Higher is better. A score below 0.5 means the summary is\nflagged, and a summary passes at 0.5 or above; the flag is exactly the\nalarm's. The score is the alarm score turned around and rescaled around the\nalarm's threshold. It shows whether a critical omission was found, not how\ngood the summary is overall. A source with no facts scores 1: nothing\ncritical was found, and `counts.total` is 0."
+            "description": "From 0 to 1. Higher is better. A score below 0.5 means the summary is\nflagged, and a summary passes at 0.5 or above; the flag is exactly\nthe flagging step's. The score is the highest critical confidence turned\naround and rescaled around the threshold for flagging. It shows whether a\ncritical omission was found, not how good the summary is overall. A source with\nno facts scores 1: nothing critical was found, and `counts.total` is 0."
           },
           "findings": {
             "items": {
@@ -1056,7 +1043,7 @@
           },
           "metadata": {
             "$ref": "#/components/schemas/OmissionsMetadata",
-            "description": "How the check ran: the pipeline, the alarm behind the flag, and the usage."
+            "description": "How the check ran: the pipeline, the flagging, and the usage."
           }
         },
         "additionalProperties": false,
@@ -1105,12 +1092,11 @@
             ],
             "flagged": false,
             "metadata": {
-              "alarm": {
-                "level": "strict",
-                "score": 0.46,
-                "threshold": 0.9
-              },
               "disclaimer": "groundline's results help a person review a summary. They aren't medical advice or a clinical decision. A summary that isn't flagged can still leave out or misstate important facts, so check it before relying on it. You're responsible for any decision made using groundline's results. groundline is provided \"as is\", and its authors accept no liability for outcomes from its use (see sections 7 and 8 of the Apache License 2.0).",
+              "flagging": {
+                "highest_critical_confidence": 0.46,
+                "threshold_for_flagging": 0.9
+              },
               "pipeline": "omission_all_opus",
               "usage": {
                 "calls": 4,

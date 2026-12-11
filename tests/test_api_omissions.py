@@ -62,7 +62,7 @@ def test_a_summary_that_is_not_flagged():
     assert metadata.pop("usage")["calls"] == 4
     assert metadata == {
         "pipeline": DEFAULT_PRESET,
-        "alarm": {"score": 0.0, "threshold": 0.9, "level": "strict"},
+        "flagging": {"highest_critical_confidence": 0.0, "threshold_for_flagging": 0.9},
         "disclaimer": clinical_disclaimer(),
     }
 
@@ -87,10 +87,9 @@ def test_a_source_with_no_facts_answers_200_with_a_score_of_one():
     assert response.status_code == 200
     body = response.json()
     assert body["flagged"] is False
-    assert body["metadata"]["alarm"] == {
-        "score": 0.0,
-        "threshold": 0.9,
-        "level": "strict",
+    assert body["metadata"]["flagging"] == {
+        "highest_critical_confidence": 0.0,
+        "threshold_for_flagging": 0.9,
     }
     assert body["score"] == 1.0
     assert body["findings"] == []
@@ -394,7 +393,10 @@ def test_a_finished_check_is_logged_without_its_input(
         http.post("/v1/omissions", json=check(source=SOURCE + "\n" + SECRET))
 
     (line,) = [r.getMessage() for r in caplog.records if "checked" in r.getMessage()]
-    assert line.startswith("checked a summary: FLAGGED (alarm 0.95 ≥ 0.90, strict)")
+    assert line.startswith(
+        "checked a summary: FLAGGED (highest critical confidence 0.95 ≥ "
+        "threshold for flagging 0.90)"
+    )
     assert "· 3 omissions · $0." in line and "4 calls" in line
     assert "Motrin" not in line
     assert "tenofovir" not in caplog.text  # at any level, from any logger

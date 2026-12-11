@@ -28,9 +28,9 @@ from groundline_core._core.deadline import check_deadline, has_deadline, remaini
 from groundline_core._core.errors import InvalidInputError, SetupError
 from groundline_core._disclaimer import full_disclaimer
 from groundline_core._evaluators.builtin import default_registry
-from groundline_core._evaluators.models import ALARM_STEP, AlarmOutput
+from groundline_core._evaluators.models import FLAGGING_STEP, FlaggingOutput
 from groundline_core._findings import evaluation_type_of, findings_and_counts
-from groundline_core._result import Alarm, EvaluationResult, Usage
+from groundline_core._result import EvaluationResult, Flagging, Usage
 from groundline_core._settings import (
     EnvFile,
     ModelSettings,
@@ -64,7 +64,7 @@ async def evaluate(
     """Check one summary against its source, by default with the all-Opus omission
     preset.
 
-    The pipeline must be a full check: the alarm step, plus the steps one check's
+    The pipeline must be a full check: the flagging step, plus the steps one check's
     findings are read from. Anything else is a `SpecError`, raised before the key
     is looked up or any model is called. A source or summary that isn't text, or
     is empty or only whitespace, is an `InvalidInputError`, raised before that.
@@ -134,18 +134,21 @@ async def evaluate(
                         "model client cleanup failed (%s)", type(error).__name__
                     )
 
-    alarm = run.output(ALARM_STEP, AlarmOutput)
+    flagging = run.output(FLAGGING_STEP, FlaggingOutput)
     findings, counts = findings_and_counts(run, evaluation_type)
     return EvaluationResult(
         pipeline=spec.name,
         profile=profile.name if profile else None,
         validated_preset=validated,
         evaluation_type=evaluation_type,
-        flagged=alarm.flagged,
-        score=alarm.rescaled_score,
+        flagged=flagging.flagged,
+        score=flagging.score,
         findings=findings,
         counts=counts,
-        alarm=Alarm(score=alarm.score, threshold=alarm.threshold, level=alarm.level),
+        flagging=Flagging(
+            highest_critical_confidence=flagging.highest_critical_confidence,
+            threshold_for_flagging=flagging.threshold_for_flagging,
+        ),
         usage=Usage(
             calls=run.usage.calls,
             input_tokens=run.usage.input_tokens,
@@ -210,8 +213,8 @@ def model_users(pipeline: Pipeline) -> str:
 
 def _compare_with_presets(pipeline: Pipeline) -> tuple[str | None, list[str]]:
     """Which preset this pipeline matches exactly, if any; otherwise warnings for
-    calibrated settings (like alarm thresholds) copied from a preset it differs
-    from."""
+    calibrated settings (like the threshold for flagging) copied from a preset it
+    differs from."""
     fingerprint = pipeline_fingerprint(pipeline)
     builtins = default_registry()  # presets use only built-in stages
     presets: dict[str, Pipeline] = {}
@@ -233,8 +236,8 @@ def _compare_with_presets(pipeline: Pipeline) -> tuple[str | None, list[str]]:
             for setting in impl.calibrated_settings:
                 if getattr(impl, setting) == getattr(match.implementation, setting):
                     warnings.append(
-                        f"the {stage.step} {setting} were calibrated for {name}, "
+                        f"the {stage.step} step's {setting} was calibrated for {name}, "
                         "and this pipeline differs from it, "
-                        "so they haven't been calibrated for it"
+                        "so it hasn't been calibrated for it"
                     )
     return None, warnings

@@ -1,6 +1,6 @@
-"""The rescaled score: the alarm score turned around and rescaled so that higher is
-better. A summary is flagged below 0.5; 0.5 and up is not flagged. Worked examples
-come from the omission-pipeline handoff (D46, deepeval_scores_groundline.md)."""
+"""The score: the highest critical confidence turned around and rescaled so that
+higher is better. A summary is flagged below 0.5; 0.5 and up is not flagged.
+The worked examples are from the omission pipeline's DeepEval scoring notes."""
 
 import asyncio
 import math
@@ -10,38 +10,36 @@ import pytest
 
 from groundline_core import builtin_presets, load_preset
 from groundline_core._core import StageContext
-from groundline_core._evaluators.alarm import ThresholdAlarm, rescaled_score
-from groundline_core._evaluators.models import AlarmOutput
+from groundline_core._evaluators.flagging import FlaggingStep, calculate_score
+from groundline_core._evaluators.models import FlaggingOutput
 from tests import commissions_helpers as commissions
 from tests import omission_helpers as omissions
 
 SHIPPED_THRESHOLDS = sorted(
     {
-        threshold
+        stage.settings["threshold_for_flagging"]
         for name in builtin_presets()
         for stage in load_preset(name).stages
-        if stage.step == "alarm"
-        for threshold in stage.settings["thresholds"].values()
+        if stage.step == "flagging"
     }
 )
 
 
-class FixedAlarm(ThresholdAlarm):
-    """A real alarm whose alarm score is given rather than calculated."""
+class FixedFlagging(FlaggingStep):
+    """A real flagging step whose highest critical confidence is given rather than
+    calculated."""
 
-    name: ClassVar[str] = "alarm.fixed"
+    name: ClassVar[str] = "flagging.fixed"
     reads: ClassVar[tuple[str, ...]] = ()
 
-    fixed_score: float
+    fixed_confidence: float
 
-    def score(self, ctx: StageContext) -> float:
-        return self.fixed_score
+    def highest_critical_confidence(self, ctx: StageContext) -> float:
+        return self.fixed_confidence
 
 
-def outcome(alarm: float, threshold: float) -> AlarmOutput:
-    stage = FixedAlarm(
-        fixed_score=alarm, thresholds={"named": threshold}, level="named"
-    )
+def outcome(confidence: float, threshold: float) -> FlaggingOutput:
+    stage = FixedFlagging(fixed_confidence=confidence, threshold_for_flagging=threshold)
     return asyncio.run(stage.run(cast(StageContext, None)))
 
 
@@ -49,7 +47,7 @@ def outcome(alarm: float, threshold: float) -> AlarmOutput:
 
 
 @pytest.mark.parametrize(
-    ("alarm", "threshold", "expected"),
+    ("confidence", "threshold", "expected"),
     [
         (0.0, 0.90, 1.0),
         (0.425, 0.90, 0.7639),  # the handoff's "moderate is score threshold 0.764"
@@ -66,25 +64,25 @@ def outcome(alarm: float, threshold: float) -> AlarmOutput:
     ],
 )
 def test_the_formula_on_worked_examples(
-    alarm: float, threshold: float, expected: float
+    confidence: float, threshold: float, expected: float
 ):
-    assert rescaled_score(alarm, threshold) == pytest.approx(expected, abs=1e-4)
+    assert calculate_score(confidence, threshold) == pytest.approx(expected, abs=1e-4)
 
 
 @pytest.mark.parametrize("threshold", [0.90, 0.85])
 def test_the_score_just_below_the_threshold_still_passes(threshold: float):
-    assert rescaled_score(math.nextafter(threshold, 0.0), threshold) == 0.5
+    assert calculate_score(math.nextafter(threshold, 0.0), threshold) == 0.5
 
 
 @pytest.mark.parametrize("threshold", [0.90, 0.85])
 def test_the_score_just_above_the_threshold_is_capped_below_one_half(threshold: float):
-    score = rescaled_score(math.nextafter(threshold, 1.0), threshold)
+    score = calculate_score(math.nextafter(threshold, 1.0), threshold)
 
     assert score == 0.4999
 
 
 def test_a_threshold_of_one_never_divides_by_zero():
-    assert rescaled_score(1.0, 1.0) == 0.0
+    assert calculate_score(1.0, 1.0) == 0.0
 
 
 # --- the score and the flag ---------------------------------------------------------
@@ -92,17 +90,17 @@ def test_a_threshold_of_one_never_divides_by_zero():
 
 @pytest.mark.parametrize("threshold", SHIPPED_THRESHOLDS)
 def test_the_score_and_the_flag_agree_at_every_shipped_threshold(threshold: float):
-    alarms = [i / 100 for i in range(101)] + [
+    confidences = [i / 100 for i in range(101)] + [
         threshold,
         math.nextafter(threshold, 0.0),
         math.nextafter(threshold, 1.0),
     ]
 
-    for alarm in alarms:
-        result = outcome(alarm, threshold)
-        assert result.flagged == (result.rescaled_score < 0.5), alarm
+    for confidence in confidences:
+        result = outcome(confidence, threshold)
+        assert result.flagged == (result.score < 0.5), confidence
         # The form deepeval and promptfoo use: they pass at score >= threshold.
-        assert (not result.flagged) == (result.rescaled_score >= 0.5), alarm
+        assert (not result.flagged) == (result.score >= 0.5), confidence
 
 
 @pytest.mark.parametrize("threshold", SHIPPED_THRESHOLDS)
@@ -111,12 +109,12 @@ def test_at_the_tie_the_score_is_below_one_half_and_the_summary_is_flagged(
 ):
     result = outcome(threshold, threshold)
 
-    assert result.rescaled_score == 0.4999
+    assert result.score == 0.4999
     assert result.flagged is True
 
 
 @pytest.mark.parametrize(
-    ("alarm", "threshold", "flagged"),
+    ("confidence", "threshold", "flagged"),
     [
         (0.0, 0.90, False),
         (0.8999, 0.90, False),
@@ -130,17 +128,24 @@ def test_at_the_tie_the_score_is_below_one_half_and_the_summary_is_flagged(
         (1.0, 0.85, True),
     ],
 )
-def test_the_alarm_decides_as_it_always_did(
-    alarm: float, threshold: float, flagged: bool
+def test_the_flagging_step_decides_as_it_always_did(
+    confidence: float, threshold: float, flagged: bool
 ):
-    result = outcome(alarm, threshold)
+    result = outcome(confidence, threshold)
 
-    assert result.model_dump(exclude={"rescaled_score"}) == {
-        "score": alarm,
-        "level": "named",
-        "threshold": threshold,
+    assert result.model_dump(exclude={"score"}) == {
+        "highest_critical_confidence": confidence,
+        "threshold_for_flagging": threshold,
         "flagged": flagged,
     }
+
+
+def test_at_a_threshold_of_one_only_a_certain_problem_is_flagged():
+    below = outcome(math.nextafter(1.0, 0.0), 1.0)
+    at = outcome(1.0, 1.0)
+
+    assert (below.flagged, below.score) == (False, 0.5)
+    assert (at.flagged, at.score) == (True, 0.0)
 
 
 # --- what a pipeline run returns ----------------------------------------------------
@@ -149,8 +154,8 @@ def test_the_alarm_decides_as_it_always_did(
 def test_an_omission_run_has_the_score_and_no_extra_model_calls():
     result, _ = omissions.run(omissions.ALL_STAGES, omissions.flagged_script())
 
-    alarm = result.output("alarm", AlarmOutput)
-    assert alarm.rescaled_score == pytest.approx(0.25)
+    flagging = result.output("flagging", FlaggingOutput)
+    assert flagging.score == pytest.approx(0.25)
     assert [c.step for c in result.calls] == ["extract", "rank", "check", "refute"]
 
 
@@ -159,6 +164,6 @@ def test_a_commission_run_has_the_score_and_no_extra_model_calls():
 
     result, _ = commissions.run(commissions.ALL_STAGES, script)
 
-    alarm = result.output("alarm", AlarmOutput)
-    assert alarm.rescaled_score == pytest.approx(0.1667, abs=1e-4)
+    flagging = result.output("flagging", FlaggingOutput)
+    assert flagging.score == pytest.approx(0.1667, abs=1e-4)
     assert [c.step for c in result.calls] == ["commissions_check"]

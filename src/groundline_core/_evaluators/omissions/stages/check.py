@@ -3,7 +3,7 @@
 For each fact the model answers present, partial or absent, quotes the summary
 passage that records it (verified here), and gives a 0-100 confidence that the
 summary does not fully record it. score = confidence / 100, which is what the
-alarm thresholds apply to.
+threshold for flagging applies to.
 """
 
 from typing import Any, ClassVar

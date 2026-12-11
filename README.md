@@ -21,7 +21,7 @@ The default pipeline, the **all-Opus omission check**, runs six steps:
 3. **Check:** one call decides, for every fact, whether the summary records it (present, partial or absent), with a 0–100 confidence that it's missing.
 4. **Refute:** a second look at flagged facts. It can only clear a flag, and only with a verified quote from the summary.
 5. **Score:** counts and ratios of what's missing.
-6. **Alarm:** flag the summary when a critical fact is confidently missing. The alarm score is the highest missing confidence among critical facts still flagged, with partials at half weight.
+6. **Flagging:** flag the summary when a critical fact is confidently missing. The highest critical confidence is the highest missing confidence among critical facts still flagged, with partials at half weight.
 
 Every step uses Claude Opus 5.5. On 50 held-out notes from [OmissionBench](https://huggingface.co/datasets/ComposoAI/OmissionBench), with thresholds fixed in advance, it caught 16/50 omissions with 1/50 clean notes flagged, at about $0.21 per note. Those results hold only for the unchanged `omission_all_opus` preset. The report tells you whether a run used it.
 
@@ -29,7 +29,7 @@ The default commission pipeline, the **quick commission check**, runs three step
 
 1. **Commissions check:** one Claude Haiku 5.5 call lists the summary's claims that the source doesn't support. Each has the summary's own words, whether the source contradicts it or just doesn't say it, a 0–100 confidence that it's unsupported, and how much it would matter if it were wrong. A contradicted claim also gets the passage of the source that contradicts it.
 2. **Commissions refute:** a second look at the critical flags. It can only clear a flag, and only with a verified quote from the source. It is switched off in the preset.
-3. **Alarm:** flag the summary when a critical claim is confidently unsupported. The alarm score is the highest unsupported confidence among critical claims still flagged, and the one threshold level, `default`, is 0.85.
+3. **Flagging:** flag the summary when a critical claim is confidently unsupported. The highest critical confidence is the highest unsupported confidence among critical claims still flagged, and the threshold for flagging is 0.85.
 
 Measured on 172 held-out commission pairs (pre-registered), it caught 151, flagged 1 of 110 clean notes, and cost about $0.001 per note. It passed its pre-registered test. Those results hold only for the unchanged `commission_quick` preset.
 
@@ -42,7 +42,7 @@ groundline can also run the **lean commission check** (`commission_reverse_lean`
 1. **Commissions claims:** one call lists every claim the summary makes, each as a short statement with the summary's own words.
 2. **Commissions check:** one call judges each claim against the source as supported, unsupported or contradicted, with a confidence and a severity. Only a contradicted claim needs a quote from the source, and that quote must be found word for word.
 3. **Commissions refute:** a second look at every flagged claim, whatever its severity, which can only clear one, and only with a verified quote from the source.
-4. **Alarm:** as above, with its own threshold level, `default`, at 0.80.
+4. **Flagging:** as above, with its own threshold for flagging, 0.80.
 
 Measured on 172 commission pairs, it caught 166, flagged 0 of 110 clean notes, and cost about $0.14 and 19 seconds per note. It matched the exact preset's catches, but failed both of its pre-registered tests, a paired-score margin less than two pairs wide and a false-alarm limit on notes from other sources, so it isn't confirmed to that standard (see [ADR 0017](https://github.com/groundline-dev/groundline/blob/main/docs/adr/0017-the-commission-check-also-offers-lean.md)). Those results hold only for the unchanged `commission_reverse_lean` preset. The CLI's `commissions` command runs quick unless you pass `--preset commission_reverse_lean`.
 
@@ -99,7 +99,7 @@ Example report:
 ```
 Omission check   transcript.txt · note.txt
 Pipeline         omission_all_opus · clinical profile (validated preset)
-Result           FLAGGED (alarm 0.97 ≥ 0.90, strict)
+Result           FLAGGED (highest critical confidence 0.97 ≥ threshold for flagging 0.90)
 Omission score   0.15 (higher is better; below 0.5 is flagged)
 
 Not fully recorded (rank order):
@@ -147,7 +147,7 @@ Example report:
 ```
 Commission check  transcript.txt · note.txt
 Pipeline          commission_quick · clinical profile (validated preset)
-Result            FLAGGED (alarm 0.95 ≥ 0.85, default)
+Result            FLAGGED (highest critical confidence 0.95 ≥ threshold for flagging 0.85)
 Commission score  0.1667 (higher is better; below 0.5 is flagged)
 
 Not supported by the source (severity order):
@@ -239,7 +239,7 @@ curl -s http://127.0.0.1:8000/v1/omissions \
   "counts": {"total": 35, "present": 29, "partial": 3, "absent": 3},
   "metadata": {
     "pipeline": "omission_all_opus",
-    "alarm": {"score": 0.97, "threshold": 0.9, "level": "strict"},
+    "flagging": {"highest_critical_confidence": 0.97, "threshold_for_flagging": 0.9},
     "usage": {"calls": 4, "input_tokens": 31620, "output_tokens": 8140, "cost_usd": 0.29},
     "disclaimer": "groundline's results help a person review a summary. …"
   }
@@ -274,7 +274,7 @@ curl -s http://127.0.0.1:8000/v1/commissions \
   "counts": null,
   "metadata": {
     "pipeline": "commission_quick",
-    "alarm": {"score": 0.97, "threshold": 0.85, "level": "default"},
+    "flagging": {"highest_critical_confidence": 0.97, "threshold_for_flagging": 0.85},
     "usage": {"calls": 1, "input_tokens": 714, "output_tokens": 174, "cost_usd": 0.0001584},
     "disclaimer": "groundline's results help a person review a summary. …"
   }
@@ -299,11 +299,11 @@ Both endpoints return `evaluation_type` (`omissions` or `commissions`), `flagged
 | `evidence_found` | Whether `source_evidence` appears in the source word for word, ignoring case, punctuation and spacing. `true` means verified. `false` only means it couldn't be matched, which a reworded quote or markup in the source, such as a scribe's `<UNSURE>` tags, can cause, so check it by eye rather than assuming it was invented. `null` when there is no evidence. |
 | `explanation` | A fixed sentence for each type and verdict, with no text from the source or summary in it. Use the other fields for the details. |
 
-`counts` is the facts found in the source and how many were present, partial or absent; it is `null` for a check that doesn't count facts, such as the commission check. `metadata` is how the check ran: `pipeline` is the validated preset, `alarm` is the alarm score, threshold and level behind the flag, and `usage` is the model calls the check made and what they cost. `metadata.disclaimer` is the [Disclaimer](#disclaimer), to show next to the result.
+`counts` is the facts found in the source and how many were present, partial or absent; it is `null` for a check that doesn't count facts, such as the commission check. `metadata` is how the check ran: `pipeline` is the validated preset, `flagging` is the highest critical confidence and the threshold for flagging behind the flag, and `usage` is the model calls the check made and what they cost. `metadata.disclaimer` is the [Disclaimer](#disclaimer), to show next to the result.
 
 ### Scores
 
-`score` runs from 0 to 1, and higher is better, for both checks. A summary is flagged exactly when its score is below 0.5, and passes at 0.5 or above, so tools such as DeepEval can use their default cut of 0.5. The alarm still decides the flag: the score is the alarm score turned around and rescaled around the alarm's threshold. The CLI report and Python's `result.score` show the same score, and `--json` has it as the alarm's `rescaled_score`.
+`score` runs from 0 to 1, and higher is better, for both checks. A summary is flagged exactly when its score is below 0.5, and passes at 0.5 or above, so tools such as DeepEval can use their default cut of 0.5. The flagging step still decides the flag: the score is the highest critical confidence flipped and rescaled around the threshold for flagging. The CLI report and Python's `result.score` show the same score, and `--json` has it as the flagging step's `score`.
 
 A score shows whether a critical problem was found, not how good the summary is overall, and it belongs to the preset that produced it. A commission flag means a claim wasn't found in the source, for a reviewer to check. When nothing critical is found the score is 1. That includes a source with no facts, where `counts.total` is 0 and only the extract call is charged.
 
@@ -349,7 +349,7 @@ make aws-destroy   # when you're done
 
 ## Pipelines, presets and profiles
 
-- **A pipeline spec** says how to check: which steps run, which implementation does each (for example `check.llm_batch`), whether each step is on, and each step's settings, such as model, effort and thresholds. Specs are YAML or JSON. Every spec is validated before any model call, and the validation reports every problem at once.
+- **A pipeline spec** says how to check: which steps run, which implementation does each (for example `check.llm_batch`), whether each step is on, and each step's settings, such as model, effort and the threshold for flagging. Specs are YAML or JSON. Every spec is validated before any model call, and the validation reports every problem at once.
 - **A preset** is a validated spec that ships with groundline. [`omission_all_opus`](https://github.com/groundline-dev/groundline/blob/main/src/groundline_core/presets/omission_all_opus.yaml) is the default; the commission presets are [`commission_quick`](https://github.com/groundline-dev/groundline/blob/main/src/groundline_core/presets/commission_quick.yaml) and [`commission_reverse_lean`](https://github.com/groundline-dev/groundline/blob/main/src/groundline_core/presets/commission_reverse_lean.yaml).
 - **A domain profile** says what matters in a domain: the prompts for each step and the severity rubric, in a folder with a `profile.yaml`. It can also add a disclaimer sentence to the [Disclaimer](#disclaimer). [`clinical`](https://github.com/groundline-dev/groundline/tree/main/src/groundline_core/profiles/clinical/) is built in. A new domain, such as finance, needs a new profile folder, not code changes.
 

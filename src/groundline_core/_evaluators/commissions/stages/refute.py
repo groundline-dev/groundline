@@ -7,7 +7,7 @@ worse. With nothing to send there is no call.
 
 `commissions_refute.llm` (the quick preset's, switched off there) sends only the
 critical commissions, renumbered q1, q2, ...: the others are left alone, since only
-critical ones move the alarm. `commissions_refute.llm_flagged` (the lean preset's)
+critical ones affect flagging. `commissions_refute.llm_flagged` (the lean preset's)
 sends every commission under the id and statement the claims step gave it, as
 omission-pipeline's reverse pipeline does.
 """

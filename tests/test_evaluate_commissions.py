@@ -10,7 +10,7 @@ from groundline_core import (
 )
 from groundline_core._core import PipelineSpec, SpecError, with_settings
 from groundline_core._evaluate import default_registry
-from groundline_core._evaluators.models import AlarmOutput
+from groundline_core._evaluators.models import FlaggingOutput
 from tests.commissions_helpers import (
     DOSE,
     EXAM,
@@ -43,7 +43,7 @@ def test_the_quick_preset_is_built_in():
     assert [s.step for s in PRESET.stages] == [
         "commissions_check",
         "commissions_refute",
-        "alarm",
+        "flagging",
     ]
 
 
@@ -53,13 +53,13 @@ def test_the_preset_switches_refute_off():
     assert refute.enabled is False
 
 
-def test_the_registry_has_both_evaluators_and_one_shared_alarm_step():
+def test_the_registry_has_both_evaluators_and_one_shared_flagging_step():
     registry = default_registry()
 
-    assert registry.steps().count("alarm") == 1
-    assert registry.implementations("alarm") == [
-        "alarm.critical_max",
-        "alarm.critical_unsupported_max",
+    assert registry.steps().count("flagging") == 1
+    assert registry.implementations("flagging") == [
+        "flagging.critical_max",
+        "flagging.critical_unsupported_max",
     ]
     assert registry.implementations("commissions_claims") == ["commissions_claims.llm"]
     assert registry.implementations("commissions_check") == [
@@ -79,7 +79,7 @@ def test_an_unchanged_run_is_the_validated_preset():
     assert result.warnings == []
     assert result.pipeline == "commission_quick"
     assert result.profile == "clinical"
-    assert result.run.output("alarm", AlarmOutput).flagged is True
+    assert result.run.output("flagging", FlaggingOutput).flagged is True
 
 
 def test_the_result_reports_the_commission_check_without_stage_outputs():
@@ -88,10 +88,9 @@ def test_the_result_reports_the_commission_check_without_stage_outputs():
     assert result.evaluation_type == "commissions"
     assert result.flagged is True
     assert result.score == pytest.approx(0.1667, abs=1e-4)
-    assert result.alarm.model_dump() == {
-        "score": 0.95,
-        "threshold": 0.85,
-        "level": "default",
+    assert result.flagging.model_dump() == {
+        "highest_critical_confidence": 0.95,
+        "threshold_for_flagging": 0.85,
     }
     assert result.counts is None
     assert [(f.type, f.verdict, f.statement) for f in result.findings] == [
@@ -101,10 +100,10 @@ def test_the_result_reports_the_commission_check_without_stage_outputs():
     assert result.usage.calls == 1
 
 
-def test_choosing_the_named_level_is_still_the_validated_preset():
-    spec = with_settings(PRESET, "alarm", level="default")
+def test_changing_the_threshold_for_flagging_is_not_the_validated_preset():
+    spec = with_settings(PRESET, "flagging", threshold_for_flagging=0.9)
 
-    assert evaluate_with(spec).validated_preset == "commission_quick"
+    assert evaluate_with(spec).validated_preset is None
 
 
 def test_changing_the_model_is_not_the_validated_preset():
@@ -114,7 +113,8 @@ def test_changing_the_model_is_not_the_validated_preset():
 
     assert result.validated_preset is None
     assert any(
-        "the alarm thresholds were calibrated for commission_quick" in w
+        "the flagging step's threshold_for_flagging was calibrated for commission_quick"
+        in w
         for w in result.warnings
     )
 
@@ -151,8 +151,8 @@ def test_evaluators_can_be_registered_in_any_order_or_alone(order: str):
     for register in registries:
         register(registry)
 
-    assert registry.steps().count("alarm") == 1
-    assert "alarm.critical_unsupported_max" in registry.implementations("alarm")
+    assert registry.steps().count("flagging") == 1
+    assert "flagging.critical_unsupported_max" in registry.implementations("flagging")
 
 
 # --- the lean preset -------------------------------------------------------------
@@ -165,14 +165,14 @@ def evaluate_lean(spec: PipelineSpec = LEAN_PRESET):
     return asyncio.run(evaluate(SOURCE, SUMMARY, spec=spec, client=client))
 
 
-def test_the_lean_preset_is_built_in_with_its_three_stages_and_alarm():
+def test_the_lean_preset_is_built_in_with_its_three_stages_and_flagging():
     assert "commission_reverse_lean" in builtin_presets()
     assert LEAN_PRESET.profile == "clinical"
     assert [(s.step, s.implementation, s.enabled) for s in LEAN_PRESET.stages] == [
         ("commissions_claims", "commissions_claims.llm", True),
         ("commissions_check", "commissions_check.llm_support", True),
         ("commissions_refute", "commissions_refute.llm_flagged", True),
-        ("alarm", "alarm.critical_unsupported_max", True),
+        ("flagging", "flagging.critical_unsupported_max", True),
     ]
 
 
@@ -183,9 +183,9 @@ def test_the_lean_preset_uses_only_opus():
 
 
 def test_the_lean_preset_has_its_own_threshold_not_quicks():
-    alarm = next(s for s in LEAN_PRESET.stages if s.step == "alarm")
+    flagging = next(s for s in LEAN_PRESET.stages if s.step == "flagging")
 
-    assert alarm.settings == {"thresholds": {"default": 0.80}, "level": "default"}
+    assert flagging.settings == {"threshold_for_flagging": 0.80}
 
 
 def test_an_unchanged_lean_run_is_its_validated_preset():
@@ -193,8 +193,12 @@ def test_an_unchanged_lean_run_is_its_validated_preset():
 
     assert result.validated_preset == "commission_reverse_lean"
     assert result.warnings == []
-    alarm = result.run.output("alarm", AlarmOutput)
-    assert (alarm.score, alarm.threshold, alarm.flagged) == (0.95, 0.80, True)
+    flagging = result.run.output("flagging", FlaggingOutput)
+    assert (
+        flagging.highest_critical_confidence,
+        flagging.threshold_for_flagging,
+        flagging.flagged,
+    ) == (0.95, 0.80, True)
 
 
 def test_lean_refute_after_the_quick_check_is_rejected_before_any_call():

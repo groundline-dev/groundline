@@ -25,13 +25,14 @@ class CommissionsResponse:
     """
     Attributes:
         evaluation_type (Literal['commissions']): Which check made this response: `omissions` or `commissions`.
-        flagged (bool): Whether the alarm score reached the threshold.
+        flagged (bool): Whether the highest critical confidence reached the threshold for flagging.
         score (float): From 0 to 1. Higher is better. A score below 0.5 means the summary is
-            flagged, and a summary passes at 0.5 or above; the flag is exactly the
-            alarm's. The score is the alarm score turned around and rescaled around the
-            alarm's threshold. A flag means a claim wasn't found in the source, for
-            a reviewer to check; the score doesn't say how good the summary is overall.
-            A summary with no claims the source fails to support scores 1.
+            flagged, and a summary passes at 0.5 or above; the flag is exactly
+            the flagging step's. The score is the highest critical confidence turned
+            around and rescaled around the threshold for flagging. A flag means a claim
+            wasn't found in the source, for a reviewer to check; the score doesn't say how
+            good the summary is overall. A summary with no claims the source fails to support
+            scores 1.
         findings (list[Finding]): The claims in the summary that the source doesn't support, most important
             first.
         counts (Counts | None): How many of the source's facts the summary records, fully, partly or not at

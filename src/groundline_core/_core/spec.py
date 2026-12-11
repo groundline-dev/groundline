@@ -254,20 +254,15 @@ def build_pipeline(
 def pipeline_fingerprint(pipeline: Pipeline) -> str:
     """Identifies what a pipeline does, so two pipelines can be compared.
 
-    Covers each stage's implementation, version, on/off state and settings
-    (except selectable ones, such as which alarm level to use), plus the profile
-    texts the stages use and the profile's placeholders. Names aren't included:
-    a renamed copy that does the same thing has the same fingerprint.
+    Covers each stage's implementation, version, on/off state and settings, plus
+    the profile texts the stages use and the profile's placeholders. Names aren't
+    included: a renamed copy that does the same thing has the same fingerprint.
     """
     stages: list[dict[str, Any]] = []
     texts: dict[str, str] = {}
     for stage in pipeline.stages:
         impl = stage.implementation
-        settings = {
-            name: value
-            for name, value in impl.model_dump(mode="json").items()
-            if name not in impl.selectable_settings
-        }
+        settings = impl.model_dump(mode="json")
         stages.append(
             {
                 "step": stage.step,

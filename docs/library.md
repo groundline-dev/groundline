@@ -62,7 +62,7 @@ print(result.flagged, result.score)  # for example: True 0.15
 for finding in result.findings:
     print(finding.severity, finding.verdict, finding.confidence, finding.statement)
 print(result.counts)  # for example: total=35 present=29 partial=3 absent=3
-print(result.alarm)  # for example: score=0.97 threshold=0.9 level='strict'
+print(result.flagging)  # highest_critical_confidence=0.97 threshold_for_flagging=0.9
 print(result.validated_preset)  # "omission_all_opus", or None for a changed pipeline
 print(result.usage.cost_usd)
 ```
@@ -136,9 +136,9 @@ asyncio.run(main())
 
 ### What the result holds
 
-The fields mean what the API's do (see [Findings](../README.md#findings) and [Scores](../README.md#scores)), and `None` stands for the API's `null`. What the API puts in `metadata` is in separate fields in Python: `alarm`, `usage`, `pipeline` (the name of the pipeline that ran), `validated_preset` (the preset it matched) and `disclaimer` (the [Disclaimer](../README.md#disclaimer), to show with the result). `result.run` holds every step's output for inspection; its shape follows the pipeline's steps and may change without notice.
+The fields mean what the API's do (see [Findings](../README.md#findings) and [Scores](../README.md#scores)), and `None` stands for the API's `null`. What the API puts in `metadata` is in separate fields in Python: `flagging`, `usage`, `pipeline` (the name of the pipeline that ran), `validated_preset` (the preset it matched) and `disclaimer` (the [Disclaimer](../README.md#disclaimer), to show with the result). `result.run` holds every step's output for inspection; its shape follows the pipeline's steps and may change without notice.
 
-A check can take a while, because it makes several model calls, and stops with `ModelTimeoutError` at its time limit: 120 seconds, unless `GROUNDLINE_CHECK_TIMEOUT_SECONDS` in the environment or the `env_file` says otherwise. A spec has to make one full check: the alarm step, plus the steps one check's findings come from. Anything else raises `SpecError` before the Anthropic API key is looked up or a model is called. `evaluate` and `evaluate_sync` also accept `profile`, `cache` and `registry`, but those take internal types, so they aren't part of the public interface yet.
+A check can take a while, because it makes several model calls, and stops with `ModelTimeoutError` at its time limit: 120 seconds, unless `GROUNDLINE_CHECK_TIMEOUT_SECONDS` in the environment or the `env_file` says otherwise. A spec has to make one full check: the flagging step, plus the steps one check's findings come from. Anything else raises `SpecError` before the Anthropic API key is looked up or a model is called. `evaluate` and `evaluate_sync` also accept `profile`, `cache` and `registry`, but those take internal types, so they aren't part of the public interface yet.
 
 ## The Anthropic API key
 
@@ -266,7 +266,7 @@ Import from `groundline_core` itself. Its names, and the documented fields of th
 | `DEFAULT_PRESET`, `DEFAULT_COMMISSIONS_PRESET`, `CommissionPreset` | The default omission and commission presets, and the commission presets' names as a type. |
 | `PipelineSpec` | A pipeline spec, as `load_preset` returns it. |
 | `ModelClient`, `ModelReply` | What a model client implements (an async `complete(prompt, *, model, effort, max_tokens)`), and what it returns. |
-| `EvaluationResult`, `Finding`, `Counts`, `Alarm`, `Usage` | The result and its parts. |
+| `EvaluationResult`, `Finding`, `Counts`, `Flagging`, `Usage` | The result and its parts. |
 | `GroundlineError`, `SetupError`, `SpecError`, `ProfileError`, `MissingAPIKeyError`, `APIKeyRejectedError`, `SettingsError`, `InvalidInputError`, `ModelFailureError`, `ModelTimeoutError` | What a check raises (see [Errors](#errors)). |
 | `EvaluationType`, `Severity` | The types of `evaluation_type` (`omissions` or `commissions`) and of a finding's `severity` (`critical`, `supporting` or `peripheral`). |
 

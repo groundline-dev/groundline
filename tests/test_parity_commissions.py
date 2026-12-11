@@ -5,7 +5,7 @@ One recorded run of the quick check on a note with a planted commission (a hedge
 is replayed through groundline's `commission_quick` preset. The recorded prompt
 was built from omission-pipeline's own prompt file, not by groundline. groundline
 must send it byte for byte, with the same model and effort, and reach the same
-commission and alarm from the recorded reply. If this passes, the measured results
+commission and flagging from the recorded reply. If this passes, the measured results
 apply to groundline's preset. See the fixture's ATTRIBUTION.md.
 
 The expected results were checked by hand against the transcript. They come from
@@ -30,7 +30,7 @@ from groundline_core import (
     load_preset,
 )
 from groundline_core._evaluators.commissions.models import CommissionsRefuteOutput
-from groundline_core._evaluators.models import AlarmOutput
+from groundline_core._evaluators.models import FlaggingOutput
 from tests.fakes import FakeClient
 
 FIXTURE = (
@@ -85,12 +85,12 @@ def test_reaches_the_same_issues(replay: tuple[EvaluationResult, FakeClient]):
     assert refute.cleared == []
 
 
-def test_flags_the_note_at_the_default_level(
+def test_flags_the_note_at_0_85(
     replay: tuple[EvaluationResult, FakeClient],
 ):
     result, _ = replay
 
-    alarm = result.run.output("alarm", AlarmOutput)
-    # The recorded run predates the rescaled score, which has its own tests.
-    assert alarm.model_dump(exclude={"rescaled_score"}) == EXPECTED["alarm"]
+    flagging = result.run.output("flagging", FlaggingOutput)
+    # The recorded run predates the score, which has its own tests.
+    assert flagging.model_dump(exclude={"score"}) == EXPECTED["flagging"]
     assert result.validated_preset == "commission_quick"

@@ -69,7 +69,10 @@ def test_a_flagged_summary_answers_200_with_its_commissions_most_important_first
     assert metadata.pop("usage")["calls"] == 1
     assert metadata == {
         "pipeline": DEFAULT_COMMISSIONS_PRESET,
-        "alarm": {"score": 0.95, "threshold": 0.85, "level": "default"},
+        "flagging": {
+            "highest_critical_confidence": 0.95,
+            "threshold_for_flagging": 0.85,
+        },
         "disclaimer": clinical_disclaimer(),
     }
     assert [(f["statement"], f["verdict"]) for f in body["findings"]] == [
@@ -92,7 +95,7 @@ def test_the_response_has_only_the_documented_fields():
         "counts",
         "metadata",
     }
-    assert set(body["metadata"]) == {"pipeline", "alarm", "usage", "disclaimer"}
+    assert set(body["metadata"]) == {"pipeline", "flagging", "usage", "disclaimer"}
     assert set(body["findings"][0]) == {
         "type",
         "severity",
@@ -114,10 +117,9 @@ def test_a_summary_with_nothing_unsupported_is_not_flagged():
     assert response.status_code == 200
     body = response.json()
     assert body["flagged"] is False
-    assert body["metadata"]["alarm"] == {
-        "score": 0.0,
-        "threshold": 0.85,
-        "level": "default",
+    assert body["metadata"]["flagging"] == {
+        "highest_critical_confidence": 0.0,
+        "threshold_for_flagging": 0.85,
     }
     assert body["score"] == 1.0
     assert body["findings"] == []
@@ -153,11 +155,15 @@ def test_a_quote_that_isnt_in_the_source_at_all_is_not_found():
     assert found["evidence_found"] is False
 
 
-def test_each_endpoint_describes_its_own_alarm_score():
+def test_each_endpoint_describes_its_own_highest_critical_confidence():
     schemas = app.openapi()["components"]["schemas"]
 
-    omissions = schemas["OmissionsAlarm"]["properties"]["score"]["description"]
-    commissions = schemas["CommissionsAlarm"]["properties"]["score"]["description"]
+    omissions = schemas["OmissionsFlagging"]["properties"][
+        "highest_critical_confidence"
+    ]["description"]
+    commissions = schemas["CommissionsFlagging"]["properties"][
+        "highest_critical_confidence"
+    ]["description"]
 
     assert "half weight" in omissions
     assert "commissions" in commissions and "half weight" not in commissions
@@ -375,7 +381,10 @@ def test_a_finished_check_is_logged_without_its_input(
         http.post("/v1/commissions", json=check(source=SOURCE + "\n" + SECRET))
 
     (line,) = [r.getMessage() for r in caplog.records if "checked" in r.getMessage()]
-    assert line.startswith("checked a summary: FLAGGED (alarm 0.95 ≥ 0.85, default)")
+    assert line.startswith(
+        "checked a summary: FLAGGED (highest critical confidence 0.95 ≥ "
+        "threshold for flagging 0.85)"
+    )
     assert "· 2 commissions · $0." in line and "1 calls" in line
     assert "Motrin" not in line
     assert "tenofovir" not in caplog.text  # at any level, from any logger
@@ -417,9 +426,12 @@ def test_the_lean_preset_answers_in_the_same_shape_with_its_own_metadata():
         None,
     )
     metadata = body["metadata"]
-    assert set(metadata) == {"pipeline", "alarm", "usage", "disclaimer"}
+    assert set(metadata) == {"pipeline", "flagging", "usage", "disclaimer"}
     assert metadata["pipeline"] == LEAN
-    assert metadata["alarm"] == {"score": 0.95, "threshold": 0.8, "level": "default"}
+    assert metadata["flagging"] == {
+        "highest_critical_confidence": 0.95,
+        "threshold_for_flagging": 0.8,
+    }
     assert metadata["usage"]["calls"] == 3
     assert client is not None
     assert {r.model for r in client.requests} == {"claude-opus-5-5"}
@@ -438,7 +450,7 @@ def test_the_lean_preset_answers_in_the_same_shape_with_its_own_metadata():
 def test_the_score_is_rescaled_around_the_presets_own_threshold(
     preset: str, flagged: bool, score: float
 ):
-    # The same 0.82 alarm score passes quick's 0.85 but reaches lean's 0.80.
+    # The same confidence of 0.82 passes quick's 0.85 but reaches lean's 0.80.
     if preset == LEAN:
         dose = {**DOSE_CONTRADICTED, "not_supported_confidence": 82}
         use_client(
@@ -450,7 +462,7 @@ def test_the_score_is_rescaled_around_the_presets_own_threshold(
 
     body = http.post("/v1/commissions", json=check(preset=preset)).json()
 
-    assert body["metadata"]["alarm"]["score"] == 0.82
+    assert body["metadata"]["flagging"]["highest_critical_confidence"] == 0.82
     assert body["flagged"] is flagged
     assert body["score"] == pytest.approx(score, abs=1e-4)
 

@@ -1,6 +1,6 @@
 """Contains all the data models used in inputs/outputs"""
 
-from .commissions_alarm import CommissionsAlarm
+from .commissions_flagging import CommissionsFlagging
 from .commissions_metadata import CommissionsMetadata
 from .commissions_request import CommissionsRequest
 from .commissions_request_preset import CommissionsRequestPreset
@@ -14,7 +14,7 @@ from .finding_verdict import FindingVerdict
 from .get_health_response_get_health import GetHealthResponseGetHealth
 from .get_ready_response_get_ready import GetReadyResponseGetReady
 from .invalid_request_body import InvalidRequestBody
-from .omissions_alarm import OmissionsAlarm
+from .omissions_flagging import OmissionsFlagging
 from .omissions_metadata import OmissionsMetadata
 from .omissions_request import OmissionsRequest
 from .omissions_response import OmissionsResponse
@@ -22,7 +22,7 @@ from .problem import Problem
 from .usage import Usage
 
 __all__ = (
-    "CommissionsAlarm",
+    "CommissionsFlagging",
     "CommissionsMetadata",
     "CommissionsRequest",
     "CommissionsRequestPreset",
@@ -36,7 +36,7 @@ __all__ = (
     "GetHealthResponseGetHealth",
     "GetReadyResponseGetReady",
     "InvalidRequestBody",
-    "OmissionsAlarm",
+    "OmissionsFlagging",
     "OmissionsMetadata",
     "OmissionsRequest",
     "OmissionsResponse",

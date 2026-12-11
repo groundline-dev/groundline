@@ -185,7 +185,7 @@ def test_a_flagged_summary_comes_back_as_a_result(
     assert len(result.findings) == check.flagged_finding_count
     assert result.findings[0].statement
     assert result.metadata.pipeline == check.pipeline
-    assert result.metadata.alarm.score > 0
+    assert result.metadata.flagging.highest_critical_confidence > 0
     assert result.metadata.usage.calls == len(sent) > 0
     assert result.metadata.disclaimer == clinical_disclaimer()
 
@@ -207,7 +207,7 @@ def test_a_summary_that_is_not_flagged_comes_back_as_a_result(
     assert result.flagged is False
     assert result.score == 1.0
     assert len(result.findings) == check.not_flagged_finding_count
-    assert result.metadata.alarm.score == 0.0
+    assert result.metadata.flagging.highest_critical_confidence == 0.0
 
 
 @pytest.mark.parametrize("method", ["health", "ready"])
