@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from tests import aws_fakes
-from tests.test_aws_access_modes import checkout, invoke, stub_children
+from tests.test_aws_access_modes import UPGRADE, checkout, invoke, stub_children
 
 __all__ = ["checkout"]  # the fixture, which pytest finds by its name here
 
@@ -60,9 +60,9 @@ def calls(world: dict[str, Any], *command: str) -> list[list[str]]:
 
 def test_the_wizard_saves_a_lasting_deployment_with_no_time_limit(checkout: Path):
     stub_children(checkout)
-    # Project, name, email, lasting, budget (default), access (default), and
-    # no Anthropic API key to paste.
-    answers = "\nstaging\nalerts@example.com\n2\n\n\n\n"
+    # On main, the guess is lasting. Name staging, Enter keeps the rest, and no
+    # Anthropic API key to paste.
+    answers = "2\nstaging\n\n\n"
     world = aws_fakes.new_world(parameter_exists=False)
 
     result, _ = invoke(checkout, "aws-up", world, answers)
@@ -74,29 +74,45 @@ def test_the_wizard_saves_a_lasting_deployment_with_no_time_limit(checkout: Path
     assert 'budget_amount = "35"' in saved
     # Callers from anywhere need to reach a lasting deployment.
     assert 'access_mode = "unrestricted"' in saved
-    assert "about $18 a month" in result.stdout
     assert "monthly spend limit" in result.stdout
 
 
 def test_the_wizard_saves_nothing_if_stopped_after_the_lifetime(checkout: Path):
-    result, _ = invoke(
-        checkout, "aws-up", aws_fakes.new_world(), "\nstaging\nalerts@example.com\n2\n"
-    )
+    # Change the lifetime, then no answer to the summary.
+    result, _ = invoke(checkout, "aws-up", aws_fakes.new_world(), "4\n1\n")
 
     assert result.returncode != 0
     assert not (checkout / "infra/terraform.tfvars").exists()
 
 
-def test_a_disposable_deployment_is_the_default(checkout: Path):
+def test_an_unrecognized_lifetime_stops_aws_up_and_leaves_the_file_alone(
+    checkout: Path,
+):
+    stub_children(checkout)
+    lasting(checkout, lifetime="lastng")
+    tfvars = checkout / "infra/terraform.tfvars"
+    before = tfvars.read_text()
+
+    result, _ = invoke(checkout, "aws-up", aws_fakes.new_world(), "\n\n\n")
+
+    assert result.returncode != 0
+    assert "Unrecognized lifetime: lastng" in result.stderr
+    assert tfvars.read_text() == before
+
+
+def test_a_disposable_deployment_saves_its_time_limit_and_default_budget(
+    checkout: Path,
+):
     stub_children(checkout)
 
-    result, _ = invoke(
-        checkout, "aws-up", aws_fakes.new_world(), "\nalice\nalerts@example.com\n\n\n\n"
-    )
+    # Change the lifetime to disposable; Enter keeps the rest and the key.
+    result, _ = invoke(checkout, "aws-up", aws_fakes.new_world(), "4\n1\n\n\n")
 
     assert result.returncode == 0, result.stdout + result.stderr
     saved = (checkout / "infra/terraform.tfvars").read_text()
     assert 'lifetime = "disposable"' in saved
+    assert 'access_mode = "restricted"' in saved
+    assert "auto_terminate_hours" not in saved.replace("# auto_terminate_hours", "")
     assert "budget_amount" not in saved
 
 
@@ -122,7 +138,7 @@ def test_a_folder_holding_a_lasting_deployment_refuses_another_project(checkout:
     result, world = invoke(checkout, "aws-deploy", aws_fakes.new_world())
 
     assert result.returncode != 0
-    assert "in account 999999999999" in result.stderr
+    assert "in account 999999999999" in aws_fakes.flat(result.stderr)
     assert not any("plan" in call for call in world["calls"])
 
 
@@ -148,7 +164,9 @@ def test_a_disposable_deployment_in_another_project_doesnt_block_a_lasting_one(
     lasting(checkout)
     held(checkout, "alice", "disposable", account="999999999999")
 
-    result, _ = invoke(checkout, "aws-deploy", aws_fakes.new_world(outputs=RUNNING))
+    result, _ = invoke(
+        checkout, "aws-deploy", aws_fakes.new_world(outputs=RUNNING), UPGRADE
+    )
 
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -157,7 +175,9 @@ def test_the_folder_still_deploys_its_own_lasting_deployment(checkout: Path):
     lasting(checkout)
     held(checkout, "staging", "lasting")
 
-    result, _ = invoke(checkout, "aws-deploy", aws_fakes.new_world(outputs=RUNNING))
+    result, _ = invoke(
+        checkout, "aws-deploy", aws_fakes.new_world(outputs=RUNNING), UPGRADE
+    )
 
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -204,7 +224,7 @@ def test_an_upgrade_takes_a_snapshot_first_and_keeps_only_the_newest(checkout: P
         outputs=RUNNING, snapshots=["snap-old"], newer_commit=True
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     [created] = calls(world, "ec2", "create-snapshot")
@@ -232,7 +252,7 @@ def test_a_disposable_upgrade_takes_no_snapshot(checkout: Path):
         outputs={"instance_id": "i-test", "auto_terminate_hours": "8"}
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert not calls(world, "ec2", "create-snapshot")
@@ -247,7 +267,7 @@ def test_a_failed_snapshot_stops_the_upgrade(checkout: Path):
         snapshot_create_error="SnapshotLimitExceeded",
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode != 0
     assert "couldn't take a snapshot" in result.stderr
@@ -263,10 +283,12 @@ def test_a_snapshot_that_doesnt_complete_keeps_the_older_one_and_stops(
         outputs=RUNNING, snapshots=["snap-old"], newer_commit=True, snapshot_fails=True
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode != 0
-    assert "didn't complete, so the server wasn't changed" in result.stderr
+    assert "didn't complete, so the server wasn't changed" in aws_fakes.flat(
+        result.stderr
+    )
     assert "snap-old" in world["snapshots"]
     assert not calls(world, "ec2", "delete-snapshot")
     assert not any("server/apply" in c["script"] for c in world["commands"])
@@ -281,13 +303,13 @@ def test_a_retry_upgrades_only_once_the_earlier_runs_snapshot_completes(
     world = aws_fakes.new_world(
         outputs=RUNNING, snapshots=["snap-old"], newer_commit=True, snapshot_fails=True
     )
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
     assert result.returncode != 0
     started = "snap-00000000000000002"
     assert world["snapshot_states"][started] == "pending"
 
     # The snapshot is still pending: the retry waits for it again, and stops.
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode != 0
     assert f"Finishing the snapshot {started}" in result.stdout
@@ -296,7 +318,7 @@ def test_a_retry_upgrades_only_once_the_earlier_runs_snapshot_completes(
 
     # Once it completes, the retry upgrades.
     world["snapshot_fails"] = False
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert len(calls(world, "ec2", "create-snapshot")) == 1
@@ -329,7 +351,7 @@ def test_a_deploy_checks_the_server_is_free_before_changing_anything(
         newer_commit=True,
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "no other deploy is changing it" in result.stdout
@@ -368,8 +390,9 @@ def test_an_upgrade_still_running_stops_a_retry_before_anything_changes(
     result, world = invoke(checkout, "aws-deploy", world)
 
     assert result.returncode != 0
-    assert "another deploy is still changing the server" in result.stderr
-    assert "so nothing was changed" in result.stderr
+    shown = aws_fakes.flat(result.stderr)
+    assert "another deploy is still changing the server" in shown
+    assert "so nothing was changed" in shown
     assert not any(call[0] == "terraform" and "plan" in call for call in world["calls"])
     assert not calls(world, "ec2", "create-snapshot")
     assert world["snapshots"] == ["snap-old"]
@@ -381,9 +404,15 @@ def test_a_server_that_isnt_running_isnt_checked(checkout: Path, state: str):
     lasting(checkout)
     world = aws_fakes.new_world(outputs=RUNNING, existing={"i-test": state})
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
-    assert result.returncode == 0, result.stdout + result.stderr
+    # A stopped server stops the deploy before anything changes; a terminated
+    # one gets a new server.
+    if state == "stopped":
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "staging's server (i-test) is stopped" in result.stderr
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
     assert not any(is_check(" ".join(call)) for call in world["calls"])
 
 
@@ -396,17 +425,18 @@ def test_a_snapshot_that_completes_after_its_run_stopped_is_the_only_one_kept(
     world = aws_fakes.new_world(
         outputs=RUNNING, snapshots=["snap-old"], newer_commit=True, snapshot_fails=True
     )
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
     assert result.returncode != 0
     started = "snap-00000000000000002"
     world["snapshot_states"][started] = "completed"
     world["snapshot_fails"] = False
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert f"kept {started}, which holds the data from before aaaaaaa" in result.stdout
-    assert "deleted the older snapshot snap-old" in result.stdout
+    shown = aws_fakes.flat(result.stdout)
+    assert f"kept {started}, which holds the data from before aaaaaaa" in shown
+    assert "deleted the older snapshot snap-old" in shown
     assert world["snapshots"] == [started]
     assert len(calls(world, "ec2", "create-snapshot")) == 1
     assert any("server/apply" in c["script"] for c in world["commands"])
@@ -426,7 +456,7 @@ def test_a_snapshot_that_cant_be_deleted_when_one_is_kept_is_reported(
         snapshot_delete_errors=["snap-older"],
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "couldn't delete the older snapshot snap-older" in result.stderr
@@ -449,7 +479,7 @@ def test_a_snapshot_that_failed_is_taken_again(checkout: Path, snapshots: list[s
         newer_commit=True,
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert len(calls(world, "ec2", "create-snapshot")) == 1
@@ -473,14 +503,13 @@ def test_a_run_that_keeps_the_snapshot_deletes_an_unfinished_one(
         snapshot_states={"snap-left": state},
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert not calls(world, "ec2", "create-snapshot")
-    assert "kept snap-old, which holds the data from before aaaaaaa" in result.stdout
-    assert "deleted snap-left, an unfinished snapshot an earlier run left" in (
-        result.stdout
-    )
+    shown = aws_fakes.flat(result.stdout)
+    assert "kept snap-old, which holds the data from before aaaaaaa" in shown
+    assert "deleted snap-left, an unfinished snapshot an earlier run left" in shown
     assert world["snapshots"] == ["snap-old"]
     assert any("server/apply" in c["script"] for c in world["commands"])
 
@@ -497,7 +526,7 @@ def test_an_unfinished_snapshot_that_cant_be_deleted_stops_the_upgrade(
         snapshot_delete_errors=["snap-left"],
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode != 0
     assert "couldn't delete snap-left" in result.stderr
@@ -565,7 +594,7 @@ def test_a_new_server_on_kept_data_gets_a_snapshot_before_terraform_makes_it(
     assert not any("server/apply" in c["script"] for c in world["commands"])
 
 
-def test_cancelling_the_server_plan_takes_no_snapshot(checkout: Path):
+def test_canceling_the_server_plan_takes_no_snapshot(checkout: Path):
     lasting(checkout)
     world = aws_fakes.new_world(
         outputs=RUNNING,
@@ -613,7 +642,7 @@ def test_kept_data_with_no_snapshot_yet_gets_one(checkout: Path):
     lasting(checkout)
     world = aws_fakes.new_world(outputs=RUNNING)
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert world["snapshots"] == ["snap-00000000000000001"]
@@ -649,13 +678,40 @@ def test_a_run_that_doesnt_move_past_the_snapshot_keeps_it(
         snapshot_commits={"snap-old": snapshot_commit},
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert not calls(world, "ec2", "create-snapshot")
     assert world["snapshots"] == ["snap-old"]
-    assert said in result.stdout
+    assert said in aws_fakes.flat(result.stdout)
     assert any("server/apply" in c["script"] for c in world["commands"])
+
+
+@pytest.mark.parametrize(
+    ("snapshot_commit", "newer", "recorded"),
+    [
+        ("bbbbbbb", True, "snap-00000000000000002"),
+        ("aaaaaaa", False, "snap-old"),
+        ("bbbbbbb", False, "snap-old"),
+    ],
+    ids=["taken", "same", "older"],
+)
+def test_the_run_record_keeps_the_snapshot_to_restore(
+    checkout: Path, snapshot_commit: str, newer: bool, recorded: str
+):
+    lasting(checkout)
+    world = aws_fakes.new_world(
+        outputs=RUNNING,
+        snapshots=["snap-old"],
+        snapshot_commits={"snap-old": snapshot_commit},
+        newer_commit=newer,
+    )
+
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    [path] = (checkout / "infra" / "runs").glob("*.json")
+    assert json.loads(path.read_text())["result"]["snapshot"] == recorded
 
 
 def test_a_snapshot_lookup_that_fails_changes_nothing(checkout: Path):
@@ -666,63 +722,81 @@ def test_a_snapshot_lookup_that_fails_changes_nothing(checkout: Path):
     result, world = invoke(checkout, "aws-deploy", world)
 
     assert result.returncode != 0
-    assert "couldn't check staging's pre-upgrade snapshots" in result.stderr
+    assert "couldn't check staging's pre-upgrade snapshots" in aws_fakes.flat(
+        result.stderr
+    )
     assert ["terraform", "-chdir=infra", "plan"] not in [c[:3] for c in world["calls"]]
     assert not any("server/apply" in c["script"] for c in world["commands"])
 
 
 @pytest.mark.parametrize(
-    ("running", "snapshot_commit", "newer", "says"),
+    ("running", "snapshot_commit", "newer", "answer", "says"),
     [
         (
             "a" * 40,
             None,
             False,
-            [
-                "applies your settings to the lasting deployment staging, which "
-                "already runs aaaaaaa.",
-                "It takes a snapshot of its data first.",
-            ],
+            "",
+            ["Already up to date: staging runs the latest main, aaaaaaa"],
         ),
         (
             "b" * 40,
             "bbbbbbb",
             False,
+            "",
             [
-                "back from bbbbbbb to aaaaaaa.",
-                "aaaaaaa is older than bbbbbbb, which "
-                "has already run on its data, so it keeps the snapshot from before "
-                "bbbbbbb, snap-old, for restoring.",
+                "aaaaaaa is an older commit.",
+                "aaaaaaa is older than bbbbbbb, which has already run on its data, so "
+                "it keeps the snapshot from before bbbbbbb, snap-old, for restoring. "
+                "It won't go back automatically if the check fails.",
             ],
         ),
         (
             "b" * 40,
             "bbbbbbb",
             True,
+            "",
             [
-                "upgrades the lasting deployment staging from bbbbbbb to aaaaaaa.",
-                "It takes a snapshot of its data first.",
+                "It takes a snapshot of its data first; if that fails, the server "
+                "isn't changed. If the check fails afterwards, it goes back to bbbbbbb "
+                "automatically.",
             ],
         ),
+        # Going forward again after rolling back from aaaaaaa: the snapshot from
+        # before aaaaaaa is still the way back.
+        (
+            "b" * 40,
+            "aaaaaaa",
+            True,
+            "",
+            [
+                "It takes no new snapshot: it keeps snap-old, which holds its data "
+                "from before aaaaaaa. If the check fails afterwards, it goes back to "
+                "bbbbbbb automatically.",
+            ],
+        ),
+        # make aws-destroy kept the data; Enter keeps the settings.
         (
             None,
             "aaaaaaa",
             False,
+            "\n",
             [
-                "starts a server for the lasting deployment staging on its kept data, "
-                "running aaaaaaa.",
-                "It takes no snapshot: it keeps snap-old, which holds its data "
+                "This creates a new server for staging and reattaches its kept data "
+                "and address.",
+                "It takes no new snapshot: it keeps snap-old, which holds its data "
                 "from before aaaaaaa.",
             ],
         ),
     ],
-    ids=["settings", "rollback", "upgrade", "after-destroy"],
+    ids=["up to date", "rollback", "upgrade", "retry", "after-destroy"],
 )
 def test_aws_up_says_whether_an_upgrade_takes_a_snapshot(
     checkout: Path,
     running: str | None,
     snapshot_commit: str | None,
     newer: bool,
+    answer: str,
     says: list[str],
 ):
     lasting(checkout)
@@ -741,13 +815,12 @@ def test_aws_up_says_whether_an_upgrade_takes_a_snapshot(
         fields["snapshot_commits"] = {"snap-old": snapshot_commit}
     world = aws_fakes.new_world(**fields)
 
-    # Project, don't keep the server, keep the stored key; main is the only code.
-    answers = "\nn\n\n" if running else "\n\n"
-    result, _ = invoke(checkout, "aws-up", world, answers)
+    result, _ = invoke(checkout, "aws-up", world, answer)
 
     assert result.returncode == 0, result.stdout + result.stderr
+    shown = aws_fakes.flat(result.stdout)
     for said in says:
-        assert said in result.stdout
+        assert said in shown
 
 
 def test_aws_up_says_when_it_finishes_an_earlier_runs_snapshot(checkout: Path):
@@ -767,42 +840,81 @@ def test_aws_up_says_when_it_finishes_an_earlier_runs_snapshot(checkout: Path):
         snapshot_states={"snap-half": "pending"},
     )
 
-    result, _ = invoke(checkout, "aws-up", world, "\nn\n\n")
+    result, _ = invoke(checkout, "aws-up", world)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert (
         "It first finishes the snapshot of its data an earlier deploy started, "
-        "snap-half." in result.stdout
+        "snap-half; if that fails, the server isn't changed."
+    ) in aws_fakes.flat(result.stdout)
+
+
+def upgrade_to(checkout: Path, commit: str) -> str:
+    """A script that runs make aws-upgrade TO=COMMIT, for invoke."""
+    wrapper = checkout / "scripts" / "upgrade-to"
+    wrapper.write_text(f'#!/bin/sh\nexec "$(dirname "$0")/aws-upgrade" --to {commit}\n')
+    wrapper.chmod(0o755)
+    return wrapper.name
+
+
+def test_running_again_on_a_branch_keeps_a_lasting_deployment_on_main(checkout: Path):
+    lasting(checkout)
+    stub_children(checkout)
+    world = aws_fakes.new_world(
+        branch="fix-thing",
+        outputs=dict(RUNNING, git_ref="b" * 40, access_mode="unrestricted"),
+        existing={"i-test": "running"},
+        newer_commit=True,
     )
 
+    result, _ = invoke(checkout, "aws-up", world)
 
-@pytest.mark.parametrize(
-    ("fields", "says"),
-    [
-        (
-            {
-                "outputs": {**RUNNING, "access_mode": "unrestricted"},
-                "existing": {"i-test": "running"},
-            },
-            "canceled: staging keeps running what it runs now",
-        ),
-        # make aws-destroy kept the data; no server runs.
-        ({}, "canceled: no server was started. staging's data and address are"),
-        ({"data_outputs": {}}, "canceled: nothing was created."),
-    ],
-)
-def test_a_lasting_deployment_runs_main_unless_you_type_its_name(
-    checkout: Path, fields: dict[str, Any], says: str
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "upgrading staging in Test project (123456789012) to aaaaaaa (main)" in (
+        aws_fakes.flat(result.stdout)
+    )
+    assert "fix-thing" not in result.stdout
+
+
+@pytest.mark.parametrize(("typed", "deployed"), [("stagin", False), ("staging", True)])
+def test_a_branch_goes_to_a_lasting_deployment_only_once_its_name_is_typed(
+    checkout: Path, typed: str, deployed: bool
 ):
     lasting(checkout)
     stub_children(checkout)
-    world = aws_fakes.new_world(branch="fix-thing", **fields)
+    # newer_commit: main doesn't have it.
+    world = aws_fakes.new_world(
+        outputs=dict(RUNNING, git_ref="b" * 40, access_mode="unrestricted"),
+        existing={"i-test": "running"},
+        newer_commit=True,
+    )
 
-    # Project, keep the stored key, choose the branch, mistype the name.
-    result, _ = invoke(checkout, "aws-up", world, "\n\n2\nstagin\n")
+    result, _ = invoke(checkout, upgrade_to(checkout, "fix-thing"), world, f"{typed}\n")
+
+    assert (result.returncode == 0) == deployed, result.stdout + result.stderr
+    assert (
+        "Callers rely on the lasting deployment staging. Deploying fix-thing puts code "
+        "that isn't merged into main in front of them."
+    ) in aws_fakes.flat(result.stdout)
+    assert (checkout / "aws-deploy-called").exists() == deployed
+    if not deployed:
+        assert "canceled: staging keeps running what it runs now" in result.stderr
+
+
+def test_upgrading_needs_a_running_server(checkout: Path):
+    lasting(checkout)
+    stub_children(checkout)
+
+    # make aws-destroy kept the data; no server runs.
+    result, _ = invoke(
+        checkout, upgrade_to(checkout, "fix-thing"), aws_fakes.new_world()
+    )
 
     assert result.returncode != 0
-    assert says in result.stderr, result.stdout + result.stderr
+    assert (
+        "staging has no server in Test project (123456789012) to upgrade: run make "
+        "aws-up to deploy it"
+    ) in aws_fakes.flat(result.stderr)
     assert not (checkout / "aws-deploy-called").exists()
 
 
@@ -829,7 +941,7 @@ def test_the_stored_key_says_what_destroy_does_with_it(
 
     result, _ = invoke(checkout, "aws-up", world, "\n\n\n\n")
 
-    assert says in result.stdout, result.stdout + result.stderr
+    assert says in aws_fakes.flat(result.stdout), result.stdout + result.stderr
     if lifetime == "lasting":
         assert "make aws-destroy deletes it." not in result.stdout
 
@@ -840,10 +952,12 @@ def test_what_next_says_destroy_keeps_a_lasting_deployments_data(checkout: Path)
         outputs={**RUNNING, "app_url": "https://1.1.1.1", "access_mode": "unrestricted"}
     )
 
-    result, _ = invoke(checkout, "aws-deploy", world)
+    result, _ = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "It's a lasting deployment, so it has no time limit" in result.stdout
+    assert "It's a lasting deployment, so it has no time limit" in aws_fakes.flat(
+        result.stdout
+    )
     assert "make aws-destroy DATA=delete deletes those too" in result.stdout
     assert "$4.05 a month" in result.stdout
 
@@ -860,7 +974,7 @@ def test_the_kept_data_cost_follows_the_volume_size(checkout: Path):
         server_commit="a" * 40,
     )
 
-    result, _ = invoke(checkout, "aws-deploy", world)
+    result, _ = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "$5.25 a month; make aws-destroy DATA=delete" in result.stdout
@@ -963,9 +1077,51 @@ def test_data_delete_needs_the_name_typed_exactly(checkout: Path):
     result, world = destroy(checkout, world, "stagin\n", "--data", "delete")
 
     assert result.returncode != 0
-    assert "canceled: staging and its data are unchanged" in result.stderr
+    assert "canceled: staging and its data are unchanged." in (
+        aws_fakes.flat(result.stderr)
+    )
     assert not world["destroyed"] and not world["data_destroyed"]
     assert world["parameter_exists"]
+
+
+def test_canceling_destroy_of_a_running_server_says_it_keeps_running(checkout: Path):
+    lasting(checkout)
+    world = aws_fakes.new_world(outputs=DESTROYABLE, existing={"i-test": "running"})
+
+    result, world = destroy(checkout, world, "3\n")
+
+    assert result.returncode != 0
+    assert "canceled: staging keeps running, with its data." in aws_fakes.flat(
+        result.stderr
+    )
+    assert not world["destroyed"]
+
+
+@pytest.mark.parametrize(
+    ("answer", "says"),
+    [
+        ("1\n", "ok: deleted the server of staging and kept its data."),
+        ("3\n", "canceled: staging keeps its stopped server and its data."),
+    ],
+    ids=["approved", "canceled"],
+)
+def test_destroy_deletes_a_stopped_server(checkout: Path, answer: str, says: str):
+    lasting(checkout)
+    world = aws_fakes.new_world(
+        outputs=DESTROYABLE, existing={"i-test": "stopped"}, destroy_terminates=True
+    )
+
+    result, world = destroy(checkout, world, answer)
+
+    shown = aws_fakes.flat(result.stdout + result.stderr)
+    assert says in shown, shown
+    if answer == "1\n":
+        assert result.returncode == 0, shown
+        assert world["destroyed"] and not world["data_destroyed"]
+        assert "instance i-test is terminated" in shown
+    else:
+        assert result.returncode != 0
+        assert not world["destroyed"]
 
 
 def test_data_delete_deletes_everything_once_the_name_is_typed(checkout: Path):
@@ -981,6 +1137,9 @@ def test_data_delete_deletes_everything_once_the_name_is_typed(checkout: Path):
     assert world["snapshots"] == []
     assert not world["parameter_exists"]
     assert "There's no backup" in result.stdout
+    # This run deleted the server, so it checks that it's gone.
+    assert "instance i-test is terminated" in result.stdout
+    assert "no server left to check" not in result.stdout
     # The server's Terraform finds the volume and address by the name.
     plans = [c for c in world["calls"] if c[0] == "terraform" and "plan" in c]
     assert len(plans) == 2
@@ -1027,6 +1186,43 @@ def test_data_delete_after_keeping_the_data_reports_no_leftovers(checkout: Path)
     assert "couldn't check" not in result.stdout + result.stderr
     assert "no server left to check" in result.stdout
     assert "data volume vol-0123456789abcdef0 is gone" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("leftover", "says"),
+    [
+        ({"instance_id": "i-test"}, "instance i-test is terminated"),
+        (
+            {"security_group_id": "sg-test"},
+            "the server is gone: this run deleted what was left of it",
+        ),
+    ],
+    ids=["instance", "no instance"],
+)
+def test_data_delete_checks_a_server_whose_outputs_an_earlier_run_removed(
+    checkout: Path, leftover: dict[str, str], says: str
+):
+    # An earlier make aws-destroy stopped partway: the server's outputs are
+    # gone, but some of it is still in Terraform's state, so this run deletes
+    # it and says the server is gone, checking the instance if it has one.
+    lasting(checkout)
+    world = aws_fakes.new_world(
+        outputs={},
+        leftover_resources=leftover,
+        existing={"i-test": "running"},
+        destroy_terminates=True,
+        data_outputs=dict(
+            aws_fakes.DATA_OUTPUTS, deployment_name="staging", lifetime="lasting"
+        ),
+    )
+
+    result, world = destroy(checkout, world, "staging\n1\n", "--data", "delete")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert world["destroyed"] and world["data_destroyed"]
+    assert says in result.stdout
+    assert "no server left to check" not in result.stdout
+    assert "your deployment is deleted" in result.stdout
 
 
 def test_a_partly_recorded_server_still_reports_what_it_cant_check(checkout: Path):
@@ -1111,7 +1307,7 @@ def test_status_says_a_kept_lasting_deployment_has_its_data(checkout: Path):
 def test_status_reports_a_disposable_deploys_leftover_volume_and_address(
     checkout: Path,
 ):
-    # A first deploy cancelled at the server's plan leaves them.
+    # A first deploy canceled at the server's plan leaves them.
     lasting(checkout, name="alice", lifetime="disposable")
     world = aws_fakes.new_world(
         data_outputs={
@@ -1124,12 +1320,12 @@ def test_status_reports_a_disposable_deploys_leftover_volume_and_address(
     result, _ = invoke(checkout, "aws-status", world)
 
     assert result.returncode != 0
-    assert "left from a deploy that didn't finish" in result.stderr
-    assert "about $5.25 a month" in result.stderr
-    assert "make aws-destroy deletes them" in result.stderr
+    assert "left from a deploy that didn't finish" in aws_fakes.flat(result.stderr)
+    assert "about $5.25 a month" in aws_fakes.flat(result.stderr)
+    assert "make aws-destroy deletes them" in aws_fakes.flat(result.stderr)
 
 
-def test_cancelling_a_first_deploys_server_says_what_stays(checkout: Path):
+def test_canceling_a_first_deploys_server_says_what_stays(checkout: Path):
     lasting(checkout, name="alice", lifetime="disposable")
     world = aws_fakes.new_world(
         plan={
@@ -1149,6 +1345,6 @@ def test_cancelling_a_first_deploys_server_says_what_stays(checkout: Path):
     assert result.returncode != 0
     assert (
         "canceled: no server was created. Its data volume and address stay, "
-        "for about $4.05 a month" in result.stderr
+        "for about $4.05 a month" in aws_fakes.flat(result.stderr)
     )
-    assert "make aws-destroy deletes them" in result.stderr
+    assert "make aws-destroy deletes them" in aws_fakes.flat(result.stderr)

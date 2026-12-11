@@ -27,7 +27,11 @@ def checkout(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def invoke(checkout: Path, script: str, world: dict[str, Any], answer: str = ""):
+def invocation_env(
+    checkout: Path,
+    world: dict[str, Any],
+    **extra_env: str,
+) -> dict[str, str]:
     world_file = checkout / "world.json"
     world_file.write_text(json.dumps(world))
     fake_env = aws_fakes.install(checkout / "bin", world_file)
@@ -36,7 +40,10 @@ def invoke(checkout: Path, script: str, world: dict[str, Any], answer: str = "")
 case "$*" in
   'config user.email') echo alerts@example.com ;;
   'branch --show-current') echo main ;;
+  for-each-ref*) echo refs/remotes/origin/topic ;;
+  'remote get-url origin') echo https://github.com/example/groundline.git ;;
   show*) echo groundline-allowed-cidr ;;
+  'rev-parse --short HEAD') echo aaaaaaa ;;
   *rev-parse*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
 esac
 """,
@@ -49,9 +56,35 @@ esac
             )
         if name == "git" and world.get("branch"):
             source = source.replace("echo main ;;", f"echo {world['branch']} ;;", 1)
+        if name == "git" and world.get("uncommitted_changes"):
+            source = source.replace(
+                'case "$*" in',
+                'case "$*" in\n  status*) echo " M README.md" ;;',
+                1,
+            )
+        if name == "git" and world.get("unpushed"):
+            # No remote has the last commit; a push is logged in git-pushes.
+            source = source.replace(
+                "  for-each-ref*) echo refs/remotes/origin/topic ;;",
+                "  for-each-ref*) ;;\n"
+                "  'config branch.'*) echo origin ;;\n"
+                '  push*) echo "$*" >>git-pushes ;;',
+                1,
+            )
         if name == "git" and world.get("newer_commit"):
             source = source.replace(
                 "case", 'if [ "$1" = merge-base ]; then exit 1; fi\ncase', 1
+            )
+        if name == "git" and world.get("commit_log"):
+            # git log --oneline and rev-list --count, for the commits an
+            # upgrade adds.
+            lines = world["commit_log"]
+            listed = " ".join(f"'{line}'" for line in lines)
+            source = source.replace(
+                'case "$*" in',
+                f"case \"$*\" in\n  log*) printf '%s\\n' {listed} ;;"
+                f"\n  rev-list*) echo {len(lines)} ;;",
+                1,
             )
         if name == "git" and world.get("missing_apply"):
             source = source.replace(
@@ -69,9 +102,21 @@ esac
         FAKE_PUBLIC_IP=world.get("tester_ip", "198.51.100.20"),
         AWS_PROFILE="test",
         REPOSITORY_URL="https://github.com/example/groundline.git",
+        **extra_env,
     )
     env.pop("GROUNDLINE_AWS_SCRIPT", None)
     env.pop("AWS_REGION", None)
+    return env
+
+
+def invoke(
+    checkout: Path,
+    script: str,
+    world: dict[str, Any],
+    answer: str = "",
+    **extra_env: str,
+):
+    env = invocation_env(checkout, world, **extra_env)
     result = subprocess.run(
         [str(checkout / "scripts" / script)],
         cwd=checkout,
@@ -81,7 +126,7 @@ esac
         capture_output=True,
         timeout=30,
     )
-    return result, json.loads(world_file.read_text())
+    return result, json.loads((checkout / "world.json").read_text())
 
 
 def server_plans(world: dict[str, Any]) -> list[list[str]]:
@@ -89,6 +134,13 @@ def server_plans(world: dict[str, Any]) -> list[list[str]]:
     return [
         call for call in world["calls"] if "plan" in call and "-chdir=infra" in call
     ]
+
+
+# The answer that approves an in-place upgrade aws-deploy asks about when
+# Terraform's fake plan has nothing to change. The fake's servers don't say
+# they finished the commit deployed, so it asks, as a real plan would for a
+# new commit.
+UPGRADE = "1\n"
 
 
 def settings(checkout: Path, mode: str | None):
@@ -99,28 +151,26 @@ def settings(checkout: Path, mode: str | None):
 
 
 @pytest.mark.parametrize("mode", [None, "restricted", "unrestricted"])
-def test_deploy_defaults_saves_and_discovers_only_the_restricted_tester(
+def test_deploy_defaults_and_discovers_only_the_restricted_tester(
     checkout: Path, mode: str | None
 ):
     settings(checkout, mode)
+    tfvars = checkout / "infra/terraform.tfvars"
+    original = tfvars.read_bytes()
     world = aws_fakes.new_world(
         outputs={"instance_id": "i-test", "auto_terminate_hours": "0"}
     )
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
     assert result.returncode == 0, result.stdout + result.stderr
     effective = "unrestricted" if mode == "unrestricted" else "restricted"
     plans = server_plans(world)
     assert len(plans) == 1
     assert f"access_mode={effective}" in plans[0]
     assert (checkout / "curl-calls").exists() == (effective == "restricted")
-    assert (
-        f'access_mode = "{effective}"'
-        in (checkout / "infra/terraform.tfvars").read_text()
-    )
-    result, _ = invoke(checkout, "aws-deploy", world)
-    assert result.returncode == 0, result.stderr
-    assert "Saved the IP-restricted" not in result.stderr
-    command = world["commands"][0]["script"]
+    assert tfvars.read_bytes() == original
+    [command] = [
+        c["script"] for c in world["commands"] if "server/apply" in c["script"]
+    ]
     assert "caddy reload --config /etc/caddy/Caddyfile" in command
     assert f"refresh-address '{effective}'" in command
 
@@ -129,9 +179,15 @@ def stub_children(checkout: Path):
     for script in ("aws-deploy", "aws-smoke-test"):
         path = checkout / "scripts" / script
         path.write_text(f'#!/bin/sh\ntouch "{checkout}/{script}-called"\n')
+    with (checkout / "scripts/aws-deploy").open("a") as deploy:
+        deploy.write(
+            """jq '.plan.approved = true' "$GROUNDLINE_RUN_STATE" >approved
+mv approved "$GROUNDLINE_RUN_STATE"
+"""
+        )
 
 
-@pytest.mark.parametrize("choice,mode", [("", "restricted"), ("2", "unrestricted")])
+@pytest.mark.parametrize("choice,mode", [("1", "restricted"), ("2", "unrestricted")])
 def test_new_wizard_asks_once_and_saves_choice(checkout: Path, choice: str, mode: str):
     stub_children(checkout)
     example = checkout / "infra/terraform.tfvars.example"
@@ -141,7 +197,8 @@ def test_new_wizard_asks_once_and_saves_choice(checkout: Path, choice: str, mode
             'access_mode = "restricted" # keep this comment',
         )
     )
-    answers = f"\nalice\nalerts@example.com\n\n{choice}\n\n"
+    # Change Access (row 6), then Enter keeps the rest and the stored key.
+    answers = f"6\n{choice}\n\n\n"
     result, _ = invoke(checkout, "aws-up", aws_fakes.new_world(), answers)
     assert result.returncode == 0, result.stdout + result.stderr
     saved = (checkout / "infra/terraform.tfvars").read_text()
@@ -153,19 +210,17 @@ def test_new_wizard_asks_once_and_saves_choice(checkout: Path, choice: str, mode
 
 
 def test_first_setup_eof_does_not_save_partial_configuration(checkout: Path):
-    result, _ = invoke(
-        checkout, "aws-up", aws_fakes.new_world(), "\nalice\nalerts@example.com\n"
-    )
+    # Change the name, then no answer to the summary.
+    result, _ = invoke(checkout, "aws-up", aws_fakes.new_world(), "2\nalice\n")
     assert result.returncode != 0
     assert not (checkout / "infra/terraform.tfvars").exists()
 
 
 @pytest.mark.parametrize(
-    "running_mode,answer,success",
-    [("restricted", "\n\n", True), ("unrestricted", "\n2\n", False)],
+    "running_mode,upgraded", [("restricted", False), ("unrestricted", True)]
 )
-def test_keep_requires_matching_mode(
-    checkout: Path, running_mode: str, answer: str, success: bool
+def test_a_matching_server_is_only_checked_and_another_mode_is_applied(
+    checkout: Path, running_mode: str, upgraded: bool
 ):
     settings(checkout, "restricted")
     stub_children(checkout)
@@ -179,21 +234,20 @@ def test_keep_requires_matching_mode(
         },
         existing={"i-test": "running"},
     )
-    result, _ = invoke(checkout, "aws-up", world, answer)
-    assert (result.returncode == 0) == success, result.stdout + result.stderr
-    assert not (checkout / "aws-deploy-called").exists()
-    assert (checkout / "aws-smoke-test-called").exists() == success
-    if not success:
-        assert (
-            "running access is unrestricted HTTPS; saved access is restricted HTTPS"
-            in result.stderr
-        )
-        assert "updates the server in place. It keeps its data" in result.stdout
-        assert "Keep your running server" not in result.stdout
+    # Nothing to answer: running again upgrades, or only checks.
+    result, _ = invoke(checkout, "aws-up", world)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (checkout / "aws-deploy-called").exists() == upgraded
+    assert (checkout / "aws-smoke-test-called").exists()
+    shown = aws_fakes.flat(result.stdout)
+    if upgraded:
+        assert "Applying your settings to it keeps its code, data and address." in shown
+    else:
+        assert "Already up to date: alice runs the latest main, aaaaaaa" in shown
 
 
 @pytest.mark.parametrize(
-    "saved,running,offered",
+    "saved,running,matches",
     [
         ({"GROUNDLINE_MAX_SOURCE_CHARS": 150000}, {}, False),
         ({}, {"GROUNDLINE_MAX_SOURCE_CHARS": 150000}, False),
@@ -204,8 +258,8 @@ def test_keep_requires_matching_mode(
         ),
     ],
 )
-def test_keep_is_offered_only_when_the_settings_match(
-    checkout: Path, saved: dict[str, int], running: dict[str, int], offered: bool
+def test_saved_app_settings_that_differ_are_applied(
+    checkout: Path, saved: dict[str, int], running: dict[str, int], matches: bool
 ):
     settings(checkout, "restricted")
     if saved:
@@ -226,15 +280,11 @@ def test_keep_is_offered_only_when_the_settings_match(
         saved_app_settings=saved,
     )
 
-    # Enter keeps a server that matches, and doesn't answer the review question.
-    result, _ = invoke(checkout, "aws-up", world, "\n\n2\n")
+    result, _ = invoke(checkout, "aws-up", world)
 
-    assert (result.returncode == 0) == offered, result.stdout + result.stderr
-    assert (checkout / "aws-smoke-test-called").exists() == offered
-    assert not (checkout / "aws-deploy-called").exists()
-    if not offered:
-        assert "app_settings in infra/terraform.tfvars differ" in result.stderr
-        assert "canceled: running server unchanged" in result.stderr
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (checkout / "aws-smoke-test-called").exists()
+    assert (checkout / "aws-deploy-called").exists() != matches
 
 
 def test_old_revision_cannot_be_deployed_in_https_mode(checkout: Path):
@@ -247,8 +297,11 @@ def test_old_revision_cannot_be_deployed_in_https_mode(checkout: Path):
     assert not any("plan" in call for call in world["calls"])
 
 
-def test_cancelling_deployment_does_not_apply(checkout: Path):
-    settings(checkout, "restricted")
+@pytest.mark.parametrize("mode", ["restricted", None], ids=["restricted", "missing"])
+def test_canceling_the_deploy_plan_preserves_tfvars(checkout: Path, mode: str | None):
+    settings(checkout, mode)
+    tfvars = checkout / "infra/terraform.tfvars"
+    original = tfvars.read_bytes()
     world = aws_fakes.new_world(
         plan={
             "variables": {},
@@ -260,13 +313,14 @@ def test_cancelling_deployment_does_not_apply(checkout: Path):
                 }
             ],
         },
-        # With a data volume, cancelling says it stays (test_aws_lasting).
+        # With a data volume, canceling says it stays (test_aws_lasting).
         data_outputs={},
     )
     result, world = invoke(checkout, "aws-deploy", world, "3\n")
     assert result.returncode != 0
-    assert "canceled: nothing changed" in result.stderr
+    assert "canceled: nothing was created." in result.stderr
     assert not any("apply" in call for call in world["calls"])
+    assert tfvars.read_bytes() == original
 
 
 def test_failed_access_reload_is_not_success(checkout: Path):
@@ -275,14 +329,17 @@ def test_failed_access_reload_is_not_success(checkout: Path):
         outputs={"instance_id": "i-test", "auto_terminate_hours": "0"},
         ssm_replies=[{"when": "caddy reload --config", "status": "Failed"}],
     )
-    result, _ = invoke(checkout, "aws-deploy", world)
+    result, _ = invoke(checkout, "aws-deploy", world, UPGRADE)
     assert result.returncode != 0
     assert (
-        "couldn't upgrade the server; do not report deployment success" in result.stderr
-    )
-    assert (
-        "Terraform configuration is unchanged" in result.stdout
-    )  # Terraform alone was not sufficient
+        "couldn't upgrade the server to aaaaaaa. If this stopped watching an upgrade "
+        "that is still running, the server finishes it, and a retry waits for it. "
+        "Retry make aws-deploy"
+    ) in aws_fakes.flat(result.stderr)
+    # Terraform alone was not sufficient. Its line says only that, since the
+    # upgrade comes after it.
+    assert "Terraform has nothing to change in AWS for aaaaaaa." in result.stdout
+    assert "checking live HTTPS access next" not in result.stdout
     assert "What next" not in result.stdout
 
 
@@ -307,7 +364,8 @@ def test_invalid_wizard_mode_requires_selection_and_preserves_comments(
     path = checkout / "infra/terraform.tfvars"
     path.write_text(path.read_text().rstrip() + " # keep this comment\n")
     stub_children(checkout)
-    result, _ = invoke(checkout, "aws-up", aws_fakes.new_world(), f"\n{choice}\n\n")
+    # The access mode, then Enter keeps the summary.
+    result, _ = invoke(checkout, "aws-up", aws_fakes.new_world(), f"{choice}\n\n")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "unrecognized" in result.stderr
     assert f'access_mode = "{mode}"' in path.read_text()
@@ -320,7 +378,7 @@ def test_invalid_wizard_eof_preserves_settings_and_does_not_deploy(checkout: Pat
     settings(checkout, "unrestriced")
     original = (checkout / "infra/terraform.tfvars").read_bytes()
     stub_children(checkout)
-    result, world = invoke(checkout, "aws-up", aws_fakes.new_world(), "\n")
+    result, world = invoke(checkout, "aws-up", aws_fakes.new_world(), "")
     assert result.returncode != 0
     assert (checkout / "infra/terraform.tfvars").read_bytes() == original
     assert not (checkout / "aws-deploy-called").exists()
@@ -359,15 +417,16 @@ def test_configured_mode_separates_value_from_notices(
     assert result.returncode == 0, result.stderr
     expected = "unrestricted" if mode in ("invalid", "unrestricted") else "restricted"
     assert result.stdout == f"{expected}\n"
-    assert f'access_mode = "{expected}"' in path.read_text()
     if mode is None:
         assert (
-            "No access_mode set. Saved the IP-restricted HTTPS default."
-            in result.stderr
+            "No access_mode set. Using the IP-restricted HTTPS default."
+            in aws_fakes.flat(result.stderr)
         )
+        assert path.read_bytes() == original
     elif mode == "invalid":
-        assert "1) IP-restricted HTTPS" in result.stderr
-        assert "2) Unrestricted HTTPS" in result.stderr
+        assert f'access_mode = "{expected}"' in path.read_text()
+        assert "1) Only this computer can reach it" in result.stderr
+        assert "2) Open to any IP over HTTPS" in result.stderr
         assert "ok: saved unrestricted HTTPS access" in result.stderr
     else:
         assert result.stderr == ""
@@ -375,9 +434,7 @@ def test_configured_mode_separates_value_from_notices(
 
 
 @pytest.mark.parametrize("allowed", ["198.51.100.19/32", "unavailable"])
-def test_changed_or_undiscoverable_ip_stops_after_choosing_keep(
-    checkout: Path, allowed: str
-):
+def test_a_changed_ip_is_applied_and_an_unknown_one_stops(checkout: Path, allowed: str):
     settings(checkout, "restricted")
     stub_children(checkout)
     world = aws_fakes.new_world(
@@ -392,18 +449,21 @@ def test_changed_or_undiscoverable_ip_stops_after_choosing_keep(
     if allowed == "unavailable":
         # The command is installed by invoke; change its output at the env boundary.
         world["tester_ip"] = "unavailable"
-    result, world = invoke(checkout, "aws-up", world, "\n\n")
-    assert result.returncode != 0
-    assert not (checkout / "aws-deploy-called").exists()
-    assert not (checkout / "aws-smoke-test-called").exists()
-    assert not world["commands"]
+    result, world = invoke(checkout, "aws-up", world)
+    [probe] = world["commands"]
+    assert aws_fakes.COMMIT_PROBE in probe["script"]
     if allowed == "unavailable":
+        assert result.returncode != 0
         assert "couldn't find" in result.stderr
+        assert not (checkout / "aws-deploy-called").exists()
     else:
-        assert "REF=" + "a" * 40 + " make aws-deploy" in result.stderr
+        # The server allows only its old IP, so it's upgraded in place.
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert (checkout / "aws-deploy-called").exists()
+        assert (checkout / "aws-smoke-test-called").exists()
 
 
-def test_changed_ip_can_decline_keep_and_deploy_new_code(checkout: Path):
+def test_a_changed_ip_and_new_code_are_one_upgrade(checkout: Path):
     settings(checkout, "restricted")
     (checkout / "scripts/aws-smoke-test").write_text(
         f'#!/bin/sh\ntouch "{checkout}/aws-smoke-test-called"\n'
@@ -418,8 +478,8 @@ def test_changed_ip_can_decline_keep_and_deploy_new_code(checkout: Path):
         },
         existing={"i-test": "running"},
     )
-    # Confirm the project, decline keeping the server, and keep the stored key.
-    result, world = invoke(checkout, "aws-up", world, "\nn\n\n")
+    # One answer: the upgrade's one question.
+    result, world = invoke(checkout, "aws-up", world, UPGRADE)
     assert result.returncode == 0, result.stdout + result.stderr
     plans = server_plans(world)
     assert len(plans) == 1
@@ -453,7 +513,7 @@ def test_deploy_makes_the_data_volume_first_then_attaches_the_server(checkout: P
         outputs={"instance_id": "i-test", "auto_terminate_hours": "8"}
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     plans = [call for call in world["calls"] if "plan" in call]
@@ -481,7 +541,7 @@ def test_the_data_plan_checks_the_saved_app_settings(checkout: Path):
         saved_app_settings={"GROUNDLINE_MAX_SOURCE_CHARS": 150000},
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     [data_plan] = [
@@ -563,7 +623,7 @@ def test_a_running_server_is_upgraded_in_place(checkout: Path, hours: str):
         outputs={"instance_id": "i-test", "auto_terminate_hours": hours}
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Upgrading your server (i-test) in place to aaaaaaa" in result.stdout
@@ -590,9 +650,46 @@ def test_a_running_server_is_upgraded_in_place(checkout: Path, hours: str):
         < steps.index("caddy reload --config")
     )
     # Sent from here, so it's there whichever commit was checked out.
-    assert steps.endswith((ROOT / "infra/https/reload-caddy.sh").read_text().rstrip())
+    assert (ROOT / "infra/https/reload-caddy.sh").read_text() in steps
     # A disposable server's time limit starts again, as a new server's would.
     assert ("3600)) >/var/lib/groundline/terminate-at.new" in steps) == (hours != "0")
+
+
+def test_an_upgrade_records_its_target_before_checkout_and_commit_after_reload(
+    checkout: Path,
+):
+    settings(checkout, "unrestricted")
+    world = aws_fakes.new_world(
+        outputs={"instance_id": "i-test", "auto_terminate_hours": "0"}
+    )
+
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    [upgrade] = [
+        c["script"] for c in world["commands"] if "server/apply" in c["script"]
+    ]
+    steps = json.loads(upgrade)["commands"][0]
+    commit = "a" * 40
+    seed = (
+        'if [ ! -e "$markers/deployed-commit" ] && [ -e "$markers/bootstrap-done" ];'
+        ' then\n  git rev-parse HEAD >"$markers/deployed-commit.new"\n'
+        '  mv "$markers/deployed-commit.new" "$markers/deployed-commit"\nfi'
+    )
+    reload = (ROOT / "infra/https/reload-caddy.sh").read_text().rstrip()
+    assert (
+        steps.index("flock --wait")
+        < steps.index(seed)
+        < steps.index('mv "$markers/upgrading-to.new" "$markers/upgrading-to"')
+        < steps.index("refresh-address '")
+        < steps.index(f"git checkout --quiet --detach '{commit}'")
+        < steps.index("infra/server/apply")
+        < steps.index(reload)
+        < steps.rindex('mv "$markers/deployed-commit.new" "$markers/deployed-commit"')
+        < steps.index('rm "$markers/upgrading-to"')
+    )
+    for marker in ("upgrading-to", "deployed-commit"):
+        assert f'''printf '%s\\n' '{commit}' >"$markers/{marker}.new"''' in steps
 
 
 def test_rolling_back_to_a_commit_without_the_caddy_reload_still_reloads_it(
@@ -605,7 +702,7 @@ def test_rolling_back_to_a_commit_without_the_caddy_reload_still_reloads_it(
     world = aws_fakes.new_world(
         outputs={"instance_id": "i-test", "auto_terminate_hours": "0"}
     )
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
     assert result.returncode == 0, result.stdout + result.stderr
     [upgrade] = [
         c["script"] for c in world["commands"] if "server/apply" in c["script"]
@@ -624,6 +721,7 @@ def test_rolling_back_to_a_commit_without_the_caddy_reload_still_reloads_it(
         "bin/git": """#!/bin/sh
 case "$1" in
   checkout) rm -f infra/https/reload-caddy; echo "$4" >.commit ;;
+  rev-parse) printf '%040d\\n' 0 ;;
 esac
 """,
         "bin/docker": '#!/bin/sh\necho "docker $*" >>"$CALLS"\n',
@@ -667,7 +765,7 @@ def test_an_upgrade_that_reports_another_commit_is_not_success(checkout: Path):
         ssm_replies=[{"when": "server/apply", "stdout": "groundline: running bbbb\n"}],
     )
 
-    result, _ = invoke(checkout, "aws-deploy", world)
+    result, _ = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode != 0
     assert "didn't report running aaaaaaa" in result.stderr
@@ -740,7 +838,7 @@ def test_a_settings_change_is_described_and_the_settings_are_listed(checkout: Pa
         "GROUNDLINE_EXPECTED_SETTINGS='GROUNDLINE_CHECK_TIMEOUT_SECONDS=180' "
         "infra/server/apply" in upgrade
     )
-    assert "update your server (i-test) in place" in result.stdout
+    assert "upgrade your server (i-test) in place" in result.stdout
     assert (
         "Its GROUNDLINE_CHECK_TIMEOUT_SECONDS becomes 180 (it was the default)."
         in result.stdout
@@ -749,6 +847,46 @@ def test_a_settings_change_is_described_and_the_settings_are_listed(checkout: Pa
         result.stdout
     )
     assert "  · GROUNDLINE_CHECK_TIMEOUT_SECONDS = 180" in result.stdout
+
+
+def test_an_access_change_says_who_can_reach_it_and_that_the_commit_stays(
+    checkout: Path,
+):
+    settings(checkout, "restricted")
+    tags = {"Name": "groundline-alice", "groundline-git-ref": "a" * 40}
+    mode = "groundline-access-mode"
+    world = aws_fakes.new_world(
+        outputs={"instance_id": "i-test", "auto_terminate_hours": "0"},
+        plan={
+            "variables": {},
+            "resource_changes": [
+                {
+                    "mode": "managed",
+                    "type": "aws_instance",
+                    "change": {
+                        "actions": ["update"],
+                        "before": {
+                            "id": "i-test",
+                            "tags": {**tags, mode: "unrestricted"},
+                        },
+                        "after": {
+                            "id": "i-test",
+                            "tags": {**tags, mode: "restricted"},
+                        },
+                    },
+                }
+            ],
+        },
+    )
+
+    result, _ = invoke(checkout, "aws-deploy", world, "1\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        "upgrade your server (i-test) in place. It keeps its data. "
+        "Who can reach it changes: any IP over HTTPS → only this computer. "
+        "It keeps running aaaaaaa."
+    ) in aws_fakes.flat(result.stdout)
 
 
 def test_a_deploy_with_no_settings_says_it_uses_the_defaults(checkout: Path):
@@ -761,7 +899,7 @@ def test_a_deploy_with_no_settings_says_it_uses_the_defaults(checkout: Path):
         }
     )
 
-    result, world = invoke(checkout, "aws-deploy", world)
+    result, world = invoke(checkout, "aws-deploy", world, UPGRADE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "It runs with the app's default settings" in result.stdout
@@ -798,7 +936,9 @@ def test_a_larger_data_volume_is_described_as_growing(checkout: Path):
     assert "grow its data volume from 5 to 20 GiB, about $1.60 a month" in (
         result.stdout
     )
-    assert "filesystem grows when the server is upgraded" in result.stdout
+    assert "filesystem grows when the server is upgraded" in aws_fakes.flat(
+        result.stdout
+    )
 
 
 def test_settings_are_compared_without_terraform_console_when_none_are_saved(

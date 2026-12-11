@@ -25,12 +25,12 @@ use_project
 instance="$(output instance_id)"
 app_url="$(output app_url)"
 public_ip="$(output public_ip)"
-running="$(output git_ref)"
 lifetime="$(deployed_lifetime)"
 commit="$(git rev-parse --verify --quiet "$REF^{commit}")" || fail "$REF isn't a commit"
+require_running
+running="$(running_commit)"
 [ "$commit" != "$running" ] \
   || fail "the server already runs ${commit:0:7}: choose another REF, so the upgrade changes something"
-require_running
 
 before_snapshots=""
 snapshot=""
@@ -96,7 +96,9 @@ check_ok "the server wasn't replaced ($instance)"
 [ "$(output public_ip)" = "$public_ip" ] \
   || fail "the address changed from $public_ip to $(output public_ip)"
 check_ok "the address is still $public_ip"
-[ "$(output git_ref)" = "$commit" ] || fail "the server doesn't run ${commit:0:7}"
+now="$(running_commit)"
+[ "$now" = "$commit" ] \
+  || fail "the server doesn't say it finished upgrading to ${commit:0:7}: it finished ${now:0:7}"
 check_ok "it runs ${commit:0:7}"
 
 # The app restarts during the upgrade, so it may take a moment to answer.
