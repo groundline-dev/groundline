@@ -1,5 +1,5 @@
-"""Assess support, lean: one model call judges every claim from the
-claims step against the source.
+"""Assess support, judge each claim: one model call judges every claim from the
+extract_claims step against the source.
 
 For each claim the model gives a label (supported, unsupported or contradicted), a
 0-100 confidence that the source does NOT support it, and how much it would

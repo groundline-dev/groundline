@@ -1,5 +1,5 @@
-"""Assess support, quick: one model call lists the summary's claims that the source
-doesn't support.
+"""Assess support, list unsupported: one model call lists the summary's claims that
+the source doesn't support.
 
 The model is asked to list only the problems. For each it gives the words in the
 summary that make the claim (verified here), whether the source contradicts it

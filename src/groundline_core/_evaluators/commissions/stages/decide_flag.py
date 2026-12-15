@@ -1,4 +1,4 @@
-"""Commissions flagging: decide whether to flag the summary. No model calls.
+"""Decide flag, for commissions: decide whether to flag the summary. No model calls.
 
 The highest critical confidence is the highest unsupported confidence among the
 critical commissions still flagged after refute; 0 if there are none. The summary

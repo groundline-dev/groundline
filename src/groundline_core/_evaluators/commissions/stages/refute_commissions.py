@@ -1,4 +1,4 @@
-"""Commissions refute: a second look at the flags, which can only clear one.
+"""Refute commissions: a second look at the flags, which can only clear one.
 
 The commissions go, in one call, to a model asked to find support for each in the
 source. A commission is cleared only when the model says the source supports the

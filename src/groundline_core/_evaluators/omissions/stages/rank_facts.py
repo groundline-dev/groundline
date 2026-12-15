@@ -1,4 +1,4 @@
-"""Rank: grade each fact's severity with the profile's rubric, and order them.
+"""Rank facts: grade each fact's severity with the profile's rubric, and order them.
 
 Rank order is severity (critical, supporting, peripheral), then the order the
 model listed them in (it's asked to list the most important first). Every fact

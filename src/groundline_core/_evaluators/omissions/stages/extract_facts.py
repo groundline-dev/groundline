@@ -1,4 +1,5 @@
-"""Extract: list the facts the source establishes, each with a supporting quote."""
+"""Extract facts: list the facts the source establishes, each with a supporting
+quote."""
 
 from typing import ClassVar
 

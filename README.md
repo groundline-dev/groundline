@@ -16,20 +16,20 @@ groundline checks an AI-written summary against its source. Its **omission evalu
 
 The default evaluator, the **all-Opus omission evaluator**, runs six steps:
 
-1. **Extract:** list the facts a complete summary should record, each with a quote from the source.
-2. **Rank:** grade each fact critical, supporting or peripheral, using the domain's severity rubric.
+1. **Extract facts:** list the facts a complete summary should record, each with a quote from the source.
+2. **Rank facts:** grade each fact critical, supporting or peripheral, using the domain's severity rubric.
 3. **Assess coverage:** one call decides, for every fact, whether the summary records it (present, partial or absent), with a 0–100 confidence that it's missing.
-4. **Refute:** a second look at flagged facts. It can only clear a flag, and only with a verified quote from the summary.
-5. **Score:** counts and ratios of what's missing.
-6. **Flagging:** flag the summary when a critical fact is confidently missing. The highest critical confidence is the highest missing confidence among critical facts still flagged, with partials at half weight.
+4. **Refute omissions:** a second look at flagged facts. It can only clear a flag, and only with a verified quote from the summary.
+5. **Aggregate coverage:** counts and ratios of what's missing.
+6. **Decide flag:** flag the summary when a critical fact is confidently missing. The highest critical confidence is the highest missing confidence among critical facts still flagged, with partials at half weight.
 
 Every step uses Claude Opus 5.5. On 50 held-out notes from [OmissionBench](https://huggingface.co/datasets/ComposoAI/OmissionBench), with thresholds fixed in advance, it caught 16/50 omissions with 1/50 clean notes flagged, at about $0.21 per note. Those results hold only for the unchanged `omission_all_opus` evaluator. The report tells you whether a run used it.
 
 The default commission evaluator, the **quick commission evaluator**, runs three steps:
 
 1. **Assess support:** one Claude Haiku 5.5 call lists the summary's claims that the source doesn't support. Each has the summary's own words, whether the source contradicts it or just doesn't say it, a 0–100 confidence that it's unsupported, and how much it would matter if it were wrong. A contradicted claim also gets the passage of the source that contradicts it.
-2. **Commissions refute:** a second look at the critical flags. It can only clear a flag, and only with a verified quote from the source. It is switched off in this evaluator.
-3. **Flagging:** flag the summary when a critical claim is confidently unsupported. The highest critical confidence is the highest unsupported confidence among critical claims still flagged, and the threshold for flagging is 0.85.
+2. **Refute commissions:** a second look at the critical flags. It can only clear a flag, and only with a verified quote from the source. It is switched off in this evaluator.
+3. **Decide flag:** flag the summary when a critical claim is confidently unsupported. The highest critical confidence is the highest unsupported confidence among critical claims still flagged, and the threshold for flagging is 0.85.
 
 Measured on 172 held-out commission pairs (pre-registered), it caught 151, flagged 1 of 110 clean notes, and cost about $0.001 per note. It passed its pre-registered test. Those results hold only for the unchanged `commission_quick` evaluator.
 
@@ -349,7 +349,7 @@ make aws-destroy   # when you're done
 
 ## Evaluators, configurations and profiles
 
-- **An evaluator configuration** says how an evaluator works: which steps run, which technique does each (for example `assess_coverage.llm_batch`), whether each step is on, and each step's settings, such as model, effort and the threshold for flagging. Configurations are YAML or JSON. Every configuration is validated before any model call, and the validation reports every problem at once.
+- **An evaluator configuration** says how an evaluator works: which steps run, which technique does each (for example `assess_coverage.standard`), whether each step is on, and each step's settings, such as model, effort and the threshold for flagging. Configurations are YAML or JSON. Every configuration is validated before any model call, and the validation reports every problem at once.
 - **A built-in evaluator** ships with groundline, with a configuration of its own. [`omission_all_opus`](https://github.com/groundline-dev/groundline/blob/main/src/groundline_core/builtin_configs/omission_all_opus.yaml) is the default; the commission evaluators are [`commission_quick`](https://github.com/groundline-dev/groundline/blob/main/src/groundline_core/builtin_configs/commission_quick.yaml) and [`commission_reverse_lean`](https://github.com/groundline-dev/groundline/blob/main/src/groundline_core/builtin_configs/commission_reverse_lean.yaml).
 - **A domain profile** says what matters in a domain: the prompts for each step and the severity rubric, in a folder with a `profile.yaml`. It can also add a disclaimer sentence to the [Disclaimer](#disclaimer). [`clinical`](https://github.com/groundline-dev/groundline/tree/main/src/groundline_core/profiles/clinical/) is built in. A new domain, such as finance, needs a new profile folder, not code changes.
 

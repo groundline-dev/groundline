@@ -1,4 +1,4 @@
-"""Refute: a second look at every flagged fact, which can only clear a flag.
+"""Refute omissions: a second look at every flagged fact, which can only clear a flag.
 
 Facts the assessment marked partial or absent go, in one call, to a model asked to
 find them in the summary. A verdict changes to present only when the model

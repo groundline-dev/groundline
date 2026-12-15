@@ -1,4 +1,4 @@
-"""Commissions claims: one model call lists every claim the summary makes, so the
+"""Extract claims: one model call lists every claim the summary makes, so the
 support assessment can judge each against the source.
 
 Each claim comes with a short plain statement and the words in the summary that

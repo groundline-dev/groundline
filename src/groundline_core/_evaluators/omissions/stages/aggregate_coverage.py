@@ -1,4 +1,4 @@
-"""Score: turn the final verdicts into counts and ratios. No model calls.
+"""Aggregate coverage: turn the final verdicts into counts and ratios. No model calls.
 
 The headline ratio is absent facts over all facts; partials are counted
 separately. The weighted ratio weighs each fact by its severity (facts without a

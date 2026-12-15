@@ -1,4 +1,4 @@
-"""Flagging: decide whether to flag the summary. No model calls.
+"""Decide flag: decide whether to flag the summary. No model calls.
 
 The highest critical confidence is the highest missing confidence among critical
 facts still flagged after refute, with partials at half weight; 0 if there are
