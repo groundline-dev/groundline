@@ -29,8 +29,8 @@ def found(id: str, severity: str, confidence: float) -> Commission:
         {
             "id": id,
             "quote": "q",
-            "support_verdict": "unsupported",
-            "unsupported_confidence": confidence,
+            "commission_verdict": "unsupported",
+            "commission_confidence": confidence,
             "severity": severity,
         }
     )
@@ -65,7 +65,7 @@ def test_no_commissions_means_a_confidence_of_zero():
 
 def test_a_contradicted_claim_counts_the_same_as_an_unsupported_one():
     contradicted = found("q1", "critical", 0.8).model_copy(
-        update={"support_verdict": "contradicted"}
+        update={"commission_verdict": "contradicted"}
     )
 
     assert highest_critical_confidence([contradicted]) == highest_critical_confidence(

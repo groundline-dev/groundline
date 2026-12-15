@@ -55,8 +55,8 @@ def test_the_all_opus_evaluator_runs_end_to_end():
     facts = result.run.output("rank_facts", RankFactsOutput).facts
     assert facts, "extract found no facts"
     assert all(f.severity is not None for f in facts)
-    verdicts = result.run.output("assess_coverage", AssessCoverageOutput).verdicts
-    assert [v.fact_id for v in verdicts] == [f.id for f in facts]
+    assessments = result.run.output("assess_coverage", AssessCoverageOutput).assessments
+    assert [v.fact_id for v in assessments] == [f.id for f in facts]
     assert result.run.output(
         "aggregate_coverage", AggregateCoverageOutput
     ).total == len(facts)
@@ -91,7 +91,7 @@ def test_the_quick_commission_evaluator_runs_end_to_end():
         "decide_flag": "ran",
     }
     found = result.run.output("assess_support", AssessSupportOutput).commissions
-    assert all(0.0 <= c.unsupported_confidence <= 1.0 for c in found)
+    assert all(0.0 <= c.commission_confidence <= 1.0 for c in found)
     assert (
         0.0
         <= result.run.output(

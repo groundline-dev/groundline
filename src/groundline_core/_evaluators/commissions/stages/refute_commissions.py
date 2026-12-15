@@ -80,7 +80,7 @@ class RefuteCommissionsCriticalOnly(PromptTechnique):
                     "id": sent_id,
                     "claim": claim_texts[sent_id],
                     "note_quote": c.quote,
-                    "label": c.support_verdict,
+                    "label": c.commission_verdict,
                 }
                 for sent_id, c in sent.items()
             ]
@@ -89,9 +89,11 @@ class RefuteCommissionsCriticalOnly(PromptTechnique):
         support = await self.ask(
             ctx,
             prompt,
-            lambda reply: parse_support(reply, list(sent), source=ctx.source),
+            lambda reply: parse_commission_refutation(
+                reply, list(sent), source=ctx.source
+            ),
         )
-        return apply_support(found, sent, support)
+        return apply_commission_refutation(found, sent, support)
 
     def passthrough(self, ctx: StageContext) -> RefuteCommissionsOutput:
         found = ctx.output("assess_support", AssessSupportOutput).commissions
@@ -128,7 +130,9 @@ class RefuteCommissionsAllFlagged(RefuteCommissionsCriticalOnly):
         return await self.refute(ctx, found, {c.id: c for c in found}, claim_texts)
 
 
-def parse_support(reply: str, ids: list[str], *, source: str) -> dict[str, str | None]:
+def parse_commission_refutation(
+    reply: str, ids: list[str], *, source: str
+) -> dict[str, str | None]:
     """For each flagged id, the source passage that supports the claim, or None
     if the flag stands."""
     found: dict[str, str | None] = {}
@@ -161,7 +165,7 @@ def entries_by_id(reply: str, ids: list[str]) -> dict[str, dict[str, Any]]:
     return found
 
 
-def apply_support(
+def apply_commission_refutation(
     found: list[Commission],
     ids: dict[str, Commission],
     support: dict[str, str | None],

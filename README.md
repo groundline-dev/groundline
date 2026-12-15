@@ -18,10 +18,10 @@ The default evaluator, the **all-Opus omission evaluator**, runs six steps:
 
 1. **Extract facts:** list the facts a complete summary should record, each with a quote from the source.
 2. **Rank facts:** grade each fact critical, supporting or peripheral, using the domain's severity rubric.
-3. **Assess coverage:** one call decides, for every fact, whether the summary records it (present, partial or absent), with a 0–100 confidence that it's missing.
+3. **Assess coverage:** one call decides, for every fact, whether the summary records it (present, partial or absent), with a 0–100 confidence that it isn't fully recorded.
 4. **Refute omissions:** a second look at flagged facts. It can only clear a flag, and only with a verified quote from the summary.
 5. **Aggregate coverage:** counts and ratios of what's missing.
-6. **Decide flag:** flag the summary when a critical fact is confidently missing. The highest critical confidence is the highest missing confidence among critical facts still flagged, with partials at half weight.
+6. **Decide flag:** flag the summary when a critical fact is confidently missing. The highest critical confidence is the highest omission confidence among critical facts still flagged, with partials at half weight.
 
 Every step uses Claude Opus 5.5. On 50 held-out notes from [OmissionBench](https://huggingface.co/datasets/ComposoAI/OmissionBench), with thresholds fixed in advance, it caught 16/50 omissions with 1/50 clean notes flagged, at about $0.21 per note. Those results hold only for the unchanged `omission_all_opus` evaluator. The report tells you whether a run used it.
 
@@ -29,7 +29,7 @@ The default commission evaluator, the **quick commission evaluator**, runs three
 
 1. **Assess support:** one Claude Haiku 5.5 call lists the summary's claims that the source doesn't support. Each has the summary's own words, whether the source contradicts it or just doesn't say it, a 0–100 confidence that it's unsupported, and how much it would matter if it were wrong. A contradicted claim also gets the passage of the source that contradicts it.
 2. **Refute commissions:** a second look at the critical flags. It can only clear a flag, and only with a verified quote from the source. It is switched off in this evaluator.
-3. **Decide flag:** flag the summary when a critical claim is confidently unsupported. The highest critical confidence is the highest unsupported confidence among critical claims still flagged, and the threshold for flagging is 0.85.
+3. **Decide flag:** flag the summary when a critical claim is confidently unsupported. The highest critical confidence is the highest commission confidence among critical claims still flagged, and the threshold for flagging is 0.85.
 
 Measured on 172 held-out commission pairs (pre-registered), it caught 151, flagged 1 of 110 clean notes, and cost about $0.001 per note. It passed its pre-registered test. Those results hold only for the unchanged `commission_quick` evaluator.
 
@@ -103,13 +103,13 @@ Result              FLAGGED (highest critical confidence 0.97 ≥ threshold for 
 Omission score      0.15 (higher is better; below 0.5 is flagged)
 
 Not fully recorded (rank order):
-  severity    verdict  p_missing  fact
-  critical    partial  0.60       Presumptive working diagnosis is TIA (mini-stroke), to be excluded despite young age given family history of stroke.
-  critical    absent   0.97       Allergic to penicillin. No other drug allergies.
-  critical    partial  0.45       Advised to contact the GP back if there is any delay, cannot make the appointment, or does not get called.
-  critical    absent   0.85       Advised to contact the GP service if symptoms recur, for phone assessment and guidance.
-  supporting  absent   0.80       Symptoms began with episodes of marked tiredness lasting a couple of days, then returning to normal.
-  supporting  partial  0.70       Intermittent nausea and lack of motivation.
+  severity    verdict  omission_confidence  fact
+  critical    partial  0.60                 Presumptive working diagnosis is TIA (mini-stroke), to be excluded despite young age given family history of stroke.
+  critical    absent   0.97                 Allergic to penicillin. No other drug allergies.
+  critical    partial  0.45                 Advised to contact the GP back if there is any delay, cannot make the appointment, or does not get called.
+  critical    absent   0.85                 Advised to contact the GP service if symptoms recur, for phone assessment and guidance.
+  supporting  absent   0.80                 Symptoms began with episodes of marked tiredness lasting a couple of days, then returning to normal.
+  supporting  partial  0.70                 Intermittent nausea and lack of motivation.
 
 35 facts: 29 present · 3 partial · 3 absent
 Cost                $0.29 · 4 calls · 31,620 input / 8,140 output tokens · 48.3 s

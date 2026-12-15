@@ -354,7 +354,7 @@
       "properties": {
         "weighted": {
           "default": true,
-          "description": "Whether to also report the severity-weighted missing ratio.",
+          "description": "Whether to also report the severity-weighted absent ratio.",
           "title": "Weighted",
           "type": "boolean"
         },

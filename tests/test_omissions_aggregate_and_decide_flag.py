@@ -6,8 +6,8 @@ from groundline_core._core import EvaluatorConfigError
 from groundline_core._evaluators.models import DecideFlagOutput, Severity
 from groundline_core._evaluators.omissions.models import (
     AggregateCoverageOutput,
+    CoverageAssessment,
     RankedFact,
-    Verdict,
 )
 from groundline_core._evaluators.omissions.stages.aggregate_coverage import (
     aggregate_coverage,
@@ -32,7 +32,7 @@ WEIGHTS: dict[Severity, int] = {"critical": 3, "supporting": 2, "peripheral": 1}
 def fact(id: str, severity: Severity | None, rank: int, found: bool = True):
     return RankedFact(
         id=id,
-        fact=f"Fact {id}.",
+        text=f"Fact {id}.",
         evidence="e",
         evidence_found=found,
         severity=severity,
@@ -46,11 +46,17 @@ FACTS = [
     fact("f2", "supporting", 3),
     fact("f4", "peripheral", 4),
 ]
-VERDICTS = [
-    Verdict(fact_id="f3", label="partial", quote="Motrin", quote_found=True),
-    Verdict(fact_id="f1", label="present", quote="not in note", quote_found=False),
-    Verdict(fact_id="f2", label="absent"),
-    Verdict(fact_id="f4", label="present", quote="x", quote_found=True),
+ASSESSMENTS = [
+    CoverageAssessment(
+        fact_id="f3", omission_verdict="partial", quote="Motrin", quote_found=True
+    ),
+    CoverageAssessment(
+        fact_id="f1", omission_verdict="present", quote="not in note", quote_found=False
+    ),
+    CoverageAssessment(fact_id="f2", omission_verdict="absent"),
+    CoverageAssessment(
+        fact_id="f4", omission_verdict="present", quote="x", quote_found=True
+    ),
 ]
 
 
@@ -58,22 +64,22 @@ VERDICTS = [
 
 
 def test_counts_and_headline_ratio():
-    s = aggregate_coverage(FACTS, VERDICTS, None)
+    s = aggregate_coverage(FACTS, ASSESSMENTS, None)
 
     assert (s.total, s.present, s.partial, s.absent) == (4, 2, 1, 1)
-    assert s.missing_ratio == 0.25  # absent / total
-    assert s.weighted_missing_ratio is None
+    assert s.absent_ratio == 0.25  # absent / total
+    assert s.weighted_absent_ratio is None
 
 
 def test_missing_facts_are_those_not_present_in_rank_order():
-    s = aggregate_coverage(FACTS, VERDICTS, None)
+    s = aggregate_coverage(FACTS, ASSESSMENTS, None)
 
-    assert [(m.id, m.verdict) for m in s.missing_facts] == [
+    assert [(m.id, m.omission_verdict) for m in s.omissions] == [
         ("f3", "partial"),
         ("f2", "absent"),
     ]
-    first = s.missing_facts[0]
-    assert (first.fact, first.severity, first.rank, first.quote) == (
+    first = s.omissions[0]
+    assert (first.text, first.severity, first.rank, first.quote) == (
         "Fact f3.",
         "critical",
         1,
@@ -82,32 +88,32 @@ def test_missing_facts_are_those_not_present_in_rank_order():
 
 
 def test_quote_and_evidence_flags():
-    s = aggregate_coverage(FACTS, VERDICTS, None)
+    s = aggregate_coverage(FACTS, ASSESSMENTS, None)
 
     assert (s.quote_not_found, s.evidence_not_found) == (["f1"], ["f1"])
 
 
 def test_weighted_ratio():
     # absent weight 2 (f2) over total 3 + 2 + 2 + 1 = 8
-    assert aggregate_coverage(FACTS, VERDICTS, WEIGHTS).weighted_missing_ratio == 0.25
+    assert aggregate_coverage(FACTS, ASSESSMENTS, WEIGHTS).weighted_absent_ratio == 0.25
 
 
 def test_weighted_with_ranking_off_weighs_every_fact_one():
     unranked = [fact(f.id, None, f.rank) for f in FACTS]
-    s = aggregate_coverage(unranked, VERDICTS, WEIGHTS)
+    s = aggregate_coverage(unranked, ASSESSMENTS, WEIGHTS)
 
-    assert s.weighted_missing_ratio == s.missing_ratio
+    assert s.weighted_absent_ratio == s.absent_ratio
 
 
-def test_every_fact_needs_a_verdict():
+def test_every_fact_needs_an_assessment():
     with pytest.raises(ValueError, match="f4"):
-        aggregate_coverage(FACTS, VERDICTS[:3], None)
+        aggregate_coverage(FACTS, ASSESSMENTS[:3], None)
 
 
 def test_no_facts_scores_zero():
     s = aggregate_coverage([], [], WEIGHTS)
 
-    assert (s.total, s.missing_ratio, s.weighted_missing_ratio) == (0, 0.0, 0.0)
+    assert (s.total, s.absent_ratio, s.weighted_absent_ratio) == (0, 0.0, 0.0)
 
 
 # --- flagging ----------------------------------------------------------------------
@@ -119,19 +125,31 @@ def test_highest_critical_confidence_uses_critical_facts_only():
         fact("f2", "critical", 2),
         fact("f3", "supporting", 3),
     ]
-    verdicts = [
-        Verdict(fact_id="f1", label="partial", score=0.8),
-        Verdict(fact_id="f2", label="present", score=0.1),
-        Verdict(fact_id="f3", label="absent", score=0.99),
+    assessments = [
+        CoverageAssessment(
+            fact_id="f1", omission_verdict="partial", omission_confidence=0.8
+        ),
+        CoverageAssessment(
+            fact_id="f2", omission_verdict="present", omission_confidence=0.1
+        ),
+        CoverageAssessment(
+            fact_id="f3", omission_verdict="absent", omission_confidence=0.99
+        ),
     ]
-    assert highest_critical_confidence(facts, verdicts) == pytest.approx(
+    assert highest_critical_confidence(facts, assessments) == pytest.approx(
         0.4
     )  # partial: half weight
 
-    verdicts[1] = Verdict(fact_id="f2", label="absent", score=0.7)
-    assert highest_critical_confidence(facts, verdicts) == pytest.approx(0.7)
+    assessments[1] = CoverageAssessment(
+        fact_id="f2", omission_verdict="absent", omission_confidence=0.7
+    )
+    assert highest_critical_confidence(facts, assessments) == pytest.approx(0.7)
 
-    only_supporting = [Verdict(fact_id="f3", label="absent", score=1.0)]
+    only_supporting = [
+        CoverageAssessment(
+            fact_id="f3", omission_verdict="absent", omission_confidence=1.0
+        )
+    ]
     assert highest_critical_confidence(facts, only_supporting) == 0.0
 
 
@@ -185,7 +203,7 @@ def test_a_source_with_no_facts_finishes_without_further_model_calls():
 
     score = result.output("aggregate_coverage", AggregateCoverageOutput)
     flagging = result.output("decide_flag", DecideFlagOutput)
-    assert (score.total, score.missing_facts) == (0, [])
+    assert (score.total, score.omissions) == (0, [])
     assert (flagging.highest_critical_confidence, flagging.flagged, flagging.score) == (
         0.0,
         False,

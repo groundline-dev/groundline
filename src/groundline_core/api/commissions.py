@@ -62,7 +62,7 @@ class CommissionsRequest(EvaluationRequest):
 
 class CommissionsFlagging(Flagging):
     highest_critical_confidence: float
-    """The highest unsupported confidence among the critical commissions; 0 if
+    """The highest commission confidence among the critical commissions; 0 if
     there are none."""
 
 

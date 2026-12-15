@@ -46,7 +46,7 @@ class OmissionsRequest(EvaluationRequest):
 
 class OmissionsFlagging(Flagging):
     highest_critical_confidence: float
-    """The highest missing confidence among critical facts still flagged, with
+    """The highest omission confidence among critical facts still flagged, with
     partials at half weight; 0 if there are none."""
 
 

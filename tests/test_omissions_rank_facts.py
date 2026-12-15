@@ -29,7 +29,7 @@ def test_rank_is_severity_then_model_order():
         ("f2", "supporting", 3),
     ]
     assert out[0].rationale == "because f3"
-    assert out[0].fact == "Motrin 600 mg every 6 hours for a week."
+    assert out[0].text == "Motrin 600 mg every 6 hours for a week."
     assert out[0].evidence_found is True
 
 

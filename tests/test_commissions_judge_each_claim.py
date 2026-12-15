@@ -69,11 +69,11 @@ def test_only_the_claims_the_source_does_not_support_are_commissions():
 
     exam, dose = out.commissions
     assert (exam.id, exam.quote) == ("c2", EXAM)
-    assert (exam.support_verdict, exam.unsupported_confidence) == ("unsupported", 0.7)
+    assert (exam.commission_verdict, exam.commission_confidence) == ("unsupported", 0.7)
     assert exam.severity == "supporting"
     assert (exam.evidence, exam.evidence_found) == (None, None)  # needs no quote
     assert (dose.id, dose.quote) == ("c3", DOSE)
-    assert (dose.support_verdict, dose.unsupported_confidence) == (
+    assert (dose.commission_verdict, dose.commission_confidence) == (
         "contradicted",
         0.95,
     )

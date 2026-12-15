@@ -5,7 +5,7 @@ For each claim the model gives a label (supported, unsupported or contradicted),
 0-100 confidence that the source does NOT support it, and how much it would
 matter if it were wrong. The claims the source doesn't support become the
 commissions; supported claims are dropped. not_supported_confidence / 100 is the
-unsupported confidence the threshold for flagging applies to.
+commission confidence the threshold for flagging applies to.
 
 Lean, as omission-pipeline measured it: only a contradicted claim needs a quote
 from the source, and that quote must be in the source word for word, or the model
@@ -30,7 +30,7 @@ from groundline_core._core import (
     stripped,
 )
 from groundline_core._evaluators.commissions.models import (
-    SUPPORT_VERDICTS,
+    COMMISSION_VERDICTS,
     AssessSupportOutput,
     Claim,
     Commission,
@@ -41,7 +41,7 @@ from groundline_core._evaluators.commissions.stages.refute_commissions import (
 )
 from groundline_core._evaluators.models import SEVERITIES
 
-VERDICTS = {"supported": "supported", **SUPPORT_VERDICTS}
+VERDICTS = {"supported": "supported", **COMMISSION_VERDICTS}
 """The verdicts the model may give: the reply calls them labels."""
 
 
@@ -109,8 +109,8 @@ def parse_support_assessment(
             Commission(
                 id=claim.id,
                 quote=claim.quote,
-                support_verdict=SUPPORT_VERDICTS[verdict],
-                unsupported_confidence=confidence,
+                commission_verdict=COMMISSION_VERDICTS[verdict],
+                commission_confidence=confidence,
                 severity=severity,
                 evidence=evidence,
                 evidence_found=evidence_in(evidence, source) if evidence else None,

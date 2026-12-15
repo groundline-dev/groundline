@@ -4,8 +4,8 @@ from typing import Literal
 
 from groundline_core._evaluators.models import SEVERITIES, Frozen, Severity
 
-SupportVerdict = Literal["unsupported", "contradicted"]
-SUPPORT_VERDICTS: dict[str, SupportVerdict] = {
+CommissionVerdict = Literal["unsupported", "contradicted"]
+COMMISSION_VERDICTS: dict[str, CommissionVerdict] = {
     "unsupported": "unsupported",
     "contradicted": "contradicted",
 }
@@ -19,8 +19,8 @@ class Commission(Frozen):
     id: str
     quote: str
     """The words in the summary that make the claim, word for word."""
-    support_verdict: SupportVerdict
-    unsupported_confidence: float
+    commission_verdict: CommissionVerdict
+    commission_confidence: float
     """From 0 to 1: how sure the evaluator is that the source doesn't support it."""
     severity: Severity
     """How much it would matter if the claim were wrong."""
@@ -77,5 +77,5 @@ def ranked(commissions: list[Commission]) -> list[Commission]:
     order = list(SEVERITIES)
     return sorted(
         commissions,
-        key=lambda c: (order.index(c.severity), -c.unsupported_confidence),
+        key=lambda c: (order.index(c.severity), -c.commission_confidence),
     )

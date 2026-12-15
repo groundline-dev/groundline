@@ -6,7 +6,7 @@ summary that make the claim (verified here), whether the source contradicts it
 or just doesn't say it, a 0-100 confidence that the source doesn't support it,
 how much it would matter if it were wrong, and, for a contradicted claim, the
 passage of the source that contradicts it, which is kept even when it isn't found
-word for word in the source, and marked. confidence / 100 is the unsupported
+word for word in the source, and marked. confidence / 100 is the commission
 confidence the threshold for flagging applies to.
 
 The reply's own keys (`issues`, `label`, `confidence`, `importance`) are the
@@ -29,7 +29,7 @@ from groundline_core._core import (
     stripped,
 )
 from groundline_core._evaluators.commissions.models import (
-    SUPPORT_VERDICTS,
+    COMMISSION_VERDICTS,
     AssessSupportOutput,
     Commission,
 )
@@ -74,10 +74,10 @@ def parse_commissions(reply: str, *, summary: str, source: str) -> AssessSupport
         if quote is None or not evidence_in(quote, summary):
             raise ParseError(f"{where}: quote is not in the note")
 
-        verdict = choice(item, "label", SUPPORT_VERDICTS)
+        verdict = choice(item, "label", COMMISSION_VERDICTS)
         if verdict is None:
             raise ParseError(
-                f"{where}: label is not one of {', '.join(SUPPORT_VERDICTS)}"
+                f"{where}: label is not one of {', '.join(COMMISSION_VERDICTS)}"
             )
 
         confidence = percent(item, "confidence", where)
@@ -94,8 +94,8 @@ def parse_commissions(reply: str, *, summary: str, source: str) -> AssessSupport
             Commission(
                 id=f"q{number}",
                 quote=quote,
-                support_verdict=verdict,
-                unsupported_confidence=confidence,
+                commission_verdict=verdict,
+                commission_confidence=confidence,
                 severity=severity,
                 evidence=evidence,
                 evidence_found=evidence_in(evidence, source) if evidence else None,

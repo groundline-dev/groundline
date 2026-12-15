@@ -3,7 +3,7 @@
 One recorded run of the pipeline the published results come from is replayed
 through groundline's `omission_all_opus` evaluator: the recorded model replies are
 fed back in order. groundline must send the same prompts, byte for byte, and
-reach the same facts, verdicts, score and flagging. If this passes, the measured
+reach the same facts, assessments, score and flagging. If this passes, the measured
 results apply to groundline's evaluator. See the fixture's ATTRIBUTION.md.
 """
 
@@ -71,13 +71,13 @@ def test_reaches_the_same_ranked_facts(replay: tuple[EvaluationResult, FakeClien
     assert [f.model_dump() for f in facts] == EXPECTED["facts"]
 
 
-def test_reaches_the_same_final_verdicts(
+def test_reaches_the_same_final_assessments(
     replay: tuple[EvaluationResult, FakeClient],
 ):
     result, _ = replay
 
     refute = result.run.output("refute_omissions", RefuteOmissionsOutput)
-    assert [v.model_dump() for v in refute.verdicts] == EXPECTED["verdicts"]
+    assert [v.model_dump() for v in refute.assessments] == EXPECTED["assessments"]
     assert sorted(e.id for e in refute.log if e.flipped) == EXPECTED["refute_flips"]
 
 

@@ -30,12 +30,14 @@ def render_report(
 
     lines += ["", "Not fully recorded (rank order):"]
     if result.findings:
-        lines.append(f"  {'severity':<10}  {'verdict':<7}  {'p_missing':<9}  fact")
+        lines.append(
+            f"  {'severity':<10}  {'verdict':<7}  {'omission_confidence':<19}  fact"
+        )
         for finding in result.findings:
             confidence = number(finding.confidence)
             severity = finding.severity or "-"
             lines.append(
-                f"  {severity:<10}  {finding.verdict:<7}  {confidence:<9}  "
+                f"  {severity:<10}  {finding.verdict:<7}  {confidence:<19}  "
                 f"{finding.statement}"
             )
     else:

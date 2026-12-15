@@ -11,7 +11,7 @@ from groundline_core._evaluators.commissions.stages.list_unsupported import (
     parse_commissions,
 )
 from groundline_core._evaluators.commissions.stages.refute_commissions import (
-    parse_support,
+    parse_commission_refutation,
 )
 from tests.commissions_helpers import DOSE, DOSE_SOURCE, SUMMARY, issue
 from tests.omission_helpers import SOURCE
@@ -27,7 +27,9 @@ def check(*items: Any) -> None:
 
 
 def refute(*items: Any) -> None:
-    parse_support(json.dumps({"claims": list(items)}), ["q1"], source=SOURCE)
+    parse_commission_refutation(
+        json.dumps({"claims": list(items)}), ["q1"], source=SOURCE
+    )
 
 
 @pytest.mark.parametrize(
@@ -93,12 +95,12 @@ def test_a_reply_without_the_list_is_an_error():
     with pytest.raises(ParseError, match='expected an "issues" list'):
         parse_commissions('{"claims": []}', summary=SUMMARY, source=SOURCE)
     with pytest.raises(ParseError, match='expected a "claims" list'):
-        parse_support('{"issues": []}', ["q1"], source=SOURCE)
+        parse_commission_refutation('{"issues": []}', ["q1"], source=SOURCE)
 
 
 def test_a_refute_reply_must_answer_every_flagged_claim():
     with pytest.raises(ParseError, match="no entry for q2"):
-        parse_support(
+        parse_commission_refutation(
             json.dumps({"claims": [{"id": "q1", "supported": False}]}),
             ["q1", "q2"],
             source=SOURCE,

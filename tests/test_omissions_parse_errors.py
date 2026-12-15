@@ -9,13 +9,15 @@ import pytest
 from groundline_core._core import ParseError
 from groundline_core._evaluators.omissions.models import Fact, RankedFact
 from groundline_core._evaluators.omissions.stages.assess_coverage import (
-    parse_batch_verdicts,
+    parse_batch_assessments,
 )
 from groundline_core._evaluators.omissions.stages.rank_facts import parse_ranking
-from groundline_core._evaluators.omissions.stages.refute_omissions import parse_refute
+from groundline_core._evaluators.omissions.stages.refute_omissions import (
+    parse_omission_refutation,
+)
 
 SECRET = "patient is HIV positive and takes tenofovir"
-FACT = Fact(id="f1", fact="A fact.", evidence="Some evidence.")
+FACT = Fact(id="f1", text="A fact.", evidence="Some evidence.")
 RANKED = RankedFact(**FACT.model_dump(), severity="critical", rank=1)
 VERDICT = {"id": "f1", "verdict": "present", "quote": "q", "missing_confidence": 5}
 
@@ -25,11 +27,11 @@ def rank(*items: Any) -> None:
 
 
 def check(*items: Any) -> None:
-    parse_batch_verdicts(json.dumps({"facts": list(items)}), [RANKED], "q")
+    parse_batch_assessments(json.dumps({"facts": list(items)}), [RANKED], "q")
 
 
 def refute(*items: Any) -> None:
-    parse_refute(json.dumps({"facts": list(items)}), ["f1"])
+    parse_omission_refutation(json.dumps({"facts": list(items)}), ["f1"])
 
 
 @pytest.mark.parametrize(

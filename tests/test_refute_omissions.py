@@ -40,7 +40,7 @@ def refute(reply: str, enabled: bool = True) -> tuple[RefuteOmissionsOutput, Scr
 
 
 def labels(out: RefuteOmissionsOutput) -> dict[str, str]:
-    return {v.fact_id: v.label for v in out.verdicts}
+    return {v.fact_id: v.omission_verdict for v in out.assessments}
 
 
 def test_refute_sees_only_flagged_facts():
@@ -109,6 +109,6 @@ def test_switched_off_passes_the_assessment_verdicts_through():
 
     assert "refute_omissions" not in script.prompts
     assert (
-        result.output("refute_omissions", RefuteOmissionsOutput).verdicts
-        == result.output("assess_coverage", AssessCoverageOutput).verdicts
+        result.output("refute_omissions", RefuteOmissionsOutput).assessments
+        == result.output("assess_coverage", AssessCoverageOutput).assessments
     )

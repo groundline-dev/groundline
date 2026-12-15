@@ -50,7 +50,7 @@ def parse_facts(reply: str, source: str) -> ExtractFactsOutput:
         facts.append(
             Fact(
                 id=f"f{i}",
-                fact=fact.strip(),
+                text=fact.strip(),
                 evidence=evidence.strip(),
                 evidence_found=evidence_in(evidence, source),
             )
