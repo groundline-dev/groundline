@@ -9,10 +9,12 @@ from groundline_core._evaluators.omissions.models import (
     RankedFact,
     Verdict,
 )
-from groundline_core._evaluators.omissions.stages.flagging import (
+from groundline_core._evaluators.omissions.stages.aggregate_coverage import (
+    aggregate_coverage,
+)
+from groundline_core._evaluators.omissions.stages.decide_flag import (
     highest_critical_confidence,
 )
-from groundline_core._evaluators.omissions.stages.score import aggregate_coverage
 from tests.omission_helpers import (
     ALL_STAGES,
     EXTRACTED,

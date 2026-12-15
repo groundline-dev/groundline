@@ -4,7 +4,7 @@ import pytest
 
 from groundline_core._core import EvaluatorConfigError
 from groundline_core._evaluators.commissions.models import Commission
-from groundline_core._evaluators.commissions.stages.flagging import (
+from groundline_core._evaluators.commissions.stages.decide_flag import (
     highest_critical_confidence,
 )
 from groundline_core._evaluators.models import DecideFlagOutput

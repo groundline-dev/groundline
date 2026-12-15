@@ -36,7 +36,9 @@ from groundline_core._evaluators.commissions.models import (
     Commission,
     ExtractClaimsOutput,
 )
-from groundline_core._evaluators.commissions.stages.refute import entries_by_id
+from groundline_core._evaluators.commissions.stages.refute_commissions import (
+    entries_by_id,
+)
 from groundline_core._evaluators.models import SEVERITIES
 
 VERDICTS = {"supported": "supported", **SUPPORT_VERDICTS}

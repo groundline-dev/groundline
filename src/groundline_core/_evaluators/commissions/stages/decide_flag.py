@@ -16,7 +16,7 @@ from groundline_core._evaluators.commissions.models import (
     Commission,
     RefuteCommissionsOutput,
 )
-from groundline_core._evaluators.flagging import DecideFlagStep
+from groundline_core._evaluators.decide_flag import DecideFlagStep
 
 
 class DecideFlagCommissions(DecideFlagStep):

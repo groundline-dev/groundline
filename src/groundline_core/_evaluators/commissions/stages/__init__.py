@@ -1,18 +1,20 @@
 """Commission detection's stage techniques, one module per step."""
 
-from groundline_core._evaluators.commissions.stages.assess_support_quick import (
-    AssessSupportListUnsupported,
-)
-from groundline_core._evaluators.commissions.stages.claims import ExtractClaimsStandard
-from groundline_core._evaluators.commissions.stages.flagging import (
+from groundline_core._evaluators.commissions.stages.decide_flag import (
     DecideFlagCommissions,
 )
-from groundline_core._evaluators.commissions.stages.refute import (
+from groundline_core._evaluators.commissions.stages.extract_claims import (
+    ExtractClaimsStandard,
+)
+from groundline_core._evaluators.commissions.stages.judge_each_claim import (
+    AssessSupportJudgeEachClaim,
+)
+from groundline_core._evaluators.commissions.stages.list_unsupported import (
+    AssessSupportListUnsupported,
+)
+from groundline_core._evaluators.commissions.stages.refute_commissions import (
     RefuteCommissionsAllFlagged,
     RefuteCommissionsCriticalOnly,
-)
-from groundline_core._evaluators.commissions.stages.support import (
-    AssessSupportJudgeEachClaim,
 )
 
 __all__ = [

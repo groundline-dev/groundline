@@ -10,7 +10,7 @@ import pytest
 
 from groundline_core import builtin_evaluators, load_builtin_config
 from groundline_core._core import StageContext
-from groundline_core._evaluators.flagging import DecideFlagStep, calculate_score
+from groundline_core._evaluators.decide_flag import DecideFlagStep, calculate_score
 from groundline_core._evaluators.models import DecideFlagOutput
 from tests import commissions_helpers as commissions
 from tests import omission_helpers as omissions

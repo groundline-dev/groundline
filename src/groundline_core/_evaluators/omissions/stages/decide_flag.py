@@ -12,7 +12,7 @@ advance on calibration data.
 from typing import ClassVar
 
 from groundline_core._core import StageContext
-from groundline_core._evaluators.flagging import DecideFlagStep
+from groundline_core._evaluators.decide_flag import DecideFlagStep
 from groundline_core._evaluators.omissions.models import (
     RankedFact,
     RankFactsOutput,
