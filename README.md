@@ -20,7 +20,7 @@ The default evaluator, the **all-Opus omission evaluator**, runs six steps:
 2. **Rank facts:** grade each fact critical, supporting or peripheral, using the domain's severity rubric.
 3. **Assess coverage:** one call decides, for every fact, whether the summary records it (present, partial or absent), with a 0–100 confidence that it isn't fully recorded.
 4. **Refute omissions:** a second look at flagged facts. It can only clear a flag, and only with a verified quote from the summary.
-5. **Aggregate coverage:** counts and ratios of what's missing.
+5. **Aggregate coverage:** counts and ratios of what the summary leaves out.
 6. **Decide flag:** flag the summary when a critical fact is confidently missing. The highest critical confidence is the highest omission confidence among critical facts still flagged, with partials at half weight.
 
 Every step uses Claude Opus 5.5. On 50 held-out notes from [OmissionBench](https://huggingface.co/datasets/ComposoAI/OmissionBench), with thresholds fixed in advance, it caught 16/50 omissions with 1/50 clean notes flagged, at about $0.21 per note. Those results hold only for the unchanged `omission_all_opus` evaluator. The report tells you whether a run used it.

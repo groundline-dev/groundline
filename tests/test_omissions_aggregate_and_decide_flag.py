@@ -71,7 +71,7 @@ def test_counts_and_headline_ratio():
     assert s.weighted_absent_ratio is None
 
 
-def test_missing_facts_are_those_not_present_in_rank_order():
+def test_omissions_are_the_facts_not_present_in_rank_order():
     s = aggregate_coverage(FACTS, ASSESSMENTS, None)
 
     assert [(m.id, m.omission_verdict) for m in s.omissions] == [

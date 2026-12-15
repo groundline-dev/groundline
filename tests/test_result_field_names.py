@@ -12,17 +12,31 @@ from typing import Any
 
 import pytest
 
+from groundline_core._core import FileCache
 from groundline_core._evaluators.commissions.models import Claim
 from groundline_core._evaluators.commissions.stages import (
     judge_each_claim,
     list_unsupported,
     refute_commissions,
 )
-from groundline_core._evaluators.omissions.models import RankedFact
+from groundline_core._evaluators.omissions.models import (
+    AssessCoverageOutput,
+    RankedFact,
+)
 from groundline_core._evaluators.omissions.stages import (
     assess_coverage,
     extract_facts,
     refute_omissions,
+)
+from tests.omission_helpers import (
+    CHECK,
+    EXTRACT,
+    EXTRACTED,
+    RANK,
+    RANKED,
+    Script,
+    assess_coverage_reply,
+    run,
 )
 
 PROMPTS = (
@@ -244,7 +258,14 @@ def test_the_old_names_no_longer_exist(module: str, name: str):
 
 OLD_FIELDS = [
     ("omissions.models", "Fact", "fact"),
-    ("omissions.models", "Verdict", "label"),
+    ("omissions.models", "RankedFact", "fact"),
+    ("omissions.models", "CoverageAssessment", "label"),
+    ("omissions.models", "CoverageAssessment", "score"),
+    ("omissions.models", "Omission", "fact"),
+    ("omissions.models", "Omission", "verdict"),
+    ("omissions.models", "Omission", "score"),
+    ("omissions.models", "OmissionRefutation", "from_label"),
+    ("omissions.models", "OmissionRefutation", "to_label"),
     ("omissions.models", "AggregateCoverageOutput", "missing_facts"),
     ("omissions.models", "AggregateCoverageOutput", "missing_ratio"),
     ("omissions.models", "AggregateCoverageOutput", "weighted_missing_ratio"),
@@ -259,5 +280,42 @@ OLD_FIELDS = [
 def test_the_old_fields_no_longer_exist(module: str, model: str, field: str):
     imported = importlib.import_module(f"groundline_core._evaluators.{module}")
 
-    class_ = getattr(imported, model, None)
-    assert class_ is None or field not in class_.model_fields
+    assert field not in getattr(imported, model).model_fields
+
+
+# --- old saved step outputs are cache misses ---------------------------------------
+
+
+def test_an_old_saved_assessment_is_a_cache_miss_and_runs_again(tmp_path: Path):
+    cache = FileCache(tmp_path)
+    stages = [EXTRACT, RANK, CHECK]
+
+    def script() -> Script:
+        return Script(
+            extract_facts=EXTRACTED,
+            rank_facts=RANKED,
+            assess_coverage=assess_coverage_reply(),
+        )
+
+    run(stages, script(), cache=cache)
+    for path in (tmp_path / "assess_coverage").glob("*.json"):
+        entry = json.loads(path.read_text())
+        output = entry["output"]
+        output["verdicts"] = [
+            {
+                "fact_id": a["fact_id"],
+                "label": a["omission_verdict"],
+                "quote": a["quote"],
+                "quote_found": a["quote_found"],
+                "score": a["omission_confidence"],
+            }
+            for a in output.pop("assessments")
+        ]
+        path.write_text(json.dumps(entry))
+
+    again = script()
+    result, _ = run(stages, again, cache=cache)
+
+    assert len(again.prompts["assess_coverage"]) == 1
+    assert result.stages["assess_coverage"].status == "ran"
+    assert result.output("assess_coverage", AssessCoverageOutput).assessments
