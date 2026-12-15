@@ -62,8 +62,11 @@ def test_reports_a_summary_that_is_not_flagged(
         in out
     )
     assert "Omission score      1 (higher is better; below 0.5 is flagged)" in out
-    assert "supporting  partial  0.60       Injured the finger skiing." in out
-    assert "supporting  absent   0.95       Pain is worse with movement." in out
+    assert "severity    verdict  omission_confidence  fact" in out
+    assert "supporting  partial  0.60                 Injured the finger skiing." in out
+    assert (
+        "supporting  absent   0.95                 Pain is worse with movement." in out
+    )
     assert "3 facts: 1 present · 1 partial · 1 absent" in out
     assert "4 calls" in out
 
@@ -81,7 +84,7 @@ def test_a_flagged_summary_exits_with_1(
         in result.stdout
     )
     assert "Omission score      0.25 (" in result.stdout
-    assert "critical    absent   0.95       Motrin 600 mg" in result.stdout
+    assert "critical    absent   0.95                 Motrin 600 mg" in result.stdout
 
 
 def test_a_score_on_the_threshold_is_not_rounded_up_to_one_half(

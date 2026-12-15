@@ -86,7 +86,7 @@ def test_refute_only_clears_it_never_adds_or_raises():
     checked = [DOSE_ISSUE, EXAM_ISSUE]
 
     assert len(out.commissions) == len(checked)
-    assert [i.unsupported_confidence for i in out.commissions] == [0.95, 0.7]
+    assert [i.commission_confidence for i in out.commissions] == [0.95, 0.7]
 
 
 def test_with_no_critical_commission_there_is_no_call():

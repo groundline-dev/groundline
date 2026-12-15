@@ -564,7 +564,7 @@
           "highest_critical_confidence": {
             "type": "number",
             "title": "Highest Critical Confidence",
-            "description": "The highest unsupported confidence among the critical commissions; 0 if\nthere are none."
+            "description": "The highest commission confidence among the critical commissions; 0 if\nthere are none."
           },
           "threshold_for_flagging": {
             "type": "number",
@@ -926,7 +926,7 @@
           "highest_critical_confidence": {
             "type": "number",
             "title": "Highest Critical Confidence",
-            "description": "The highest missing confidence among critical facts still flagged, with\npartials at half weight; 0 if there are none."
+            "description": "The highest omission confidence among critical facts still flagged, with\npartials at half weight; 0 if there are none."
           },
           "threshold_for_flagging": {
             "type": "number",

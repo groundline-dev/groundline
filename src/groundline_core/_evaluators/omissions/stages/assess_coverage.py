@@ -3,8 +3,8 @@ records it.
 
 For each fact the model answers present, partial or absent, quotes the summary
 passage that records it (verified here), and gives a 0-100 confidence that the
-summary does not fully record it. score = confidence / 100, which is what the
-threshold for flagging applies to.
+summary does not fully record it. omission_confidence = confidence / 100, which
+is what the threshold for flagging applies to.
 """
 
 from typing import Any, ClassVar
@@ -23,11 +23,11 @@ from groundline_core._core import (
     stripped,
 )
 from groundline_core._evaluators.omissions.models import (
-    VERDICT_LABELS,
+    OMISSION_VERDICTS,
     AssessCoverageOutput,
+    CoverageAssessment,
     RankedFact,
     RankFactsOutput,
-    Verdict,
 )
 
 
@@ -48,18 +48,20 @@ class AssessCoverageStandard(PromptTechnique):
     async def run(self, ctx: StageContext) -> AssessCoverageOutput:
         facts = ctx.output("rank_facts", RankFactsOutput).facts
         if not facts:
-            return AssessCoverageOutput(verdicts=[])
-        block = "\n".join(f"{f.id}: {f.fact}" for f in facts)
+            return AssessCoverageOutput(assessments=[])
+        block = "\n".join(f"{f.id}: {f.text}" for f in facts)
         prompt = ctx.fill(ctx.text(self.prompt), facts=block)
         return await self.ask(
-            ctx, prompt, lambda reply: parse_batch_verdicts(reply, facts, ctx.summary)
+            ctx,
+            prompt,
+            lambda reply: parse_batch_assessments(reply, facts, ctx.summary),
         )
 
 
-def parse_batch_verdicts(
+def parse_batch_assessments(
     reply: str, facts: list[RankedFact], summary: str
 ) -> AssessCoverageOutput:
-    """One verdict per fact, in rank order; every fact exactly once."""
+    """One assessment per fact, in rank order; every fact exactly once."""
     by_id: dict[str, dict[str, Any]] = {}
     for raw in reply_list(reply, "facts"):
         item = as_object(raw)
@@ -73,24 +75,27 @@ def parse_batch_verdicts(
     if missing:
         raise ParseError(f"no verdict for {', '.join(missing)}")
     return AssessCoverageOutput(
-        verdicts=[_verdict(f.id, by_id[f.id], summary) for f in facts]
+        assessments=[_assessment(f.id, by_id[f.id], summary) for f in facts]
     )
 
 
-def _verdict(fact_id: str, item: dict[str, Any], summary: str) -> Verdict:
-    label = choice(item, "verdict", VERDICT_LABELS)
-    if label is None:
+def _assessment(fact_id: str, item: dict[str, Any], summary: str) -> CoverageAssessment:
+    # The reply's keys (`verdict`, `missing_confidence`) are the prompt's words.
+    omission_verdict = choice(item, "verdict", OMISSION_VERDICTS)
+    if omission_verdict is None:
         raise ParseError(
-            f"{fact_id}: verdict is not one of {', '.join(VERDICT_LABELS)}"
+            f"{fact_id}: verdict is not one of {', '.join(OMISSION_VERDICTS)}"
         )
     quote = stripped(item.get("quote"))
-    if label != "absent" and quote is None:
-        raise ParseError(f'{fact_id}: a "{label}" verdict needs a quote from the note')
-    score = percent(item, "missing_confidence", fact_id)
-    return Verdict(
+    if omission_verdict != "absent" and quote is None:
+        raise ParseError(
+            f'{fact_id}: a "{omission_verdict}" verdict needs a quote from the note'
+        )
+    omission_confidence = percent(item, "missing_confidence", fact_id)
+    return CoverageAssessment(
         fact_id=fact_id,
-        label=label,
+        omission_verdict=omission_verdict,
         quote=quote,
         quote_found=evidence_in(quote, summary) if quote else None,
-        score=score,
+        omission_confidence=omission_confidence,
     )

@@ -6,8 +6,8 @@ def commission(id: str, severity: str, confidence: float) -> Commission:
         {
             "id": id,
             "quote": id,
-            "support_verdict": "unsupported",
-            "unsupported_confidence": confidence,
+            "commission_verdict": "unsupported",
+            "commission_confidence": confidence,
             "severity": severity,
         }
     )

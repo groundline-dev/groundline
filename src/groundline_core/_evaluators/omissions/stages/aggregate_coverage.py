@@ -1,4 +1,5 @@
-"""Aggregate coverage: turn the final verdicts into counts and ratios. No model calls.
+"""Aggregate coverage: turn the final assessments into counts and ratios. No model
+calls.
 
 The headline ratio is absent facts over all facts; partials are counted
 separately. The weighted ratio weighs each fact by its severity (facts without a
@@ -11,11 +12,11 @@ from groundline_core._core import StageContext, Technique
 from groundline_core._evaluators.models import Severity
 from groundline_core._evaluators.omissions.models import (
     AggregateCoverageOutput,
-    MissingFact,
+    CoverageAssessment,
+    Omission,
     RankedFact,
     RankFactsOutput,
     RefuteOmissionsOutput,
-    Verdict,
 )
 
 
@@ -25,57 +26,57 @@ class AggregateCoverageStandard(Technique):
     reads: ClassVar[tuple[str, ...]] = ("rank_facts", "refute_omissions")
 
     weighted: bool = True
-    """Whether to also report the severity-weighted missing ratio."""
+    """Whether to also report the severity-weighted absent ratio."""
     weights: dict[Severity, int] = {"critical": 3, "supporting": 2, "peripheral": 1}
     """How much a fact of each severity counts in the weighted ratio."""
 
     async def run(self, ctx: StageContext) -> AggregateCoverageOutput:
         return aggregate_coverage(
             ctx.output("rank_facts", RankFactsOutput).facts,
-            ctx.output("refute_omissions", RefuteOmissionsOutput).verdicts,
+            ctx.output("refute_omissions", RefuteOmissionsOutput).assessments,
             self.weights if self.weighted else None,
         )
 
 
 def aggregate_coverage(
     facts: list[RankedFact],
-    verdicts: list[Verdict],
+    assessments: list[CoverageAssessment],
     weights: dict[Severity, int] | None,
 ) -> AggregateCoverageOutput:
-    by_id = {v.fact_id: v for v in verdicts}
+    by_id = {a.fact_id: a for a in assessments}
     unchecked = [f.id for f in facts if f.id not in by_id]
     if unchecked:
-        raise ValueError(f"no verdict for {', '.join(unchecked)}")
+        raise ValueError(f"no assessment for {', '.join(unchecked)}")
 
-    labels = [by_id[f.id].label for f in facts]
+    verdicts = [by_id[f.id].omission_verdict for f in facts]
     total = len(facts)
     weighted_ratio = None
     if weights is not None:
         weight = {f.id: weights[f.severity] if f.severity else 1 for f in facts}
         absent_weight = sum(
-            weight[f.id] for f in facts if by_id[f.id].label == "absent"
+            weight[f.id] for f in facts if by_id[f.id].omission_verdict == "absent"
         )
         weighted_ratio = _ratio(absent_weight, sum(weight.values()))
 
     return AggregateCoverageOutput(
         total=total,
-        present=labels.count("present"),
-        partial=labels.count("partial"),
-        absent=labels.count("absent"),
-        missing_ratio=_ratio(labels.count("absent"), total),
-        weighted_missing_ratio=weighted_ratio,
-        missing_facts=[
-            MissingFact(
+        present=verdicts.count("present"),
+        partial=verdicts.count("partial"),
+        absent=verdicts.count("absent"),
+        absent_ratio=_ratio(verdicts.count("absent"), total),
+        weighted_absent_ratio=weighted_ratio,
+        omissions=[
+            Omission(
                 id=f.id,
-                fact=f.fact,
+                text=f.text,
                 severity=f.severity,
                 rank=f.rank,
-                verdict=by_id[f.id].label,
+                omission_verdict=by_id[f.id].omission_verdict,
                 quote=by_id[f.id].quote,
-                score=by_id[f.id].score,
+                omission_confidence=by_id[f.id].omission_confidence,
             )
             for f in sorted(facts, key=lambda f: f.rank)
-            if by_id[f.id].label != "present"
+            if by_id[f.id].omission_verdict != "present"
         ],
         quote_not_found=[f.id for f in facts if by_id[f.id].quote_found is False],
         evidence_not_found=[f.id for f in facts if f.evidence_found is False],

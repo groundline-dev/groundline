@@ -28,7 +28,7 @@ def test_valid_reply_becomes_facts():
     assert [f.id for f in out] == ["f1", "f2", "f3"]
     assert out[1] == Fact(
         id="f2",
-        fact="Pain is worse with movement.",
+        text="Pain is worse with movement.",
         evidence="it hurts more when i move it",
         evidence_found=True,
     )
@@ -66,7 +66,7 @@ def test_ids_are_renumbered_in_order():
     out = facts(Script(extract_facts=messy))
 
     assert [f.id for f in out] == ["f1", "f2", "f3"]
-    assert [f.fact for f in out] == ["a", "b", "c"]
+    assert [f.text for f in out] == ["a", "b", "c"]
 
 
 def test_evidence_not_in_the_source_is_flagged_not_dropped():

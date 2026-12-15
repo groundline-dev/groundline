@@ -12,7 +12,7 @@ T = TypeVar("T", bound="OmissionsFlagging")
 class OmissionsFlagging:
     """
     Attributes:
-        highest_critical_confidence (float): The highest missing confidence among critical facts still flagged, with
+        highest_critical_confidence (float): The highest omission confidence among critical facts still flagged, with
             partials at half weight; 0 if there are none.
         threshold_for_flagging (float): The highest critical confidence at or above which the summary is flagged.
     """

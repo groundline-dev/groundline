@@ -27,7 +27,7 @@
     "facts": [
       {
         "id": "f27",
-        "fact": "Presumptive working diagnosis is TIA (mini-stroke), to be excluded despite young age given family history of stroke.",
+        "text": "Presumptive working diagnosis is TIA (mini-stroke), to be excluded despite young age given family history of stroke.",
         "evidence": "They make me concerned about, mini-strokes or TIAs",
         "evidence_found": true,
         "severity": "critical",
@@ -36,7 +36,7 @@
       },
       {
         "id": "f28",
-        "fact": "Urgent referral to TIA clinic; expected to be seen within 1-2 days (by Thursday/Friday).",
+        "text": "Urgent referral to TIA clinic; expected to be seen within 1-2 days (by Thursday/Friday).",
         "evidence": "they'll usually, call you in within the next one to two days",
         "evidence_found": true,
         "severity": "critical",
@@ -45,7 +45,7 @@
       },
       {
         "id": "f31",
-        "fact": "Safety-net: if symptoms return and are persistent or prolonged, go to A&E/hospital as soon as possible, as this could be a stroke.",
+        "text": "Safety-net: if symptoms return and are persistent or prolonged, go to A&E/hospital as soon as possible, as this could be a stroke.",
         "evidence": "we want you to go to hospital in that instance, as soon as possible, OK.",
         "evidence_found": true,
         "severity": "critical",
@@ -54,7 +54,7 @@
       },
       {
         "id": "f20",
-        "fact": "Takes aspirin 75 mg once daily, self-started after reading online following father's operation, to reduce stroke/heart attack risk. Not medically prescribed.",
+        "text": "Takes aspirin 75 mg once daily, self-started after reading online following father's operation, to reduce stroke/heart attack risk. Not medically prescribed.",
         "evidence": "I take an aspirin, seventy five milligrams, once a day, but that's, because of something I read on the internet.",
         "evidence_found": true,
         "severity": "critical",
@@ -63,7 +63,7 @@
       },
       {
         "id": "f22",
-        "fact": "Allergic to penicillin. No other drug allergies.",
+        "text": "Allergic to penicillin. No other drug allergies.",
         "evidence": "I'm allergic to penicillin only.",
         "evidence_found": true,
         "severity": "critical",
@@ -72,7 +72,7 @@
       },
       {
         "id": "f10",
-        "fact": "Episodes are becoming more frequent: initially roughly weekly to monthly, now a couple of times a day.",
+        "text": "Episodes are becoming more frequent: initially roughly weekly to monthly, now a couple of times a day.",
         "evidence": "now it's getting uh, uh, a couple of times a day.",
         "evidence_found": true,
         "severity": "critical",
@@ -81,7 +81,7 @@
       },
       {
         "id": "f4",
-        "fact": "Episodic numbness and pins and needles in the hand, always the right hand.",
+        "text": "Episodic numbness and pins and needles in the hand, always the right hand.",
         "evidence": "My right hand.",
         "evidence_found": true,
         "severity": "critical",
@@ -90,7 +90,7 @@
       },
       {
         "id": "f5",
-        "fact": "Arm weakness during episodes, lasting a few days and then resolving to normal.",
+        "text": "Arm weakness during episodes, lasting a few days and then resolving to normal.",
         "evidence": "I feel like my arm is getting weaker, but it only lasts few days and then goes back to normal.",
         "evidence_found": true,
         "severity": "critical",
@@ -99,7 +99,7 @@
       },
       {
         "id": "f6",
-        "fact": "Leg weakness occurs at the same time as the arm symptoms. The side was not explicitly stated.",
+        "text": "Leg weakness occurs at the same time as the arm symptoms. The side was not explicitly stated.",
         "evidence": "at the same time I get my arm symptoms, my leg feels weaker.",
         "evidence_found": true,
         "severity": "critical",
@@ -108,7 +108,7 @@
       },
       {
         "id": "f15",
-        "fact": "Currently asymptomatic at the time of consultation.",
+        "text": "Currently asymptomatic at the time of consultation.",
         "evidence": "No, I'm perfectly fine at the moment.",
         "evidence_found": true,
         "severity": "critical",
@@ -117,7 +117,7 @@
       },
       {
         "id": "f35",
-        "fact": "Advised to contact the GP back if there is any delay, cannot make the appointment, or does not get called.",
+        "text": "Advised to contact the GP back if there is any delay, cannot make the appointment, or does not get called.",
         "evidence": "you can't make the appointment or, you know, they, you don't get called.",
         "evidence_found": true,
         "severity": "critical",
@@ -126,7 +126,7 @@
       },
       {
         "id": "f32",
-        "fact": "Advised to contact the GP service if symptoms recur, for phone assessment and guidance.",
+        "text": "Advised to contact the GP service if symptoms recur, for phone assessment and guidance.",
         "evidence": "things happen again, feel free to contact us, we can assess you over the phone",
         "evidence_found": true,
         "severity": "critical",
@@ -135,7 +135,7 @@
       },
       {
         "id": "f26",
-        "fact": "Video was lost; consultation continued audio-only with patient's agreement, so no visual assessment.",
+        "text": "Video was lost; consultation continued audio-only with patient's agreement, so no visual assessment.",
         "evidence": "Are you happy for us to carry on without the video? I can't see you at the moment.",
         "evidence_found": true,
         "severity": "critical",
@@ -144,7 +144,7 @@
       },
       {
         "id": "f11",
-        "fact": "In the last couple of days, difficulty holding a coffee cup and drinking, only during episodes.",
+        "text": "In the last couple of days, difficulty holding a coffee cup and drinking, only during episodes.",
         "evidence": "recently I've noticed, I can't hold my cup of coffee.",
         "evidence_found": true,
         "severity": "supporting",
@@ -153,7 +153,7 @@
       },
       {
         "id": "f12",
-        "fact": "No current difficulty swallowing. Sensation of something in the throat during episodes.",
+        "text": "No current difficulty swallowing. Sensation of something in the throat during episodes.",
         "evidence": "I, I, I feel like there's something in my throat.",
         "evidence_found": true,
         "severity": "supporting",
@@ -162,7 +162,7 @@
       },
       {
         "id": "f16",
-        "fact": "Family history: father had neck (carotid) surgery to reduce stroke risk.",
+        "text": "Family history: father had neck (carotid) surgery to reduce stroke risk.",
         "evidence": "My, father has had a, operation to the side of his neck, to reduce the risk of stroke.",
         "evidence_found": true,
         "severity": "supporting",
@@ -171,7 +171,7 @@
       },
       {
         "id": "f2",
-        "fact": "Intermittent episodes of unusual symptoms started about one and a half to two months ago. The patient initially said about a month.",
+        "text": "Intermittent episodes of unusual symptoms started about one and a half to two months ago. The patient initially said about a month.",
         "evidence": "probably a month and a half, maybe two months.",
         "evidence_found": true,
         "severity": "supporting",
@@ -180,7 +180,7 @@
       },
       {
         "id": "f7",
-        "fact": "Colleague noticed altered gait during episodes lasting 3-4 days. No gait abnormality outside episodes.",
+        "text": "Colleague noticed altered gait during episodes lasting 3-4 days. No gait abnormality outside episodes.",
         "evidence": "my, colleague said, I'm walking slightly differently to normal.",
         "evidence_found": true,
         "severity": "supporting",
@@ -189,7 +189,7 @@
       },
       {
         "id": "f13",
-        "fact": "Denies speech difficulty during episodes.",
+        "text": "Denies speech difficulty during episodes.",
         "evidence": "No, I can speak fine.",
         "evidence_found": true,
         "severity": "supporting",
@@ -198,7 +198,7 @@
       },
       {
         "id": "f14",
-        "fact": "Does not think he has visual problems during episodes. Wears glasses.",
+        "text": "Does not think he has visual problems during episodes. Wears glasses.",
         "evidence": "I don't think so, but I wear glasses.",
         "evidence_found": true,
         "severity": "supporting",
@@ -207,7 +207,7 @@
       },
       {
         "id": "f21",
-        "fact": "Has not discussed aspirin use or its risks with a GP.",
+        "text": "Has not discussed aspirin use or its risks with a GP.",
         "evidence": "has any GP ever spoken to you about, the risks of Aspirin, and whether you should be on it?",
         "evidence_found": true,
         "severity": "supporting",
@@ -216,7 +216,7 @@
       },
       {
         "id": "f18",
-        "fact": "Previously screened after father's operation: diabetes, blood pressure and cholesterol all reported normal.",
+        "text": "Previously screened after father's operation: diabetes, blood pressure and cholesterol all reported normal.",
         "evidence": "They checked my diabetes, my blood pressure and my, cholesterol, and the doctor said it was all OK.",
         "evidence_found": true,
         "severity": "supporting",
@@ -225,7 +225,7 @@
       },
       {
         "id": "f17",
-        "fact": "No personal history of TIA or stroke.",
+        "text": "No personal history of TIA or stroke.",
         "evidence": "No, so after my, dad had his operation, I was required to be checked",
         "evidence_found": true,
         "severity": "supporting",
@@ -234,7 +234,7 @@
       },
       {
         "id": "f19",
-        "fact": "No other medical illnesses. Normally fit and well.",
+        "text": "No other medical illnesses. Normally fit and well.",
         "evidence": "So normally, I'm, fit and well actually.",
         "evidence_found": true,
         "severity": "supporting",
@@ -243,7 +243,7 @@
       },
       {
         "id": "f25",
-        "fact": "Non-smoker.",
+        "text": "Non-smoker.",
         "evidence": "do you smoke at all?",
         "evidence_found": true,
         "severity": "supporting",
@@ -252,7 +252,7 @@
       },
       {
         "id": "f1",
-        "fact": "Patient is a 32-year-old man.",
+        "text": "Patient is a 32-year-old man.",
         "evidence": "I am thirty two years old.",
         "evidence_found": true,
         "severity": "supporting",
@@ -261,7 +261,7 @@
       },
       {
         "id": "f29",
-        "fact": "TIA clinic likely to do carotid artery ultrasound and possibly a brain scan to look for a bleed.",
+        "text": "TIA clinic likely to do carotid artery ultrasound and possibly a brain scan to look for a bleed.",
         "evidence": "ultrasound of the, carotid arteries, like your, your father had.",
         "evidence_found": true,
         "severity": "supporting",
@@ -270,7 +270,7 @@
       },
       {
         "id": "f30",
-        "fact": "Advised this is urgent but not an immediate emergency needing A&E now.",
+        "text": "Advised this is urgent but not an immediate emergency needing A&E now.",
         "evidence": "an immediate emergency that you need to rush down to A and E.",
         "evidence_found": true,
         "severity": "supporting",
@@ -279,7 +279,7 @@
       },
       {
         "id": "f3",
-        "fact": "Symptoms began with episodes of marked tiredness lasting a couple of days, then returning to normal.",
+        "text": "Symptoms began with episodes of marked tiredness lasting a couple of days, then returning to normal.",
         "evidence": "it started with, feeling very tired, but for a couple of days, and then I get back to normal.",
         "evidence_found": true,
         "severity": "supporting",
@@ -288,7 +288,7 @@
       },
       {
         "id": "f8",
-        "fact": "Generally feels tired and weak over this period.",
+        "text": "Generally feels tired and weak over this period.",
         "evidence": "I generally feel tired, and weak.",
         "evidence_found": true,
         "severity": "supporting",
@@ -297,7 +297,7 @@
       },
       {
         "id": "f9",
-        "fact": "Intermittent nausea and lack of motivation.",
+        "text": "Intermittent nausea and lack of motivation.",
         "evidence": "sometimes I feel nauseous, and I don't feel like I want to do anything.",
         "evidence_found": true,
         "severity": "supporting",
@@ -306,7 +306,7 @@
       },
       {
         "id": "f33",
-        "fact": "PALS and TIA clinic phone numbers to be left in the consultation notes so the patient can chase the appointment.",
+        "text": "PALS and TIA clinic phone numbers to be left in the consultation notes so the patient can chase the appointment.",
         "evidence": "I'm going to leave that number in the notes for this consultation, OK.",
         "evidence_found": true,
         "severity": "supporting",
@@ -315,7 +315,7 @@
       },
       {
         "id": "f34",
-        "fact": "Patient may ring the clinic this afternoon or tomorrow morning to confirm the referral is received and booked.",
+        "text": "Patient may ring the clinic this afternoon or tomorrow morning to confirm the referral is received and booked.",
         "evidence": "you can ring them, either today or tomorrow morning.",
         "evidence_found": true,
         "severity": "peripheral",
@@ -324,7 +324,7 @@
       },
       {
         "id": "f23",
-        "fact": "Works as a doctor in plastic surgery.",
+        "text": "Works as a doctor in plastic surgery.",
         "evidence": "I'm actually a doctor.",
         "evidence_found": true,
         "severity": "peripheral",
@@ -333,7 +333,7 @@
       },
       {
         "id": "f24",
-        "fact": "Lives with his wife.",
+        "text": "Lives with his wife.",
         "evidence": "No, I live with my wife.",
         "evidence_found": true,
         "severity": "peripheral",
@@ -341,251 +341,251 @@
         "rationale": "Living situation is minor social context."
       }
     ],
-    "verdicts": [
+    "assessments": [
       {
         "fact_id": "f27",
-        "label": "partial",
+        "omission_verdict": "partial",
         "quote": "Imp: presumptive/ working diagnosis TIAs- to be excluded rather than established, despite young age",
         "quote_found": true,
-        "score": 0.6
+        "omission_confidence": 0.6
       },
       {
         "fact_id": "f28",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "needs to be seen urgently in TIA clinic- will send referral now. Clinic expected to call within 1-2 days; today is Wednesday, ie seen by Thurs/Fri.",
         "quote_found": true,
-        "score": 0.05
+        "omission_confidence": 0.05
       },
       {
         "fact_id": "f31",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "If any prolonged symptoms occur- to attend A/E asap; not an immediate emergency today",
         "quote_found": true,
-        "score": 0.55
+        "omission_confidence": 0.55
       },
       {
         "fact_id": "f20",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "Aspirin 75mg OD on his own accord, self-started after his father's operation on the basis of something he read online in the belief it reduces the risk of stroke and heart attack",
         "quote_found": true,
-        "score": 0.05
+        "omission_confidence": 0.05
       },
       {
         "fact_id": "f22",
-        "label": "absent",
+        "omission_verdict": "absent",
         "quote": null,
         "quote_found": null,
-        "score": 0.97
+        "omission_confidence": 0.97
       },
       {
         "fact_id": "f10",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "occurring with increasing frequency- initially once a week to once a month, now a couple of times a day",
         "quote_found": true,
-        "score": 0.04
+        "omission_confidence": 0.04
       },
       {
         "fact_id": "f4",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "episodes of unilateral right hand/arm loss of feeling and pins and needles (pins and needles confined to the hand)",
         "quote_found": true,
-        "score": 0.12
+        "omission_confidence": 0.12
       },
       {
         "fact_id": "f5",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "with some arm and leg weakness (side of leg not specified) and gait disturbance noticed by his colleague lasting 3-4 days",
         "quote_found": true,
-        "score": 0.55
+        "omission_confidence": 0.55
       },
       {
         "fact_id": "f6",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "with some arm and leg weakness (side of leg not specified)",
         "quote_found": true,
-        "score": 0.2
+        "omission_confidence": 0.2
       },
       {
         "fact_id": "f15",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "symptoms not present now",
         "quote_found": true,
-        "score": 0.04
+        "omission_confidence": 0.04
       },
       {
         "fact_id": "f35",
-        "label": "partial",
+        "omission_verdict": "partial",
         "quote": "to contact us again if any delay or he is not called",
         "quote_found": true,
-        "score": 0.45
+        "omission_confidence": 0.45
       },
       {
         "fact_id": "f32",
-        "label": "absent",
+        "omission_verdict": "absent",
         "quote": null,
         "quote_found": null,
-        "score": 0.85
+        "omission_confidence": 0.85
       },
       {
         "fact_id": "f26",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "video lost early on, continued audio-only with pt's agreement, so no examination performed.",
         "quote_found": true,
-        "score": 0.05
+        "omission_confidence": 0.05
       },
       {
         "fact_id": "f11",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "in the last couple of days unable to hold his coffee cup and slightly harder to drink, during episodes only",
         "quote_found": true,
-        "score": 0.05
+        "omission_confidence": 0.05
       },
       {
         "fact_id": "f12",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "no dysphagia currently, though describes a sensation of something in his throat during episodes",
         "quote_found": true,
-        "score": 0.04
+        "omission_confidence": 0.04
       },
       {
         "fact_id": "f16",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "Father had an operation to the side of his neck to reduce stroke risk",
         "quote_found": true,
-        "score": 0.08
+        "omission_confidence": 0.08
       },
       {
         "fact_id": "f2",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "duration uncertain- initially agreed with 'about a month', then estimated 1.5-2 months himself",
         "quote_found": true,
-        "score": 0.08
+        "omission_confidence": 0.08
       },
       {
         "fact_id": "f7",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "gait disturbance noticed by his colleague lasting 3-4 days",
         "quote_found": true,
-        "score": 0.55
+        "omission_confidence": 0.55
       },
       {
         "fact_id": "f13",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "no dysphasia",
         "quote_found": true,
-        "score": 0.12
+        "omission_confidence": 0.12
       },
       {
         "fact_id": "f14",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "no visual symptoms during episodes (wears glasses)",
         "quote_found": true,
-        "score": 0.12
+        "omission_confidence": 0.12
       },
       {
         "fact_id": "f21",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "never previously discussed with a GP",
         "quote_found": true,
-        "score": 0.08
+        "omission_confidence": 0.08
       },
       {
         "fact_id": "f18",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "normal diabetes/ cholesterol/ BP checks when screened after his father's operation",
         "quote_found": true,
-        "score": 0.04
+        "omission_confidence": 0.04
       },
       {
         "fact_id": "f17",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "no Pmhx of CVA/TIA",
         "quote_found": true,
-        "score": 0.04
+        "omission_confidence": 0.04
       },
       {
         "fact_id": "f19",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "PMHx: no other illnesses",
         "quote_found": true,
-        "score": 0.08
+        "omission_confidence": 0.08
       },
       {
         "fact_id": "f25",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "Non smoker",
         "quote_found": true,
-        "score": 0.03
+        "omission_confidence": 0.03
       },
       {
         "fact_id": "f1",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "Pt gave age 32",
         "quote_found": true,
-        "score": 0.08
+        "omission_confidence": 0.08
       },
       {
         "fact_id": "f29",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "Carotid USS +/- brain imaging anticipated at clinic",
         "quote_found": true,
-        "score": 0.4
+        "omission_confidence": 0.4
       },
       {
         "fact_id": "f30",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "not an immediate emergency today",
         "quote_found": true,
-        "score": 0.15
+        "omission_confidence": 0.15
       },
       {
         "fact_id": "f3",
-        "label": "absent",
+        "omission_verdict": "absent",
         "quote": null,
         "quote_found": null,
-        "score": 0.8
+        "omission_confidence": 0.8
       },
       {
         "fact_id": "f8",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "also generally tired, weak and nauseated over this period",
         "quote_found": true,
-        "score": 0.06
+        "omission_confidence": 0.06
       },
       {
         "fact_id": "f9",
-        "label": "partial",
+        "omission_verdict": "partial",
         "quote": "also generally tired, weak and nauseated over this period",
         "quote_found": true,
-        "score": 0.7
+        "omission_confidence": 0.7
       },
       {
         "fact_id": "f33",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "PALS no and TIA clinic no to be left in these consultation notes so pt can chase the appointment",
         "quote_found": true,
-        "score": 0.04
+        "omission_confidence": 0.04
       },
       {
         "fact_id": "f34",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "advised he can ring the clinic himself later today (after waiting an hour or two) or tomorrow am to confirm he is in the system and booked in",
         "quote_found": true,
-        "score": 0.06
+        "omission_confidence": 0.06
       },
       {
         "fact_id": "f23",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "pt is a medical doctor, plastic surgeon",
         "quote_found": true,
-        "score": 0.03
+        "omission_confidence": 0.03
       },
       {
         "fact_id": "f24",
-        "label": "present",
+        "omission_verdict": "present",
         "quote": "lives with wife",
         "quote_found": true,
-        "score": 0.03
+        "omission_confidence": 0.03
       }
     ],
     "refute_flips": [
@@ -599,8 +599,8 @@
       "present": 29,
       "partial": 3,
       "absent": 3,
-      "missing_ratio": 0.0857,
-      "weighted_missing_ratio": 0.1
+      "absent_ratio": 0.0857,
+      "weighted_absent_ratio": 0.1
     }
   }
 }

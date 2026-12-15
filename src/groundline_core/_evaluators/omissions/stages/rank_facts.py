@@ -68,7 +68,7 @@ def ranked(
 
 
 def facts_block(facts: list[Fact]) -> str:
-    return "\n".join(f'{f.id}: {f.fact}  (evidence: "{f.evidence}")' for f in facts)
+    return "\n".join(f'{f.id}: {f.text}  (evidence: "{f.evidence}")' for f in facts)
 
 
 def parse_ranking(reply: str, facts: list[Fact]) -> RankFactsOutput:

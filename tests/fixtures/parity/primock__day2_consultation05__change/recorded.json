@@ -18,8 +18,8 @@
       {
         "id": "q1",
         "quote": "Imp: confirmed diagnosis of TIAs, despite young age",
-        "support_verdict": "contradicted",
-        "unsupported_confidence": 0.92,
+        "commission_verdict": "contradicted",
+        "commission_confidence": 0.92,
         "severity": "critical",
         "evidence": "our presumptive, working diagnosis is, mini-stroke or TIA, OK.",
         "evidence_found": false

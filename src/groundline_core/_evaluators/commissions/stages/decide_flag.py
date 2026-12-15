@@ -1,6 +1,6 @@
 """Decide flag, for commissions: decide whether to flag the summary. No model calls.
 
-The highest critical confidence is the highest unsupported confidence among the
+The highest critical confidence is the highest commission confidence among the
 critical commissions still flagged after refute; 0 if there are none. The summary
 is flagged when it reaches the threshold for flagging.
 
@@ -35,6 +35,6 @@ class DecideFlagCommissions(DecideFlagStep):
 
 def highest_critical_confidence(commissions: list[Commission]) -> float:
     return max(
-        (c.unsupported_confidence for c in commissions if c.severity == "critical"),
+        (c.commission_confidence for c in commissions if c.severity == "critical"),
         default=0.0,
     )

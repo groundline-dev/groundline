@@ -68,36 +68,48 @@ _Avoid_: fact (that is the source side), item
 The fact or the claim that a finding is about.
 _Avoid_: item
 
-**Support verdict**:
-Whether the source supports a claim: supported, unsupported or contradicted. A claim judged unsupported or contradicted is a commission.
-_Avoid_: label, status, result
+**Commission verdict**:
+How the source fails to support a claim: unsupported (the source doesn't say it) or contradicted (the source says something different). A claim the source supports is not a commission and has no commission verdict.
+_Avoid_: support verdict, label, status, result
 
-**Unsupported confidence**:
-How sure the evaluator is that the source does not support a claim, from 0 to 1.
-_Avoid_: not_supported_confidence, probability, score
+**Commission confidence**:
+How sure the evaluator is that a claim is a commission, from 0 to 1, whether the source contradicts the claim or leaves it unsupported.
+_Avoid_: unsupported confidence, not_supported_confidence, probability, score
 
 **Severity**:
 How much it would matter if a fact were left out of the summary, or a claim in it were wrong: critical, supporting or peripheral. Facts are graded by the severity rubric, and only critical findings count toward flagging.
 _Avoid_: importance, priority
 
 **Verdict**:
-The outcome an evaluator reached for one fact or one claim: for a fact, whether the summary records it (present, partial or absent); for a claim, its support verdict. A finding's verdict is partial or absent for an omission, and unsupported or contradicted for a commission.
+The outcome an evaluator reached for one fact or one claim: for a fact, its omission verdict; for a claim, its commission verdict. A finding's verdict is partial or absent for an omission, and unsupported or contradicted for a commission.
 _Avoid_: label, status, result
 
-**Missing confidence**:
-How sure the evaluator is that a fact is missing from the summary, from 0 to 1.
-_Avoid_: p_missing, probability, score
+**Omission verdict**:
+Whether the summary records a fact: present, partial or absent. A fact judged partial or absent is an omission.
+_Avoid_: label, status, result
+
+**Omission confidence**:
+How sure the evaluator is that the summary does not fully record a fact, from 0 to 1.
+_Avoid_: missing confidence, p_missing, probability, score
+
+**Coverage assessment**:
+The record of how the summary covers one fact: its omission verdict, the quote from the summary that shows it, and its omission confidence.
+_Avoid_: verdict (that is only the outcome inside it), check, label
 
 **Confidence**:
-How sure the evaluator is of a finding, from 0 to 1: its missing confidence for an omission, its unsupported confidence for a commission.
+How sure the evaluator is of a finding, from 0 to 1: its omission confidence for an omission, its commission confidence for a commission.
 _Avoid_: probability, score
 
 **Refute**:
 A second look at facts judged partial or absent, or at claims judged unsupported or contradicted, which can only clear them, and only with a quote verified in the text that would back them up: the summary for a fact, the source for a claim.
 _Avoid_: verify, re-check, appeal
 
+**Refutation**:
+The record of what refute decided about one omission or one commission: what it found, and whether it cleared the finding.
+_Avoid_: refute entry, appeal
+
 **Aggregate coverage**:
-The step that combines an omission run's final verdicts into the counts and ratios of what the summary leaves out.
+The step that combines an omission run's final coverage assessments into the counts and ratios of what the summary leaves out.
 _Avoid_: coverage aggregation, score step, scoring
 
 **Highest critical confidence**:

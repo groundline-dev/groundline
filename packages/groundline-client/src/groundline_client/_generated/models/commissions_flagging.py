@@ -12,7 +12,7 @@ T = TypeVar("T", bound="CommissionsFlagging")
 class CommissionsFlagging:
     """
     Attributes:
-        highest_critical_confidence (float): The highest unsupported confidence among the critical commissions; 0 if
+        highest_critical_confidence (float): The highest commission confidence among the critical commissions; 0 if
             there are none.
         threshold_for_flagging (float): The highest critical confidence at or above which the summary is flagged.
     """

@@ -1,7 +1,7 @@
 """Refute omissions: a second look at every flagged fact, which can only clear a flag.
 
 Facts the assessment marked partial or absent go, in one call, to a model asked to
-find them in the summary. A verdict changes to present only when the model
+find them in the summary. An omission verdict changes to present only when the model
 quotes at least three words that really are in the summary and says the whole
 fact is there. Nothing is ever made worse, so the summary is still flagged when part of
 a critical fact is missing.
@@ -25,10 +25,10 @@ from groundline_core._core import (
 )
 from groundline_core._evaluators.omissions.models import (
     AssessCoverageOutput,
+    CoverageAssessment,
+    OmissionRefutation,
     RankFactsOutput,
-    RefuteEntry,
     RefuteOmissionsOutput,
-    Verdict,
 )
 
 Found = Literal["full", "partial", "no"]
@@ -36,7 +36,7 @@ FOUND: dict[str, Found] = {"full": "full", "partial": "partial", "no": "no"}
 MIN_QUOTE_WORDS = 3
 
 
-class RefuteAnswer(BaseModel):
+class OmissionRefutationAnswer(BaseModel):
     found: Found
     quote: str | None
 
@@ -55,27 +55,31 @@ class RefuteOmissionsStandard(PromptTechnique):
         return (self.prompt,)
 
     async def run(self, ctx: StageContext) -> RefuteOmissionsOutput:
-        verdicts = ctx.output("assess_coverage", AssessCoverageOutput).verdicts
+        assessments = ctx.output("assess_coverage", AssessCoverageOutput).assessments
         facts = {f.id: f for f in ctx.output("rank_facts", RankFactsOutput).facts}
-        flagged = [v for v in verdicts if v.label != "present"]
+        flagged = [a for a in assessments if a.omission_verdict != "present"]
         if not flagged:
-            return RefuteOmissionsOutput(verdicts=verdicts, log=[])
+            return RefuteOmissionsOutput(assessments=assessments, log=[])
 
-        block = "\n".join(f"{v.fact_id}: {facts[v.fact_id].fact}" for v in flagged)
+        block = "\n".join(f"{a.fact_id}: {facts[a.fact_id].text}" for a in flagged)
         prompt = ctx.fill(ctx.text(self.prompt), flagged_facts=block)
-        ids = [v.fact_id for v in flagged]
-        answers = await self.ask(ctx, prompt, lambda reply: parse_refute(reply, ids))
-        return apply_refute(verdicts, answers, ctx.summary)
+        ids = [a.fact_id for a in flagged]
+        answers = await self.ask(
+            ctx, prompt, lambda reply: parse_omission_refutation(reply, ids)
+        )
+        return apply_omission_refutation(assessments, answers, ctx.summary)
 
     def passthrough(self, ctx: StageContext) -> RefuteOmissionsOutput:
         return RefuteOmissionsOutput(
-            verdicts=ctx.output("assess_coverage", AssessCoverageOutput).verdicts,
+            assessments=ctx.output("assess_coverage", AssessCoverageOutput).assessments,
             log=[],
         )
 
 
-def parse_refute(reply: str, ids: list[str]) -> dict[str, RefuteAnswer]:
-    answers: dict[str, RefuteAnswer] = {}
+def parse_omission_refutation(
+    reply: str, ids: list[str]
+) -> dict[str, OmissionRefutationAnswer]:
+    answers: dict[str, OmissionRefutationAnswer] = {}
     for raw in reply_list(reply, "facts"):
         item = as_object(raw)
         if item is None:
@@ -86,23 +90,27 @@ def parse_refute(reply: str, ids: list[str]) -> dict[str, RefuteAnswer]:
         found = choice(item, "found", FOUND)
         if found is None:
             raise ParseError(f"{fid}: found must be one of {', '.join(FOUND)}")
-        answers[fid] = RefuteAnswer(found=found, quote=stripped(item.get("quote")))
+        answers[fid] = OmissionRefutationAnswer(
+            found=found, quote=stripped(item.get("quote"))
+        )
     missing = [i for i in ids if i not in answers]
     if missing:
         raise ParseError(f"missing fact ids: {', '.join(missing)}")
     return answers
 
 
-def apply_refute(
-    verdicts: list[Verdict], answers: dict[str, RefuteAnswer], summary: str
+def apply_omission_refutation(
+    assessments: list[CoverageAssessment],
+    answers: dict[str, OmissionRefutationAnswer],
+    summary: str,
 ) -> RefuteOmissionsOutput:
     """Clear a flag only when refute found the whole fact and its quote checks out."""
-    final: list[Verdict] = []
-    log: list[RefuteEntry] = []
-    for v in verdicts:
-        answer = answers.get(v.fact_id)
+    final: list[CoverageAssessment] = []
+    log: list[OmissionRefutation] = []
+    for a in assessments:
+        answer = answers.get(a.fact_id)
         if answer is None:
-            final.append(v)
+            final.append(a)
             continue
         quote = answer.quote
         verified = (
@@ -110,21 +118,25 @@ def apply_refute(
             and len(words(quote)) >= MIN_QUOTE_WORDS
             and evidence_in(quote, summary)
         )
-        new = v
+        new = a
         if verified and answer.found == "full":
-            new = v.model_copy(
-                update={"label": "present", "quote": quote, "quote_found": True}
+            new = a.model_copy(
+                update={
+                    "omission_verdict": "present",
+                    "quote": quote,
+                    "quote_found": True,
+                }
             )
         final.append(new)
         log.append(
-            RefuteEntry(
-                id=v.fact_id,
+            OmissionRefutation(
+                id=a.fact_id,
                 found=answer.found,
                 quote=quote,
                 quote_found=verified,
-                from_label=v.label,
-                to_label=new.label,
-                flipped=new.label != v.label,
+                from_omission_verdict=a.omission_verdict,
+                to_omission_verdict=new.omission_verdict,
+                flipped=new.omission_verdict != a.omission_verdict,
             )
         )
-    return RefuteOmissionsOutput(verdicts=final, log=log)
+    return RefuteOmissionsOutput(assessments=final, log=log)
