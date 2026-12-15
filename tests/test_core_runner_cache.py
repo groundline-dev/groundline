@@ -17,9 +17,9 @@ from groundline_core._core import (
 from tests.core_fakes import EXECUTED, Text, make_registry
 
 INPUTS = Inputs(source="the source", summary="a summary")
-UPPER = {"step": "upper", "implementation": "upper.basic"}
-JOIN = {"step": "join", "implementation": "join.basic"}
-POLISH = {"step": "polish", "implementation": "polish.basic"}
+UPPER = {"step": "upper", "technique": "upper.basic"}
+JOIN = {"step": "join", "technique": "join.basic"}
+POLISH = {"step": "polish", "technique": "polish.basic"}
 
 
 @pytest.fixture(autouse=True)
@@ -115,7 +115,7 @@ def test_records_calls_and_usage():
 
 def test_a_stage_cannot_read_an_input_it_did_not_declare():
     with pytest.raises(LookupError, match="didn't declare it in `uses`"):
-        run({"step": "upper", "implementation": "upper.peeker"})
+        run({"step": "upper", "technique": "upper.peeker"})
 
 
 def test_a_damaged_cache_file_is_rerun_and_rewritten(tmp_path: Path):

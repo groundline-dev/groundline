@@ -148,7 +148,7 @@ def test_a_config_or_profile_error_never_repeats_what_the_file_holds(
 def test_a_key_pasted_as_a_name_in_a_config_is_redacted():
     evaluator = load_builtin_config("omission_all_opus")
     stages = [
-        stage.model_copy(update={"implementation": SENTINEL_KEY})
+        stage.model_copy(update={"technique": SENTINEL_KEY})
         if stage.step == "rank"
         else stage
         for stage in evaluator.stages
@@ -158,7 +158,7 @@ def test_a_key_pasted_as_a_name_in_a_config_is_redacted():
     with pytest.raises(gl.EvaluatorConfigError) as error:
         evaluate_sync(SOURCE, SUMMARY, config=config, client=FakeClient([]))
 
-    assert "unknown implementation '<redacted key>'" in str(error.value)
+    assert "unknown technique '<redacted key>'" in str(error.value)
     assert all(SENTINEL_KEY not in problem for problem in error.value.problems)
     assert_safe(error.value)
 

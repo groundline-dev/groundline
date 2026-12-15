@@ -282,7 +282,7 @@ def test_a_config_that_is_not_a_complete_detection_exits_with_2(
     custom = files[0].parent / "short.yaml"
     custom.write_text(
         "name: short\nprofile: clinical\nstages:\n"
-        "  - {step: extract, implementation: extract.llm}\n"
+        "  - {step: extract, technique: extract.llm}\n"
     )
 
     result = omissions(files, "--config", str(custom))

@@ -19,7 +19,7 @@ from groundline_core._core import (
     Effort,
     InputName,
     ParseError,
-    PromptImplementation,
+    PromptTechnique,
     StageContext,
     as_object,
     evidence_in,
@@ -35,7 +35,7 @@ from groundline_core._evaluators.commissions.models import (
 )
 
 
-class CommissionsRefuteLLM(PromptImplementation):
+class CommissionsRefuteLLM(PromptTechnique):
     name: ClassVar[str] = "commissions_refute.llm"
     step: ClassVar[str] = "commissions_refute"
     reads: ClassVar[tuple[str, ...]] = ("assess_support",)

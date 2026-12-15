@@ -18,9 +18,9 @@ from pydantic.json_schema import models_json_schema
 from groundline_core._core.cache import stable_hash
 from groundline_core._core.errors import SetupError, redact_keys
 from groundline_core._core.file_problems import file_problems, read_text
-from groundline_core._core.implementation import Implementation
 from groundline_core._core.profile import DomainProfile, Placeholders
 from groundline_core._core.registry import Registry
+from groundline_core._core.technique import Technique
 
 
 class StageConfig(BaseModel):
@@ -28,12 +28,12 @@ class StageConfig(BaseModel):
 
     step: str
     """The step this stage fills, such as `extract` or `assess_coverage`."""
-    implementation: str
+    technique: str
     """How to do the step, such as `assess_coverage.llm_batch`."""
     enabled: bool = True
     """Whether the stage runs. Only some stages can be switched off."""
     settings: dict[str, Any] = Field(default_factory=dict[str, Any])
-    """The implementation's settings, such as its model and prompt."""
+    """The technique's settings, such as its model and prompt."""
 
 
 class EvaluatorConfig(BaseModel):
@@ -56,14 +56,18 @@ class EvaluatorConfig(BaseModel):
 def evaluator_config_json_schema(registry: Registry) -> dict[str, Any]:
     """The JSON schema of an evaluator configuration, for editors and the
     pipeline-builder UI. Each stage's settings are checked against the model of the
-    implementation it names, which the plain `EvaluatorConfig` schema can't do.
+    technique it names, which the plain `EvaluatorConfig` schema can't do.
 
     It can't check what depends on other files, such as whether a prompt exists
     in the profile; `build_pipeline` checks those before a run."""
-    names = registry.implementations()
-    impls = [registry.implementation(name) for name in names]
+    names = registry.techniques()
+    techniques = [registry.technique(name) for name in names]
     refs, settings_defs = models_json_schema(
-        [(impl, "validation") for impl in impls if impl is not None],
+        [
+            (technique, "validation")
+            for technique in techniques
+            if technique is not None
+        ],
         ref_template="#/$defs/{model}",
     )
 
@@ -71,21 +75,21 @@ def evaluator_config_json_schema(registry: Registry) -> dict[str, Any]:
     defs: dict[str, Any] = schema["$defs"]
     stage: dict[str, Any] = defs["StageConfig"]
     stage["properties"]["step"]["enum"] = registry.steps()
-    stage["properties"]["implementation"]["enum"] = names
+    stage["properties"]["technique"]["enum"] = names
     rules: list[dict[str, Any]] = []
-    for name, impl in zip(names, impls, strict=True):
-        assert impl is not None
+    for name, technique in zip(names, techniques, strict=True):
+        assert technique is not None
         then: dict[str, Any] = {
-            "step": {"const": impl.step},
-            "settings": refs[(impl, "validation")],
+            "step": {"const": technique.step},
+            "settings": refs[(technique, "validation")],
         }
-        if not impl.can_disable:
+        if not technique.can_disable:
             then["enabled"] = {"const": True}
         rules.append(
             {
                 "if": {
-                    "properties": {"implementation": {"const": name}},
-                    "required": ["implementation"],
+                    "properties": {"technique": {"const": name}},
+                    "required": ["technique"],
                 },
                 "then": {"properties": then},
             }
@@ -131,11 +135,11 @@ def with_settings(
 @dataclass(frozen=True)
 class PipelineStage:
     step: str
-    implementation: Implementation
+    technique: Technique
     enabled: bool
     output_type: type[BaseModel]
     texts: Mapping[str, str] = field(default_factory=dict[str, str])
-    """The profile texts the implementation declared, by name."""
+    """The profile texts the technique declared, by name."""
 
 
 @dataclass(frozen=True)
@@ -154,7 +158,7 @@ class Pipeline:
 
 class EvaluatorConfigError(SetupError, ValueError):
     """The evaluator configuration can't be used: it doesn't make a complete
-    detection, names an unknown evaluator, step or implementation, or its file
+    detection, names an unknown evaluator, step or technique, or its file
     can't be read. Raised before any model is called. `path` is the
     configuration's file, if it came from one."""
 
@@ -171,16 +175,16 @@ class EvaluatorConfigError(SetupError, ValueError):
 def build_pipeline(
     config: EvaluatorConfig, registry: Registry, profile: DomainProfile | None = None
 ) -> Pipeline:
-    """Check a configuration and build its implementations.
+    """Check a configuration and build its techniques.
 
     Each step may appear once, and a stage may only read steps that come earlier
     in the list. That rule also rules out dependency cycles. A stage that works
-    only with certain implementations of a step it reads says so in `works_with`.
+    only with certain techniques of a step it reads says so in `works_with`.
     """
     problems: list[str] = []
     stages: list[PipelineStage] = []
     earlier: set[str] = set()
-    chosen: dict[str, str] = {}  # the implementation each earlier step uses
+    chosen: dict[str, str] = {}  # the technique each earlier step uses
 
     for number, stage in enumerate(config.stages, 1):
         where = f"stage {number} ({stage.step})"
@@ -189,36 +193,36 @@ def build_pipeline(
             continue
         earlier.add(stage.step)
 
-        impl_type = registry.implementation(stage.implementation)
-        if impl_type is None:
-            problems.append(f"{where}: unknown implementation '{stage.implementation}'")
+        technique_type = registry.technique(stage.technique)
+        if technique_type is None:
+            problems.append(f"{where}: unknown technique '{stage.technique}'")
             continue
-        if impl_type.step != stage.step:
+        if technique_type.step != stage.step:
             problems.append(
-                f"{where}: '{stage.implementation}' implements step "
-                f"'{impl_type.step}', not '{stage.step}'"
+                f"{where}: '{stage.technique}' is a technique of step "
+                f"'{technique_type.step}', not '{stage.step}'"
             )
             continue
-        if not stage.enabled and not impl_type.can_disable:
-            problems.append(f"{where}: '{stage.implementation}' can't be switched off")
-        for needed in impl_type.reads:
+        if not stage.enabled and not technique_type.can_disable:
+            problems.append(f"{where}: '{stage.technique}' can't be switched off")
+        for needed in technique_type.reads:
             if needed not in earlier or needed == stage.step:
                 problems.append(
                     f"{where}: reads '{needed}', "
                     "which must come earlier in the pipeline"
                 )
-        for needed, usable in impl_type.works_with.items():
+        for needed, usable in technique_type.works_with.items():
             used = chosen.get(needed)
             if used is not None and used not in usable:
                 choices = " or ".join(f"'{name}'" for name in usable)
                 problems.append(
-                    f"{where}: '{stage.implementation}' needs {needed} to be "
+                    f"{where}: '{stage.technique}' needs {needed} to be "
                     f"{choices}, not '{used}'"
                 )
-        chosen[stage.step] = stage.implementation
+        chosen[stage.step] = stage.technique
 
         try:
-            implementation = impl_type.model_validate(stage.settings)
+            technique = technique_type.model_validate(stage.settings)
         except ValidationError as error:
             for e in error.errors():
                 # A check across several settings has no single setting to name.
@@ -232,7 +236,7 @@ def build_pipeline(
             continue
 
         texts: dict[str, str] = {}
-        for text in implementation.profile_texts():
+        for text in technique.profile_texts():
             if profile is None:
                 problems.append(
                     f"{where}: uses text '{text}', so it needs a domain profile"
@@ -248,7 +252,7 @@ def build_pipeline(
         stages.append(
             PipelineStage(
                 step=stage.step,
-                implementation=implementation,
+                technique=technique,
                 enabled=stage.enabled,
                 output_type=registry.output_type(stage.step),
                 texts=texts,
@@ -263,20 +267,20 @@ def build_pipeline(
 def pipeline_fingerprint(pipeline: Pipeline) -> str:
     """Identifies what a pipeline does, so two pipelines can be compared.
 
-    Covers each stage's implementation, version, on/off state and settings, plus
+    Covers each stage's technique, version, on/off state and settings, plus
     the profile texts the stages use and the profile's placeholders. Names aren't
     included: a renamed copy that does the same thing has the same fingerprint.
     """
     stages: list[dict[str, Any]] = []
     texts: dict[str, str] = {}
     for stage in pipeline.stages:
-        impl = stage.implementation
-        settings = impl.model_dump(mode="json")
+        technique = stage.technique
+        settings = technique.model_dump(mode="json")
         stages.append(
             {
                 "step": stage.step,
-                "implementation": impl.name,
-                "version": impl.version,
+                "technique": technique.name,
+                "version": technique.version,
                 "enabled": stage.enabled,
                 "settings": settings,
             }

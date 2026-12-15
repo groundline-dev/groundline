@@ -5,7 +5,7 @@ from typing import ClassVar
 from groundline_core._core import (
     InputName,
     ParseError,
-    PromptImplementation,
+    PromptTechnique,
     StageContext,
     as_object,
     evidence_in,
@@ -14,7 +14,7 @@ from groundline_core._core import (
 from groundline_core._evaluators.omissions.models import ExtractOutput, Fact
 
 
-class ExtractLLM(PromptImplementation):
+class ExtractLLM(PromptTechnique):
     name: ClassVar[str] = "extract.llm"
     step: ClassVar[str] = "extract"
     uses: ClassVar[tuple[InputName, ...]] = ("source",)

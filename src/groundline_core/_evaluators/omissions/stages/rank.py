@@ -10,7 +10,7 @@ from typing import ClassVar
 from groundline_core._core import (
     InputName,
     ParseError,
-    PromptImplementation,
+    PromptTechnique,
     StageContext,
     as_object,
     choice,
@@ -25,7 +25,7 @@ from groundline_core._evaluators.omissions.models import (
 )
 
 
-class RankLLM(PromptImplementation):
+class RankLLM(PromptTechnique):
     name: ClassVar[str] = "rank.llm"
     step: ClassVar[str] = "rank"
     reads: ClassVar[tuple[str, ...]] = ("extract",)

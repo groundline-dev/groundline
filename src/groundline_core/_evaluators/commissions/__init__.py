@@ -4,12 +4,12 @@ Steps, in order: commissions_claims → assess_support → commissions_refute �
 flagging. Only the lean evaluator uses commissions_claims: its
 `assess_support.llm_support` judges the listed claims, where
 `assess_support.llm_quick` finds commissions in one call. The flagging step is
-shared with omission detection; this evaluator supplies its own implementation.
+shared with omission detection; this evaluator supplies its own technique.
 """
 
 from pydantic import BaseModel
 
-from groundline_core._core import Implementation, Registry
+from groundline_core._core import Registry, Technique
 from groundline_core._evaluators import define_shared_steps
 from groundline_core._evaluators.commissions.models import (
     AssessSupportOutput,
@@ -33,7 +33,7 @@ STEPS: dict[str, type[BaseModel]] = {
 """The steps this evaluator defines. `flagging` is shared with the omission
 evaluator, so `define_shared_steps` defines it."""
 
-IMPLEMENTATIONS: list[type[Implementation]] = [
+TECHNIQUES: list[type[Technique]] = [
     CommissionsClaimsLLM,
     AssessSupportLLMQuick,
     AssessSupportLLMSupport,
@@ -44,9 +44,9 @@ IMPLEMENTATIONS: list[type[Implementation]] = [
 
 
 def register_commissions(registry: Registry) -> None:
-    """Define the commission steps and register their implementations."""
+    """Define the commission steps and register their techniques."""
     define_shared_steps(registry)
     for step, output_type in STEPS.items():
         registry.define_step(step, output_type)
-    for implementation in IMPLEMENTATIONS:
-        registry.register(implementation)
+    for technique in TECHNIQUES:
+        registry.register(technique)

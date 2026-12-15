@@ -33,21 +33,21 @@ description: >-
 
 stages:
   - step: commissions_claims
-    implementation: commissions_claims.llm
+    technique: commissions_claims.llm
     settings:
       {model: claude-opus-5-5, effort: high, max_tokens: 16000, prompt: note_claims_v1}
 
   - step: assess_support
-    implementation: assess_support.llm_support
+    technique: assess_support.llm_support
     settings:
       {model: claude-opus-5-5, effort: low, max_tokens: 16000, prompt: support_check_lean_v1}
 
   - step: commissions_refute
-    implementation: commissions_refute.llm_flagged
+    technique: commissions_refute.llm_flagged
     settings:
       {model: claude-opus-5-5, effort: high, max_tokens: 16000, prompt: support_refute_v1}
 
   - step: flagging
-    implementation: flagging.critical_unsupported_max
+    technique: flagging.critical_unsupported_max
     settings:
       threshold_for_flagging: 0.80

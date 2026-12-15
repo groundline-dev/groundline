@@ -13,7 +13,7 @@ from groundline_core._core import (
     Effort,
     InputName,
     ParseError,
-    PromptImplementation,
+    PromptTechnique,
     StageContext,
     as_object,
     choice,
@@ -31,7 +31,7 @@ from groundline_core._evaluators.omissions.models import (
 )
 
 
-class AssessCoverageLLMBatch(PromptImplementation):
+class AssessCoverageLLMBatch(PromptTechnique):
     name: ClassVar[str] = "assess_coverage.llm_batch"
     step: ClassVar[str] = "assess_coverage"
     reads: ClassVar[tuple[str, ...]] = ("rank",)

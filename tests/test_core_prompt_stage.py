@@ -14,7 +14,7 @@ from groundline_core._core import (
     ModelFailureError,
     ModelReply,
     ParseError,
-    PromptImplementation,
+    PromptTechnique,
     Registry,
     RunResult,
     StageConfig,
@@ -39,7 +39,7 @@ def parse_answer(reply: str) -> Answer:
     return Answer(value=value)
 
 
-class Ask(PromptImplementation):
+class Ask(PromptTechnique):
     name: ClassVar[str] = "answer.ask"
     step: ClassVar[str] = "answer"
     uses: ClassVar[tuple[InputName, ...]] = ("source",)
@@ -55,9 +55,7 @@ def run(
     registry = Registry()
     registry.define_step("answer", Answer)
     registry.register(Ask)
-    stage = StageConfig(
-        step="answer", implementation="answer.ask", settings=settings or {}
-    )
+    stage = StageConfig(step="answer", technique="answer.ask", settings=settings or {})
     pipeline = build_pipeline(EvaluatorConfig(name="t", stages=[stage]), registry)
     inputs = Inputs(source="one two three", summary="")
     return asyncio.run(run_pipeline(pipeline, inputs, client=client))

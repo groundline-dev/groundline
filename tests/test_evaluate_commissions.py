@@ -57,16 +57,16 @@ def test_the_registry_has_both_evaluators_and_one_shared_flagging_step():
     registry = default_registry()
 
     assert registry.steps().count("flagging") == 1
-    assert registry.implementations("flagging") == [
+    assert registry.techniques("flagging") == [
         "flagging.critical_max",
         "flagging.critical_unsupported_max",
     ]
-    assert registry.implementations("commissions_claims") == ["commissions_claims.llm"]
-    assert registry.implementations("assess_support") == [
+    assert registry.techniques("commissions_claims") == ["commissions_claims.llm"]
+    assert registry.techniques("assess_support") == [
         "assess_support.llm_quick",
         "assess_support.llm_support",
     ]
-    assert registry.implementations("commissions_refute") == [
+    assert registry.techniques("commissions_refute") == [
         "commissions_refute.llm",
         "commissions_refute.llm_flagged",
     ]
@@ -152,7 +152,7 @@ def test_evaluators_can_be_registered_in_any_order_or_alone(order: str):
         register(registry)
 
     assert registry.steps().count("flagging") == 1
-    assert "flagging.critical_unsupported_max" in registry.implementations("flagging")
+    assert "flagging.critical_unsupported_max" in registry.techniques("flagging")
 
 
 # --- the lean evaluator -------------------------------------------------------------
@@ -168,7 +168,7 @@ def evaluate_lean(config: EvaluatorConfig = LEAN_PRESET):
 def test_the_lean_evaluator_is_built_in_with_its_three_stages_and_flagging():
     assert "commission_reverse_lean" in builtin_evaluators()
     assert LEAN_PRESET.profile == "clinical"
-    assert [(s.step, s.implementation, s.enabled) for s in LEAN_PRESET.stages] == [
+    assert [(s.step, s.technique, s.enabled) for s in LEAN_PRESET.stages] == [
         ("commissions_claims", "commissions_claims.llm", True),
         ("assess_support", "assess_support.llm_support", True),
         ("commissions_refute", "commissions_refute.llm_flagged", True),

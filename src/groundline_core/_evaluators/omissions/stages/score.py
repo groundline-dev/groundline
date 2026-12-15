@@ -7,7 +7,7 @@ severity, when ranking is off, weigh 1).
 
 from typing import ClassVar
 
-from groundline_core._core import Implementation, StageContext
+from groundline_core._core import StageContext, Technique
 from groundline_core._evaluators.models import Severity
 from groundline_core._evaluators.omissions.models import (
     MissingFact,
@@ -19,7 +19,7 @@ from groundline_core._evaluators.omissions.models import (
 )
 
 
-class ScoreBasic(Implementation):
+class ScoreBasic(Technique):
     name: ClassVar[str] = "score.basic"
     step: ClassVar[str] = "score"
     reads: ClassVar[tuple[str, ...]] = ("rank", "refute")

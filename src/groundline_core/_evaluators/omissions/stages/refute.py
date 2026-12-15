@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from groundline_core._core import (
     InputName,
     ParseError,
-    PromptImplementation,
+    PromptTechnique,
     StageContext,
     as_object,
     choice,
@@ -41,7 +41,7 @@ class RefuteAnswer(BaseModel):
     quote: str | None
 
 
-class RefuteLLM(PromptImplementation):
+class RefuteLLM(PromptTechnique):
     name: ClassVar[str] = "refute.llm"
     step: ClassVar[str] = "refute"
     reads: ClassVar[tuple[str, ...]] = ("rank", "assess_coverage")

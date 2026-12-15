@@ -1,4 +1,4 @@
-"""Omission detection's stage implementations, one module per step."""
+"""Omission detection's stage techniques, one module per step."""
 
 from groundline_core._evaluators.omissions.stages.assess_coverage import (
     AssessCoverageLLMBatch,

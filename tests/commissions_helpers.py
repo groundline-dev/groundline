@@ -8,20 +8,20 @@ from groundline_core._evaluators.commissions import register_commissions
 from tests.fakes import FakeClient, ScriptedReplies, run_stages
 from tests.omission_helpers import SOURCE
 
-CHECK = {"step": "assess_support", "implementation": "assess_support.llm_quick"}
-REFUTE = {"step": "commissions_refute", "implementation": "commissions_refute.llm"}
-FLAGGING = {"step": "flagging", "implementation": "flagging.critical_unsupported_max"}
+CHECK = {"step": "assess_support", "technique": "assess_support.llm_quick"}
+REFUTE = {"step": "commissions_refute", "technique": "commissions_refute.llm"}
+FLAGGING = {"step": "flagging", "technique": "flagging.critical_unsupported_max"}
 ALL_STAGES = [CHECK, {**REFUTE, "enabled": False}, FLAGGING]
 """The quick evaluator's stages: refute is switched off."""
 
-CLAIMS = {"step": "commissions_claims", "implementation": "commissions_claims.llm"}
+CLAIMS = {"step": "commissions_claims", "technique": "commissions_claims.llm"}
 SUPPORT = {
     "step": "assess_support",
-    "implementation": "assess_support.llm_support",
+    "technique": "assess_support.llm_support",
 }
 REFUTE_FLAGGED = {
     "step": "commissions_refute",
-    "implementation": "commissions_refute.llm_flagged",
+    "technique": "commissions_refute.llm_flagged",
 }
 
 

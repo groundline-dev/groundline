@@ -22,7 +22,7 @@ from groundline_core._core import (
     Effort,
     InputName,
     ParseError,
-    PromptImplementation,
+    PromptTechnique,
     StageContext,
     choice,
     evidence_in,
@@ -43,7 +43,7 @@ VERDICTS = {"supported": "supported", **SUPPORT_VERDICTS}
 """The verdicts the model may give: the reply calls them labels."""
 
 
-class AssessSupportLLMSupport(PromptImplementation):
+class AssessSupportLLMSupport(PromptTechnique):
     name: ClassVar[str] = "assess_support.llm_support"
     step: ClassVar[str] = "assess_support"
     reads: ClassVar[tuple[str, ...]] = ("commissions_claims",)

@@ -1,10 +1,10 @@
-"""The base class for stage implementations, and the context a stage runs in.
+"""The base class for stage techniques, and the context a stage runs in.
 
 A *step* is a named job with a fixed output type, such as `extract` or
-`assess_coverage`. An *implementation* is one way to do a step, such as
+`assess_coverage`. A *technique* is one way to do a step, such as
 `assess_coverage.llm_batch`.
 
-Implementations are Pydantic models whose fields are their settings. That means
+Techniques are Pydantic models whose fields are their settings. That means
 settings are validated (unknown ones are rejected), have defaults, and can be
 described as a JSON schema for a future pipeline-builder UI, with no extra code.
 """
@@ -139,7 +139,7 @@ class StageContext:
         return value
 
 
-class Implementation(BaseModel, ABC):
+class Technique(BaseModel, ABC):
     """One way to do a step. Subclasses set the class variables below, add their
     settings as fields, and implement `run`."""
 
@@ -151,14 +151,14 @@ class Implementation(BaseModel, ABC):
     name: ClassVar[str]
     """Unique name, `<step>.<variant>`, e.g. `assess_coverage.llm_batch`."""
     step: ClassVar[str]
-    """The step this implements. Its output type is defined in the registry."""
+    """The step this technique does. Its output type is defined in the registry."""
     version: ClassVar[str] = "1"
     """Bump when behavior changes, so cached outputs stop matching."""
     reads: ClassVar[tuple[str, ...]] = ()
     """Steps whose outputs this stage needs. They must come earlier in a pipeline."""
     works_with: ClassVar[dict[str, tuple[str, ...]]] = {}
-    """For a step it reads whose output only some implementations make usable,
-    those implementations. A step not named here may use any."""
+    """For a step it reads whose output only some techniques make usable,
+    those techniques. A step not named here may use any."""
     uses: ClassVar[tuple[InputName, ...]] = ()
     """Inputs this stage reads: "source", "summary" or both."""
     can_disable: ClassVar[bool] = False

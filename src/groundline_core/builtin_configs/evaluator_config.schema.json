@@ -20,9 +20,9 @@
             "commissions_refute"
           ]
         },
-        "implementation": {
+        "technique": {
           "description": "How to do the step, such as `assess_coverage.llm_batch`.",
-          "title": "Implementation",
+          "title": "Technique",
           "type": "string",
           "enum": [
             "extract.llm",
@@ -47,14 +47,14 @@
         },
         "settings": {
           "additionalProperties": true,
-          "description": "The implementation's settings, such as its model and prompt.",
+          "description": "The technique's settings, such as its model and prompt.",
           "title": "Settings",
           "type": "object"
         }
       },
       "required": [
         "step",
-        "implementation"
+        "technique"
       ],
       "title": "StageConfig",
       "type": "object",
@@ -62,12 +62,12 @@
         {
           "if": {
             "properties": {
-              "implementation": {
+              "technique": {
                 "const": "extract.llm"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
@@ -87,12 +87,12 @@
         {
           "if": {
             "properties": {
-              "implementation": {
+              "technique": {
                 "const": "rank.llm"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
@@ -109,12 +109,12 @@
         {
           "if": {
             "properties": {
-              "implementation": {
+              "technique": {
                 "const": "assess_coverage.llm_batch"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
@@ -134,12 +134,12 @@
         {
           "if": {
             "properties": {
-              "implementation": {
+              "technique": {
                 "const": "refute.llm"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
@@ -156,12 +156,12 @@
         {
           "if": {
             "properties": {
-              "implementation": {
+              "technique": {
                 "const": "score.basic"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
@@ -181,12 +181,12 @@
         {
           "if": {
             "properties": {
-              "implementation": {
+              "technique": {
                 "const": "flagging.critical_max"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
@@ -206,12 +206,12 @@
         {
           "if": {
             "properties": {
-              "implementation": {
+              "technique": {
                 "const": "commissions_claims.llm"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
@@ -231,12 +231,12 @@
         {
           "if": {
             "properties": {
-              "implementation": {
+              "technique": {
                 "const": "assess_support.llm_quick"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
@@ -256,12 +256,12 @@
         {
           "if": {
             "properties": {
-              "implementation": {
+              "technique": {
                 "const": "assess_support.llm_support"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
@@ -281,12 +281,12 @@
         {
           "if": {
             "properties": {
-              "implementation": {
+              "technique": {
                 "const": "commissions_refute.llm"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
@@ -303,12 +303,12 @@
         {
           "if": {
             "properties": {
-              "implementation": {
+              "technique": {
                 "const": "commissions_refute.llm_flagged"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
@@ -325,12 +325,12 @@
         {
           "if": {
             "properties": {
-              "implementation": {
+              "technique": {
                 "const": "flagging.critical_unsupported_max"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {

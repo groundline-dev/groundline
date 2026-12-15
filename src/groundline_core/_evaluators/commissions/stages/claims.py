@@ -13,7 +13,7 @@ from typing import ClassVar
 from groundline_core._core import (
     InputName,
     ParseError,
-    PromptImplementation,
+    PromptTechnique,
     StageContext,
     as_object,
     evidence_in,
@@ -26,7 +26,7 @@ from groundline_core._evaluators.commissions.models import (
 )
 
 
-class CommissionsClaimsLLM(PromptImplementation):
+class CommissionsClaimsLLM(PromptTechnique):
     name: ClassVar[str] = "commissions_claims.llm"
     step: ClassVar[str] = "commissions_claims"
     uses: ClassVar[tuple[InputName, ...]] = ("summary",)

@@ -5,7 +5,7 @@ Steps, in order: extract → rank → assess_coverage → refute → score → f
 
 from pydantic import BaseModel
 
-from groundline_core._core import Implementation, Registry
+from groundline_core._core import Registry, Technique
 from groundline_core._evaluators import define_shared_steps
 from groundline_core._evaluators.omissions.models import (
     AssessCoverageOutput,
@@ -33,7 +33,7 @@ STEPS: dict[str, type[BaseModel]] = {
 """The steps this evaluator defines. `flagging` is shared with the commission
 evaluator, so `define_shared_steps` defines it."""
 
-IMPLEMENTATIONS: list[type[Implementation]] = [
+TECHNIQUES: list[type[Technique]] = [
     ExtractLLM,
     RankLLM,
     AssessCoverageLLMBatch,
@@ -44,9 +44,9 @@ IMPLEMENTATIONS: list[type[Implementation]] = [
 
 
 def register_omissions(registry: Registry) -> None:
-    """Define the omission steps and register their implementations."""
+    """Define the omission steps and register their techniques."""
     define_shared_steps(registry)
     for step, output_type in STEPS.items():
         registry.define_step(step, output_type)
-    for implementation in IMPLEMENTATIONS:
-        registry.register(implementation)
+    for technique in TECHNIQUES:
+        registry.register(technique)

@@ -9,7 +9,7 @@ critical confidence and its own calibrated default threshold.
 from abc import abstractmethod
 from typing import ClassVar
 
-from groundline_core._core import Implementation, StageContext
+from groundline_core._core import StageContext, Technique
 from groundline_core._evaluators.models import FLAGGING_STEP, FlaggingOutput
 
 FLAGGED_SCORE_CAP = 0.4999
@@ -34,7 +34,7 @@ def calculate_score(
     return round(score, 4)
 
 
-class FlaggingStep(Implementation):
+class FlaggingStep(Technique):
     """Subclasses set `name` and `reads`, declare `threshold_for_flagging` with
     its calibrated default, and implement `highest_critical_confidence`."""
 

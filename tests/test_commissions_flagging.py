@@ -144,7 +144,7 @@ def test_the_threshold_for_flagging_can_be_changed():
 
 
 def test_the_old_alarm_step_name_is_rejected_before_any_call():
-    old = {"step": "alarm", "implementation": "alarm.critical_unsupported_max"}
+    old = {"step": "alarm", "technique": "alarm.critical_unsupported_max"}
 
     with pytest.raises(EvaluatorConfigError, match="alarm"):
         run(ALL_STAGES[:-1] + [old], Script())

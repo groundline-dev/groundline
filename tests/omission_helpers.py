@@ -7,12 +7,12 @@ from groundline_core._core import FileCache, RunResult
 from groundline_core._evaluators.omissions import register_omissions
 from tests.fakes import FakeClient, ScriptedReplies, run_stages
 
-EXTRACT = {"step": "extract", "implementation": "extract.llm"}
-RANK = {"step": "rank", "implementation": "rank.llm"}
-CHECK = {"step": "assess_coverage", "implementation": "assess_coverage.llm_batch"}
-REFUTE = {"step": "refute", "implementation": "refute.llm"}
-SCORE = {"step": "score", "implementation": "score.basic"}
-FLAGGING = {"step": "flagging", "implementation": "flagging.critical_max"}
+EXTRACT = {"step": "extract", "technique": "extract.llm"}
+RANK = {"step": "rank", "technique": "rank.llm"}
+CHECK = {"step": "assess_coverage", "technique": "assess_coverage.llm_batch"}
+REFUTE = {"step": "refute", "technique": "refute.llm"}
+SCORE = {"step": "score", "technique": "score.basic"}
+FLAGGING = {"step": "flagging", "technique": "flagging.critical_max"}
 ALL_STAGES = [EXTRACT, RANK, CHECK, REFUTE, SCORE, FLAGGING]
 
 SOURCE = (

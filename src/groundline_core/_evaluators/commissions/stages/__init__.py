@@ -1,4 +1,4 @@
-"""Commission detection's stage implementations, one module per step."""
+"""Commission detection's stage techniques, one module per step."""
 
 from groundline_core._evaluators.commissions.stages.assess_support_quick import (
     AssessSupportLLMQuick,

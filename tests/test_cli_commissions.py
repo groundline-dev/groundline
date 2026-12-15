@@ -347,7 +347,7 @@ def test_a_config_that_is_not_a_complete_detection_exits_with_2(
     custom = files[0].parent / "short.yaml"
     custom.write_text(
         "name: short\nprofile: clinical\nstages:\n"
-        "  - {step: assess_support, implementation: assess_support.llm_quick}\n"
+        "  - {step: assess_support, technique: assess_support.llm_quick}\n"
     )
 
     result = commissions(files, "--config", str(custom))

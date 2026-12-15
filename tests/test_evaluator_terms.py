@@ -65,15 +65,15 @@ def test_the_old_cli_options_are_rejected(
 @pytest.mark.parametrize(
     "step",
     [
-        {"step": "check", "implementation": "check.llm_batch"},
-        {"step": "commissions_check", "implementation": "commissions_check.llm_quick"},
+        {"step": "check", "technique": "check.llm_batch"},
+        {"step": "commissions_check", "technique": "commissions_check.llm_quick"},
     ],
     ids=["omission step", "commission step"],
 )
 def test_a_configuration_using_an_old_step_name_is_rejected(step: dict[str, str]):
     config = EvaluatorConfig(name="old", stages=[StageConfig.model_validate(step)])
 
-    with pytest.raises(EvaluatorConfigError, match="unknown implementation"):
+    with pytest.raises(EvaluatorConfigError, match="unknown technique"):
         build_pipeline(config, default_registry())
 
 

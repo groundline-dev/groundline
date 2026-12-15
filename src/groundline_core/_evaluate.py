@@ -209,7 +209,7 @@ def model_users(pipeline: Pipeline) -> str:
     steps_by_model: dict[str, list[str]] = {}
     for stage in pipeline.stages:
         if stage.enabled:
-            for model in stage.implementation.models():
+            for model in stage.technique.models():
                 steps_by_model.setdefault(model, []).append(stage.step)
     return "; ".join(
         f"{', '.join(steps)} ({model})" for model, steps in steps_by_model.items()
@@ -234,14 +234,14 @@ def _compare_with_builtin_evaluators(
 
     warnings: list[str] = []
     for name, builtin in builtin_pipelines.items():
-        builtin_stages = {s.implementation.name: s for s in builtin.stages}
+        builtin_stages = {s.technique.name: s for s in builtin.stages}
         for stage in pipeline.stages:
-            impl = stage.implementation
-            match = builtin_stages.get(impl.name)
+            technique = stage.technique
+            match = builtin_stages.get(technique.name)
             if match is None:
                 continue
-            for setting in impl.calibrated_settings:
-                if getattr(impl, setting) == getattr(match.implementation, setting):
+            for setting in technique.calibrated_settings:
+                if getattr(technique, setting) == getattr(match.technique, setting):
                     warnings.append(
                         f"the {stage.step} step's {setting} was calibrated for {name}, "
                         "and this pipeline differs from it, "

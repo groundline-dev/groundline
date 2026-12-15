@@ -10,7 +10,6 @@ from groundline_core._core import (
     EvaluatorConfig,
     EvaluatorConfigError,
     FileCache,
-    Implementation,
     InputName,
     Inputs,
     Placeholders,
@@ -19,6 +18,7 @@ from groundline_core._core import (
     RunResult,
     StageConfig,
     StageContext,
+    Technique,
     build_pipeline,
     load_profile,
     run_pipeline,
@@ -30,7 +30,7 @@ class Text(BaseModel):
     value: str
 
 
-class Greet(Implementation):
+class Greet(Technique):
     """Fills its prompt with the source, using the profile's placeholder name."""
 
     name: ClassVar[str] = "greet.basic"
@@ -46,7 +46,7 @@ class Greet(Implementation):
         return Text(value=ctx.fill(ctx.text(self.prompt), extra="!"))
 
 
-class Snoop(Implementation):
+class Snoop(Technique):
     """Reads a text it didn't declare."""
 
     name: ClassVar[str] = "greet.snoop"
@@ -79,7 +79,7 @@ def run(
     return asyncio.run(run_pipeline(pipeline, inputs, cache=cache))
 
 
-GREET = {"step": "greet", "implementation": "greet.basic"}
+GREET = {"step": "greet", "technique": "greet.basic"}
 
 
 # --- using a profile ----------------------------------------------------------
@@ -108,7 +108,7 @@ def test_a_missing_text_is_caught_before_running():
 
 def test_a_stage_cannot_read_a_text_it_did_not_declare():
     with pytest.raises(LookupError, match="didn't declare it in `profile_texts`"):
-        run({"step": "greet", "implementation": "greet.snoop"}, profile())
+        run({"step": "greet", "technique": "greet.snoop"}, profile())
 
 
 def test_editing_a_text_reruns_the_stages_that_use_it(tmp_path: Path):

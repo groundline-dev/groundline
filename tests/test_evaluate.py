@@ -169,7 +169,7 @@ def test_a_config_that_is_not_one_complete_detection_fails_before_the_key_lookup
     else:
         config = EvaluatorConfig(
             name="no-models",
-            stages=[StageConfig(step="upper", implementation="upper.basic")],
+            stages=[StageConfig(step="upper", technique="upper.basic")],
         )
         registry = make_registry()
 
@@ -324,7 +324,7 @@ def test_a_pipeline_that_calls_no_model_needs_no_key():
 
     config = EvaluatorConfig(
         name="no-models",
-        stages=[StageConfig(step="upper", implementation="upper.basic")],
+        stages=[StageConfig(step="upper", technique="upper.basic")],
     )
 
     assert model_users(build_pipeline(config, make_registry(), None)) == ""
@@ -401,12 +401,12 @@ def test_loads_a_config_file(tmp_path: Path):
     path = tmp_path / "mine.yaml"
     path.write_text(
         "name: mine\nprofile: clinical\nstages:\n"
-        "  - {step: extract, implementation: extract.llm}\n"
+        "  - {step: extract, technique: extract.llm}\n"
     )
 
     config = load_evaluator_config(path)
 
-    assert (config.name, config.stages[0].implementation) == ("mine", "extract.llm")
+    assert (config.name, config.stages[0].technique) == ("mine", "extract.llm")
 
 
 def test_a_malformed_config_file_is_an_error(tmp_path: Path):

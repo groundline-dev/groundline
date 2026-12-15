@@ -60,21 +60,21 @@ def test_a_misspelled_setting_is_caught():
     assert any("'efort'" in p for p in problems(config))
 
 
-def test_a_setting_value_is_checked_against_the_implementation():
+def test_a_setting_value_is_checked_against_the_technique():
     config = with_stage("assess_coverage", settings={"effort": "extreme"})
 
     assert any("'extreme'" in p for p in problems(config))
 
 
-def test_an_unknown_implementation_is_caught():
+def test_an_unknown_technique_is_caught():
     assert any(
         "'check.nope'" in p
-        for p in problems(with_stage("assess_coverage", implementation="check.nope"))
+        for p in problems(with_stage("assess_coverage", technique="check.nope"))
     )
 
 
-def test_an_implementation_must_match_its_step():
-    config = with_stage("assess_coverage", implementation="refute.llm")
+def test_a_technique_must_match_its_step():
+    config = with_stage("assess_coverage", technique="refute.llm")
 
     assert any("'refute'" in p for p in problems(config))
 
