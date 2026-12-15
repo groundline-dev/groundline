@@ -136,14 +136,14 @@ def findings_and_counts(
     """What the evaluation found, most important first, and for omission detection how
     many of the source's facts the summary records."""
     if detects == "omissions":
-        scored = run.output("aggregate_coverage", AggregateCoverageOutput)
+        coverage = run.output("aggregate_coverage", AggregateCoverageOutput)
         facts = {f.id: f for f in run.output("rank_facts", RankFactsOutput).facts}
-        findings = [omission_finding(m, facts[m.id]) for m in scored.missing_facts]
+        findings = [omission_finding(m, facts[m.id]) for m in coverage.missing_facts]
         counts = Counts(
-            total=scored.total,
-            present=scored.present,
-            partial=scored.partial,
-            absent=scored.absent,
+            total=coverage.total,
+            present=coverage.present,
+            partial=coverage.partial,
+            absent=coverage.absent,
         )
         return findings, counts
     # The commissions still flagged after refute; quick switches refute off.

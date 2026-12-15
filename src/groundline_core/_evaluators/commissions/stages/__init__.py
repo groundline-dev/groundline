@@ -1,4 +1,4 @@
-"""Commission detection's stage techniques, one module per step."""
+"""Commission detection's techniques, one module per technique."""
 
 from groundline_core._evaluators.commissions.stages.decide_flag import (
     DecideFlagCommissions,

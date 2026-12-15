@@ -130,7 +130,7 @@ def test_at_the_tie_the_score_is_below_one_half_and_the_summary_is_flagged(
         (1.0, 0.85, True),
     ],
 )
-def test_the_flagging_step_decides_as_it_always_did(
+def test_the_decide_flag_step_decides_as_it_always_did(
     confidence: float, threshold: float, flagged: bool
 ):
     result = outcome(confidence, threshold)

@@ -18,7 +18,7 @@ def render_report(
     result: EvaluationResult, *, source: str, summary: str, seconds: float
 ) -> str:
     # What could not be verified isn't in the result's fields.
-    score = result.run.output("aggregate_coverage", AggregateCoverageOutput)
+    coverage = result.run.output("aggregate_coverage", AggregateCoverageOutput)
 
     lines = [
         _row("Omission detection", f"{source} · {summary}"),
@@ -42,13 +42,13 @@ def render_report(
         lines.append("  none")
 
     not_verified: list[str] = []
-    if score.quote_not_found:
+    if coverage.quote_not_found:
         not_verified.append(
-            "quote not found in summary: " + ", ".join(score.quote_not_found)
+            "quote not found in summary: " + ", ".join(coverage.quote_not_found)
         )
-    if score.evidence_not_found:
+    if coverage.evidence_not_found:
         not_verified.append(
-            "evidence not found in source: " + ", ".join(score.evidence_not_found)
+            "evidence not found in source: " + ", ".join(coverage.evidence_not_found)
         )
 
     if result.counts is not None:

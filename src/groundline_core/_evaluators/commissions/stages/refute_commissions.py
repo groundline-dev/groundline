@@ -8,8 +8,8 @@ worse. With nothing to send there is no call.
 `refute_commissions.critical_only` (the quick evaluator's, switched off there) sends
 only the critical commissions, renumbered q1, q2, ...: the others are left alone,
 since only critical ones affect flagging. `refute_commissions.all_flagged` (the
-lean evaluator's) sends every commission under the id and statement the claims step
-gave it, as omission-pipeline's reverse pipeline does.
+lean evaluator's) sends every commission under the id and statement the
+extract_claims step gave it, as omission-pipeline's reverse pipeline does.
 """
 
 import json
@@ -105,8 +105,8 @@ class RefuteCommissionsAllFlagged(RefuteCommissionsCriticalOnly):
 
     name: ClassVar[str] = "refute_commissions.all_flagged"
     reads: ClassVar[tuple[str, ...]] = ("extract_claims", "assess_support")
-    # Only the support assessment keeps the claims step's ids; the quick assessment
-    # numbers its own.
+    # Only the support assessment keeps the extract_claims step's ids; the quick
+    # assessment numbers its own.
     works_with: ClassVar[dict[str, tuple[str, ...]]] = {
         "assess_support": ("assess_support.judge_each_claim",)
     }

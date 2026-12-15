@@ -1,4 +1,4 @@
-"""Omission detection's stage techniques, one module per step."""
+"""Omission detection's techniques, one module per step."""
 
 from groundline_core._evaluators.omissions.stages.aggregate_coverage import (
     AggregateCoverageStandard,

@@ -39,10 +39,10 @@ The quick evaluator uses Claude Haiku 5.5, not Opus (see [ADR 0007](https://gith
 
 groundline can also run the **lean commission evaluator** (`commission_reverse_lean`), which uses Claude Opus 5.5 throughout:
 
-1. **Commissions claims:** one call lists every claim the summary makes, each as a short statement with the summary's own words.
+1. **Extract claims:** one call lists every claim the summary makes, each as a short statement with the summary's own words.
 2. **Assess support:** one call judges each claim against the source as supported, unsupported or contradicted, with a confidence and a severity. Only a contradicted claim needs a quote from the source, and that quote must be found word for word.
-3. **Commissions refute:** a second look at every flagged claim, whatever its severity, which can only clear one, and only with a verified quote from the source.
-4. **Flagging:** as above, with its own threshold for flagging, 0.80.
+3. **Refute commissions:** a second look at every flagged claim, whatever its severity, which can only clear one, and only with a verified quote from the source.
+4. **Decide flag:** as above, with its own threshold for flagging, 0.80.
 
 Measured on 172 commission pairs, it caught 166, flagged 0 of 110 clean notes, and cost about $0.14 and 19 seconds per note. It matched the quick evaluator's catches, but failed both of its pre-registered tests, a paired-score margin less than two pairs wide and a false-alarm limit on notes from other sources, so it isn't confirmed to that standard (see [ADR 0017](https://github.com/groundline-dev/groundline/blob/main/docs/adr/0017-the-commission-evaluator-also-offers-lean.md)). Those results hold only for the unchanged `commission_reverse_lean` evaluator. The CLI's `commissions` command runs quick unless you pass `--evaluator commission_reverse_lean`.
 

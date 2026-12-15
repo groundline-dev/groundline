@@ -53,7 +53,7 @@ def test_the_evaluator_switches_refute_off():
     assert refute.enabled is False
 
 
-def test_the_registry_has_both_evaluators_and_one_shared_flagging_step():
+def test_the_registry_has_both_evaluators_and_one_shared_decide_flag_step():
     registry = default_registry()
 
     assert registry.steps().count("decide_flag") == 1
@@ -202,9 +202,12 @@ def test_an_unchanged_lean_run_is_its_matching_builtin_evaluator():
 
 
 def test_lean_refute_after_the_quick_evaluator_is_rejected_before_any_call():
-    quick_check = next(s for s in CONFIG.stages if s.step == "assess_support")
+    list_unsupported_stage = next(
+        s for s in CONFIG.stages if s.step == "assess_support"
+    )
     stages = [
-        quick_check if s.step == "assess_support" else s for s in LEAN_PRESET.stages
+        list_unsupported_stage if s.step == "assess_support" else s
+        for s in LEAN_PRESET.stages
     ]
     config = LEAN_PRESET.model_copy(update={"name": "my_lean", "stages": stages})
 

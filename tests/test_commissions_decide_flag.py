@@ -150,7 +150,7 @@ def test_the_old_alarm_step_name_is_rejected_before_any_call():
         run(ALL_STAGES[:-1] + [old], Script())
 
 
-def test_the_flagging_step_needs_the_refute_step_before_it():
+def test_the_decide_flag_step_needs_the_refute_step_before_it():
     with pytest.raises(EvaluatorConfigError, match="reads 'refute_commissions'"):
         run([CHECK, FLAGGING], Script(assess_support=ISSUES))
 
