@@ -11,12 +11,12 @@ import os
 from groundline_core import (
     DEFAULT_COMMISSIONS_PRESET,
     DEFAULT_PRESET,
-    Alarm,
     CommissionPreset,
     Counts,
     EvaluationResult,
     EvaluationType,
     Finding,
+    Flagging,
     ModelClient,
     ModelReply,
     PipelineSpec,
@@ -78,8 +78,11 @@ def describe_counts(counts: Counts | None) -> str:
     )
 
 
-def describe_alarm(alarm: Alarm) -> str:
-    return f"alarm {alarm.score} against {alarm.threshold} ({alarm.level})"
+def describe_flagging(flagging: Flagging) -> str:
+    return (
+        f"{flagging.highest_critical_confidence} against "
+        f"{flagging.threshold_for_flagging}"
+    )
 
 
 def describe_usage(usage: Usage) -> str:
@@ -96,7 +99,7 @@ def describe(result: EvaluationResult) -> list[str]:
     lines = [
         f"{check} check by {result.pipeline} ({profile}, {validated})",
         f"flagged: {result.flagged}, score {result.score:.2f}",
-        describe_alarm(result.alarm),
+        describe_flagging(result.flagging),
         describe_counts(result.counts),
         describe_usage(result.usage),
     ]

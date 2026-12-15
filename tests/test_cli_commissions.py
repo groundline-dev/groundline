@@ -71,7 +71,10 @@ def test_reports_a_flagged_summary_and_exits_with_1(
     out = result.stdout
     assert "Commission check  transcript.txt · note.txt" in out
     assert "commission_quick · clinical profile (validated preset)" in out
-    assert "FLAGGED (alarm 0.95 ≥ 0.85, default)" in out
+    assert (
+        "FLAGGED (highest critical confidence 0.95 ≥ threshold for flagging 0.85)"
+        in out
+    )
     assert "Commission score  0.1667 (higher is better; below 0.5 is flagged)" in out
     assert "severity    verdict       confidence  claim" in out
     assert f"critical    contradicted  0.95        {DOSE}" in out
@@ -148,7 +151,10 @@ def test_a_summary_that_is_not_flagged_exits_with_0(
     result = commissions(files)
 
     assert result.exit_code == 0, result.output
-    assert "NOT FLAGGED (alarm 0.00 < 0.85, default)" in result.stdout
+    assert (
+        "NOT FLAGGED (highest critical confidence 0.00 < threshold for flagging 0.85)"
+        in result.stdout
+    )
     assert f"supporting  unsupported   0.70        {EXAM}" in result.stdout
 
 
@@ -233,7 +239,7 @@ def test_json_writes_the_full_result(
     data = json.loads(out_path.read_text())
     assert data["flagged"] is True
     assert data["validated_preset"] == "commission_quick"
-    assert data["outputs"]["alarm"]["score"] == 0.95
+    assert data["outputs"]["flagging"]["highest_critical_confidence"] == 0.95
     assert [
         i["quote"] for i in data["outputs"]["commissions_check"]["commissions"]
     ] == [
@@ -290,7 +296,10 @@ def test_a_custom_pipeline_is_not_the_validated_preset(
     result = commissions(files, "--pipeline", str(custom))
 
     assert "mine · clinical profile (not a validated preset)" in result.stdout
-    assert "Warning           the alarm thresholds were calibrated" in result.stdout
+    assert (
+        "Warning           the flagging step's threshold_for_flagging was calibrated"
+        in result.stdout
+    )
 
 
 def test_refute_can_be_switched_on_in_a_custom_pipeline(
@@ -411,7 +420,10 @@ def test_the_lean_preset_runs_when_chosen_and_is_validated(
     assert result.exit_code == 1, result.output
     out = result.stdout
     assert f"{LEAN} · clinical profile (validated preset)" in out
-    assert "FLAGGED (alarm 0.95 ≥ 0.80, default)" in out
+    assert (
+        "FLAGGED (highest critical confidence 0.95 ≥ threshold for flagging 0.80)"
+        in out
+    )
     assert f"critical    contradicted  0.95        {DOSE}" in out
     assert "3 calls" in out
 
@@ -427,7 +439,10 @@ def test_the_lean_preset_exits_with_0_when_nothing_is_flagged(
     result = commissions(files, "--preset", LEAN)
 
     assert result.exit_code == 0, result.output
-    assert "NOT FLAGGED (alarm 0.00 < 0.80, default)" in result.stdout
+    assert (
+        "NOT FLAGGED (highest critical confidence 0.00 < threshold for flagging 0.80)"
+        in result.stdout
+    )
 
 
 def test_the_quick_preset_can_be_chosen_by_name(

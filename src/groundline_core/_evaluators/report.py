@@ -44,18 +44,20 @@ def pipeline_line(result: EvaluationResult) -> str:
 
 
 def result_line(result: EvaluationResult) -> str:
-    """Whether the summary was flagged, and the alarm score against its threshold."""
-    alarm = result.alarm
+    """Whether the summary was flagged, and the highest critical confidence against
+    the threshold for flagging."""
+    flagging = result.flagging
     outcome = "FLAGGED" if result.flagged else "NOT FLAGGED"
     compare = "≥" if result.flagged else "<"
     return (
-        f"{outcome} (alarm {number(alarm.score)} {compare} "
-        f"{number(alarm.threshold)}, {alarm.level})"
+        f"{outcome} (highest critical confidence "
+        f"{number(flagging.highest_critical_confidence)} {compare} "
+        f"threshold for flagging {number(flagging.threshold_for_flagging)})"
     )
 
 
-def rescaled_score_text(result: EvaluationResult) -> str:
-    """The rescaled score, with no trailing zeros, and how to read it."""
+def score_text(result: EvaluationResult) -> str:
+    """The score, with no trailing zeros, and how to read it."""
     return f"{result.score:g} (higher is better; below 0.5 is flagged)"
 
 

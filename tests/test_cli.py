@@ -54,7 +54,10 @@ def test_reports_a_summary_that_is_not_flagged(
     out = result.stdout
     assert "Omission check   transcript.txt · note.txt" in out
     assert "omission_all_opus · clinical profile (validated preset)" in out
-    assert "NOT FLAGGED (alarm 0.00 < 0.90, strict)" in out
+    assert (
+        "NOT FLAGGED (highest critical confidence 0.00 < threshold for flagging 0.90)"
+        in out
+    )
     assert "Omission score   1 (higher is better; below 0.5 is flagged)" in out
     assert "supporting  partial  0.60       Injured the finger skiing." in out
     assert "supporting  absent   0.95       Pain is worse with movement." in out
@@ -70,7 +73,10 @@ def test_a_flagged_summary_exits_with_1(
     result = omissions(files)
 
     assert result.exit_code == 1
-    assert "FLAGGED (alarm 0.95 ≥ 0.90, strict)" in result.stdout
+    assert (
+        "FLAGGED (highest critical confidence 0.95 ≥ threshold for flagging 0.90)"
+        in result.stdout
+    )
     assert "Omission score   0.25 (" in result.stdout
     assert "critical    absent   0.95       Motrin 600 mg" in result.stdout
 
@@ -80,7 +86,8 @@ def test_a_score_on_the_threshold_is_not_rounded_up_to_one_half(
 ):
     script = flagged_script()
     checked = json.loads(script.replies["check"][0])
-    checked["facts"][0]["missing_confidence"] = 90  # exactly the strict threshold
+    # exactly the threshold for flagging, 0.90
+    checked["facts"][0]["missing_confidence"] = 90
     script.replies["check"] = [json.dumps(checked)]
     use_client(monkeypatch, script)
 
@@ -206,8 +213,8 @@ def test_json_writes_the_full_result(
     data = json.loads(out_path.read_text())
     assert data["flagged"] is True
     assert data["validated_preset"] == "omission_all_opus"
-    assert data["outputs"]["alarm"]["score"] == 0.95
-    assert data["outputs"]["alarm"]["rescaled_score"] == pytest.approx(0.25)
+    assert data["outputs"]["flagging"]["highest_critical_confidence"] == 0.95
+    assert data["outputs"]["flagging"]["score"] == pytest.approx(0.25)
     assert [c["step"] for c in data["calls"]] == ["extract", "rank", "check", "refute"]
     assert data["usage"]["calls"] == 4
     assert data.get("disclaimer") == clinical_disclaimer(), sorted(data)
@@ -254,7 +261,10 @@ def test_a_custom_pipeline_is_not_the_validated_preset(
     result = omissions(files, "--pipeline", str(custom))
 
     assert "mine · clinical profile (not a validated preset)" in result.stdout
-    assert "Warning          the alarm thresholds were calibrated" in result.stdout
+    assert (
+        "Warning          the flagging step's threshold_for_flagging was calibrated"
+        in result.stdout
+    )
 
 
 def test_a_pipeline_that_is_not_a_full_check_exits_with_2(

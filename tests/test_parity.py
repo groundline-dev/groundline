@@ -3,7 +3,7 @@
 One recorded run of the pipeline the published results come from is replayed
 through groundline's `omission_all_opus` preset: the recorded model replies are
 fed back in order. groundline must send the same prompts, byte for byte, and
-reach the same facts, verdicts, score and alarm. If this passes, the measured
+reach the same facts, verdicts, score and flagging. If this passes, the measured
 results apply to groundline's preset. See the fixture's ATTRIBUTION.md.
 """
 
@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from groundline_core import EvaluationResult, evaluate
-from groundline_core._evaluators.models import AlarmOutput
+from groundline_core._evaluators.models import FlaggingOutput
 from groundline_core._evaluators.omissions.models import (
     RankOutput,
     RefuteOutput,
@@ -88,11 +88,15 @@ def test_reaches_the_same_score(replay: tuple[EvaluationResult, FakeClient]):
     assert {key: getattr(score, key) for key in EXPECTED["score"]} == EXPECTED["score"]
 
 
-def test_flags_the_note_at_the_strict_level(
+def test_flags_the_note_at_0_90(
     replay: tuple[EvaluationResult, FakeClient],
 ):
     result, _ = replay
 
-    alarm = result.run.output("alarm", AlarmOutput)
-    assert (alarm.score, alarm.threshold, alarm.flagged) == (0.97, 0.90, True)
+    flagging = result.run.output("flagging", FlaggingOutput)
+    assert (
+        flagging.highest_critical_confidence,
+        flagging.threshold_for_flagging,
+        flagging.flagged,
+    ) == (0.97, 0.90, True)
     assert result.validated_preset == "omission_all_opus"

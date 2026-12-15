@@ -16,7 +16,7 @@ from groundline_core._evaluators.commissions.models import (
     CommissionsRefuteOutput,
     ranked,
 )
-from groundline_core._evaluators.models import ALARM_STEP
+from groundline_core._evaluators.models import FLAGGING_STEP
 from groundline_core._evaluators.omissions.models import (
     MissingFact,
     RankedFact,
@@ -30,7 +30,7 @@ CHECK_STEPS: dict[EvaluationType, tuple[str, ...]] = {
     "commissions": ("commissions_refute",),
 }
 """The steps each check's findings are read from. Every check also needs the
-alarm step, which decides the flag."""
+flagging step, which decides the flag."""
 
 CHECK_NAMES: dict[EvaluationType, str] = {
     "omissions": "omission check",
@@ -85,16 +85,16 @@ def commission_finding(commission: Commission) -> Finding:
 
 def evaluation_type_of(spec: PipelineSpec) -> EvaluationType:
     """Which check a spec carries out, from its steps. A spec is an error when its
-    result would have no flag, score or findings to report (no alarm, or not every
-    step one check's findings are read from), or when it has both checks' steps,
-    since a result reports one check."""
+    result would have no flag, score or findings to report (no flagging step, or not
+    every step one check's findings are read from), or when it has both checks'
+    steps, since a result reports one check."""
     steps = {stage.step for stage in spec.stages}
     kinds: list[EvaluationType] = [
         kind for kind, needed in CHECK_STEPS.items() if steps.issuperset(needed)
     ]
     missing: list[str] = []
-    if ALARM_STEP not in steps:
-        missing.append(f"the {ALARM_STEP} step")
+    if FLAGGING_STEP not in steps:
+        missing.append(f"the {FLAGGING_STEP} step")
     partial_checks: dict[EvaluationType, list[str]] = {
         kind: [step for step in needed if step not in steps]
         for kind, needed in CHECK_STEPS.items()

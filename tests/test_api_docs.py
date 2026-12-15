@@ -10,8 +10,8 @@ from openapi_spec_validator import validate
 
 from groundline_core._disclaimer import SHORT_DISCLAIMER
 from groundline_core._evaluate import DEFAULT_COMMISSIONS_PRESET, DEFAULT_PRESET
-from groundline_core._evaluators.alarm import rescaled_score
-from groundline_core._evaluators.omissions.stages.alarm import PARTIAL_WEIGHT
+from groundline_core._evaluators.flagging import calculate_score
+from groundline_core._evaluators.omissions.stages.flagging import PARTIAL_WEIGHT
 from groundline_core.api.commissions import CommissionsRequest, CommissionsResponse
 from groundline_core.api.common import ApiModel, ErrorBody, InvalidRequestBody
 from groundline_core.api.errors import DATABASE_UNAVAILABLE
@@ -115,18 +115,23 @@ def _example(model: type[ApiModel]) -> dict[str, Any]:
 @pytest.mark.parametrize("model", CHECK_RESPONSES)
 def test_each_response_examples_numbers_agree_with_each_other(model: type[ApiModel]):
     example = _example(model)
-    alarm = example["metadata"]["alarm"]
+    flagging = example["metadata"]["flagging"]
     findings = example["findings"]
     counts = example["counts"]
 
-    assert example["flagged"] == (alarm["score"] >= alarm["threshold"])
-    assert example["score"] == pytest.approx(
-        rescaled_score(alarm["score"], alarm["threshold"]), abs=1e-4
+    assert example["flagged"] == (
+        flagging["highest_critical_confidence"] >= flagging["threshold_for_flagging"]
     )
-    # The alarm score is the highest confidence among the critical findings.
+    assert example["score"] == pytest.approx(
+        calculate_score(
+            flagging["highest_critical_confidence"], flagging["threshold_for_flagging"]
+        ),
+        abs=1e-4,
+    )
+    # The highest critical confidence is taken from the critical findings.
     # Only the omissions check weights a partly recorded fact down.
     partial_weight = PARTIAL_WEIGHT if model is OmissionsResponse else 1
-    assert alarm["score"] == pytest.approx(
+    assert flagging["highest_critical_confidence"] == pytest.approx(
         max(
             (
                 f["confidence"] * (partial_weight if f["verdict"] == "partial" else 1)
@@ -173,7 +178,12 @@ def test_the_served_examples_keep_the_nulls_a_real_response_has():
 def test_each_score_is_defined_in_the_docs(model: str, empty_case: str):
     text = schema["components"]["schemas"][model]["properties"]["score"]["description"]
 
-    for phrase in ("From 0 to 1", "Higher is better", "below 0.5", "alarm"):
+    for phrase in (
+        "From 0 to 1",
+        "Higher is better",
+        "below 0.5",
+        "threshold for flagging",
+    ):
         assert phrase in text
     assert empty_case in text
 

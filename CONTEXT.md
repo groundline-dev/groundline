@@ -69,7 +69,7 @@ How sure the check is that the source does not support a claim, from 0 to 1.
 _Avoid_: not_supported_confidence, probability, score
 
 **Severity**:
-How much it would matter if a fact were left out of the summary, or a claim in it were wrong: critical, supporting or peripheral. Facts are graded by the severity rubric.
+How much it would matter if a fact were left out of the summary, or a claim in it were wrong: critical, supporting or peripheral. Facts are graded by the severity rubric, and only critical findings count toward flagging.
 _Avoid_: importance, priority
 
 **Verdict**:
@@ -88,17 +88,25 @@ _Avoid_: probability, score
 A second look at facts judged partial or absent, or at claims judged unsupported or contradicted, which can only clear them, and only with a quote verified in the text that would back them up: the summary for a fact, the source for a claim.
 _Avoid_: verify, re-check, appeal
 
-**Alarm score**:
-A summary's single measure of risk: the highest confidence among its critical problems. For the omission check that is the highest missing confidence among its critical omissions, with partial ones at half weight; for the commission check, the highest confidence among its critical commissions.
-_Avoid_: risk score
+**Highest critical confidence**:
+The highest confidence among a summary's critical findings, with each partial omission's confidence cut in half; 0 if there are none.
+_Avoid_: alarm score, risk score
 
-**Threshold level**:
-A named alarm score at or above which a summary is flagged, such as strict. It belongs to the pipeline it was calibrated on.
-_Avoid_: cut-off, threshold (when used as a bare number)
+**Threshold for flagging**:
+The number, set in advance, at or above which the highest critical confidence flags a summary. It belongs to the pipeline it was calibrated on.
+_Avoid_: threshold level, cut-off
 
 **Flagged**:
-The outcome for a summary whose alarm score reaches the chosen threshold level.
+The outcome for a summary whose highest critical confidence is at or above the threshold for flagging.
 _Avoid_: failed, rejected, unsafe
+
+**Flagging**:
+The highest critical confidence and the threshold for flagging used, which together explain whether a summary is flagged.
+_Avoid_: alarm
+
+**Flagging step**:
+The step that calculates the highest critical confidence and applies the threshold for flagging.
+_Avoid_: alarm step
 
 **Disclaimer**:
 What every result says about relying on it: a domain-neutral core, plus the disclaimer sentence a domain profile can add.
@@ -109,12 +117,12 @@ The one sentence a domain profile adds to the disclaimer, after its first senten
 _Avoid_: profile sentence
 
 **Omission score**:
-A summary's alarm score from the omission check, turned around and rescaled to run from 0 to 1, so that higher is better and a score below 0.5 means the summary is flagged.
-_Avoid_: alarm score, completeness, note score
+A summary's highest critical confidence from the omission check, turned around and rescaled to run from 0 to 1, so that higher is better and a score below 0.5 means the summary is flagged.
+_Avoid_: highest critical confidence (that is the number before rescaling), completeness, note score
 
 **Commission score**:
-The same rescaled measure, calculated from the commission check's alarm score.
-_Avoid_: alarm score, hallucination score, accuracy score
+The same rescaled measure, calculated from the commission check's highest critical confidence.
+_Avoid_: highest critical confidence, hallucination score, accuracy score
 
 ## Pipelines
 
@@ -139,7 +147,7 @@ The saved description of a pipeline: its domain profile and its stages.
 _Avoid_: config, recipe
 
 **Full check**:
-A pipeline that ends in a flag, a score and findings for one check: the alarm step plus the steps the check's findings come from. `evaluate` runs only full checks.
+A pipeline that ends in a flag, a score and findings for one check: the flagging step plus the steps the check's findings come from. `evaluate` runs only full checks.
 _Avoid_: complete pipeline, valid spec
 
 **Preset**:
@@ -147,7 +155,7 @@ A pipeline spec that ships with groundline.
 _Avoid_: template, default pipeline
 
 **Validated preset**:
-A preset whose results have been measured. A run counts as using it only if nothing that affects the check was changed, apart from choosing a threshold level.
+A preset whose results have been measured. A run counts as using it only if nothing that affects the check was changed, including the threshold for flagging.
 _Avoid_: approved pipeline, certified pipeline
 
 ## When a check can't finish

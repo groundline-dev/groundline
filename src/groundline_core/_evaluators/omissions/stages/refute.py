@@ -3,7 +3,7 @@
 Facts the check marked partial or absent go, in one call, to a model asked to
 find them in the summary. A verdict changes to present only when the model
 quotes at least three words that really are in the summary and says the whole
-fact is there. Nothing is ever made worse, so the alarm still fires when part of
+fact is there. Nothing is ever made worse, so the summary is still flagged when part of
 a critical fact is missing.
 """
 

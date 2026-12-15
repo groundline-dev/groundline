@@ -173,7 +173,10 @@ def test_omission_success_uses_environment_key_and_returns_expected_values(
             "counts": counts,
             "metadata": {
                 "pipeline": "omission_all_opus",
-                "alarm": {"score": score, "threshold": 0.9, "level": "strict"},
+                "flagging": {
+                    "highest_critical_confidence": score,
+                    "threshold_for_flagging": 0.9,
+                },
                 "disclaimer": clinical_disclaimer(),
             },
         },
@@ -220,7 +223,10 @@ def test_commission_success_uses_environment_key_and_returns_expected_values(
             "counts": None,
             "metadata": {
                 "pipeline": "commission_quick",
-                "alarm": {"score": score, "threshold": 0.85, "level": "default"},
+                "flagging": {
+                    "highest_critical_confidence": score,
+                    "threshold_for_flagging": 0.85,
+                },
                 "disclaimer": clinical_disclaimer(),
             },
         },

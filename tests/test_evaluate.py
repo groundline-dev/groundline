@@ -21,7 +21,7 @@ from groundline_core._core import (
 )
 from groundline_core._core.deadline import check_deadline
 from groundline_core._disclaimer import full_disclaimer
-from groundline_core._evaluators.models import AlarmOutput
+from groundline_core._evaluators.models import FlaggingOutput
 from groundline_core._evaluators.omissions.models import ScoreOutput
 from groundline_core._settings import MissingAPIKeyError, SettingsError
 from groundline_core.profiles import load_builtin_profile
@@ -72,7 +72,7 @@ def test_the_all_opus_preset_is_built_in():
         "check",
         "refute",
         "score",
-        "alarm",
+        "flagging",
     ]
 
 
@@ -98,7 +98,7 @@ def test_runs_the_preset_by_default():
     assert result.pipeline == "omission_all_opus"
     assert result.profile == "clinical"
     assert result.run.output("score", ScoreOutput).total == 3
-    assert result.run.output("alarm", AlarmOutput).flagged is False
+    assert result.run.output("flagging", FlaggingOutput).flagged is False
     assert [c.step for c in result.run.calls] == ["extract", "rank", "check", "refute"]
 
 
@@ -108,10 +108,9 @@ def test_the_result_reports_the_omission_check_without_stage_outputs():
     assert result.evaluation_type == "omissions"
     assert result.flagged is True
     assert result.score == pytest.approx(0.25)
-    assert result.alarm.model_dump() == {
-        "score": 0.95,
-        "threshold": 0.9,
-        "level": "strict",
+    assert result.flagging.model_dump() == {
+        "highest_critical_confidence": 0.95,
+        "threshold_for_flagging": 0.9,
     }
     assert result.counts is not None
     assert result.counts.model_dump() == {
@@ -137,10 +136,10 @@ def test_the_result_reports_the_omission_check_without_stage_outputs():
 @pytest.mark.parametrize(
     "case, expected",
     [
-        ("without its alarm", "alarm"),
+        ("without its flagging step", "flagging"),
         ("without one of its check's steps", "the omission check's rank step"),
         ("with both checks' steps", "both checks"),
-        ("with no check's steps", "alarm"),
+        ("with no check's steps", "flagging"),
     ],
 )
 def test_a_spec_that_is_not_one_full_check_fails_before_the_key_lookup(
@@ -150,16 +149,16 @@ def test_a_spec_that_is_not_one_full_check_fails_before_the_key_lookup(
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     registry = None
-    if case == "without its alarm":
+    if case == "without its flagging step":
         spec = PRESET.model_copy(
-            update={"stages": [s for s in PRESET.stages if s.step != "alarm"]}
+            update={"stages": [s for s in PRESET.stages if s.step != "flagging"]}
         )
     elif case == "without one of its check's steps":
         spec = PRESET.model_copy(
             update={"stages": [s for s in PRESET.stages if s.step != "rank"]}
         )
     elif case == "with both checks' steps":
-        omissions = [s for s in PRESET.stages if s.step != "alarm"]
+        omissions = [s for s in PRESET.stages if s.step != "flagging"]
         commissions = load_preset("commission_quick").stages
         spec = PRESET.model_copy(update={"stages": [*omissions, *commissions]})
     else:
@@ -184,27 +183,33 @@ def test_the_unchanged_preset_is_recognized_as_validated():
     assert result.warnings == []
 
 
-def test_the_preset_offers_only_the_strict_level():
-    alarm = next(stage for stage in PRESET.stages if stage.step == "alarm")
+def test_the_preset_flags_at_ninety_percent():
+    flagging = next(stage for stage in PRESET.stages if stage.step == "flagging")
 
-    assert alarm.settings["thresholds"] == {"strict": 0.90}
-    with pytest.raises(SpecError, match="level 'moderate' is not one of"):
-        run(with_settings(PRESET, "alarm", level="moderate"))
+    assert flagging.settings == {"threshold_for_flagging": 0.90}
 
 
-def test_changing_a_setting_is_not_the_validated_preset_and_warns_about_thresholds():
+def test_changing_the_threshold_for_flagging_is_not_the_validated_preset():
+    result = run(with_settings(PRESET, "flagging", threshold_for_flagging=0.8))
+
+    assert result.validated_preset is None
+    assert result.warnings == []
+
+
+def test_changing_a_setting_is_not_the_validated_preset_and_warns_about_the_threshold():
     result = run(with_settings(PRESET, "check", effort="high"))
 
     assert result.validated_preset is None
     assert result.warnings == [
-        "the alarm thresholds were calibrated for omission_all_opus, "
-        "and this pipeline differs from it, so they haven't been calibrated for it"
+        "the flagging step's threshold_for_flagging was calibrated for "
+        "omission_all_opus, "
+        "and this pipeline differs from it, so it hasn't been calibrated for it"
     ]
 
 
-def test_new_thresholds_on_a_changed_pipeline_do_not_warn():
+def test_a_new_threshold_on_a_changed_pipeline_does_not_warn():
     spec = with_settings(PRESET, "check", effort="high")
-    spec = with_settings(spec, "alarm", thresholds={"strict": 0.8}, level="strict")
+    spec = with_settings(spec, "flagging", threshold_for_flagging=0.8)
 
     assert run(spec).warnings == []
 
@@ -257,7 +262,7 @@ def test_a_changed_disclaimer_is_still_the_validated_preset():
 
 
 def test_an_invalid_spec_fails_before_any_call():
-    bad = with_settings(PRESET, "alarm", level="extreme")
+    bad = with_settings(PRESET, "flagging", threshold_for_flagging="high")
     client = FakeClient(script())
 
     with pytest.raises(SpecError):
@@ -366,7 +371,7 @@ def test_inherited_deadline_does_not_reload_environment_configuration(
 def test_evaluate_sync_blocks_until_done():
     result = evaluate_sync(SOURCE, SUMMARY, client=FakeClient(script()))
 
-    assert result.run.output("alarm", AlarmOutput).flagged is False
+    assert result.run.output("flagging", FlaggingOutput).flagged is False
 
 
 # --- spec helpers -------------------------------------------------------------

@@ -9,7 +9,7 @@
 # against the source, quoting the source only for a contradicted claim; Opus
 # refute takes a second look at every flagged claim and clears one only with a
 # verified quote.
-# The one threshold level is 0.80: the exact preset's level, at which lean was
+# The threshold for flagging is 0.80: the exact preset's threshold, at which lean was
 # tested (ADR 0004).
 #
 # Measured on 172 commission pairs that earlier tests had already used:
@@ -26,7 +26,7 @@ name: commission_reverse_lean
 profile: clinical
 description: >-
   Lean commission check (Opus claims, one Opus support check, Opus refute,
-  alarm). Measured on 172 commission pairs: 166 caught, 0/110 clean notes
+  flagging). Measured on 172 commission pairs: 166 caught, 0/110 clean notes
   flagged, about $0.14 per note. It matched the exact preset's catches, but
   failed both of its pre-registered tests, a paired-score margin less than two
   pairs wide and a false-alarm limit, so it isn't confirmed to that standard.
@@ -47,8 +47,7 @@ stages:
     settings:
       {model: claude-opus-5-5, effort: high, max_tokens: 16000, prompt: support_refute_v1}
 
-  - step: alarm
-    implementation: alarm.critical_unsupported_max
+  - step: flagging
+    implementation: flagging.critical_unsupported_max
     settings:
-      thresholds: {default: 0.80}
-      level: default
+      threshold_for_flagging: 0.80

@@ -22,7 +22,7 @@ from groundline_core._evaluate import (
 )
 from groundline_core._evaluators.report import cost_line, result_line
 from groundline_core._findings import EXPLANATIONS
-from groundline_core._result import Alarm, Finding
+from groundline_core._result import Finding, Flagging
 from groundline_core._settings import ENV_FILE
 from groundline_core.api.common import (
     CheckRequest,
@@ -59,13 +59,13 @@ class CommissionsRequest(CheckRequest):
     )
 
 
-class CommissionsAlarm(Alarm):
-    score: float
+class CommissionsFlagging(Flagging):
+    highest_critical_confidence: float
     """The highest unsupported confidence among the critical commissions; 0 if
     there are none."""
 
 
-class CommissionsMetadata(Metadata[CommissionsAlarm]):
+class CommissionsMetadata(Metadata[CommissionsFlagging]):
     pass
 
 
@@ -95,7 +95,10 @@ class CommissionsResponse(CheckResponse[Literal["commissions"], CommissionsMetad
                     "counts": None,
                     "metadata": {
                         "pipeline": "commission_quick",
-                        "alarm": {"score": 0.97, "threshold": 0.85, "level": "default"},
+                        "flagging": {
+                            "highest_critical_confidence": 0.97,
+                            "threshold_for_flagging": 0.85,
+                        },
                         "usage": {
                             "calls": 1,
                             "input_tokens": 714,
@@ -111,11 +114,12 @@ class CommissionsResponse(CheckResponse[Literal["commissions"], CommissionsMetad
 
     score: float
     """From 0 to 1. Higher is better. A score below 0.5 means the summary is
-    flagged, and a summary passes at 0.5 or above; the flag is exactly the
-    alarm's. The score is the alarm score turned around and rescaled around the
-    alarm's threshold. A flag means a claim wasn't found in the source, for
-    a reviewer to check; the score doesn't say how good the summary is overall.
-    A summary with no claims the source fails to support scores 1."""
+    flagged, and a summary passes at 0.5 or above; the flag is exactly
+    the flagging step's. The score is the highest critical confidence turned
+    around and rescaled around the threshold for flagging. A flag means a claim
+    wasn't found in the source, for a reviewer to check; the score doesn't say how
+    good the summary is overall. A summary with no claims the source fails to support
+    scores 1."""
     findings: list[Finding]
     """The claims in the summary that the source doesn't support, most important
     first."""

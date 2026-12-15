@@ -1,7 +1,7 @@
 """Evaluators: each checks one property of a summary against its source."""
 
 from groundline_core._core import Registry
-from groundline_core._evaluators.models import ALARM_STEP, AlarmOutput
+from groundline_core._evaluators.models import FLAGGING_STEP, FlaggingOutput
 
 
 def define_shared_steps(registry: Registry) -> None:
@@ -9,5 +9,5 @@ def define_shared_steps(registry: Registry) -> None:
 
     Each evaluator's `register_*` function calls this, so evaluators can be
     registered in any order, or alone."""
-    if ALARM_STEP not in registry.steps():
-        registry.define_step(ALARM_STEP, AlarmOutput)
+    if FLAGGING_STEP not in registry.steps():
+        registry.define_step(FLAGGING_STEP, FlaggingOutput)

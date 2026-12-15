@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from attrs import define as _attrs_define
 
 if TYPE_CHECKING:
-    from ..models.commissions_alarm import CommissionsAlarm
+    from ..models.commissions_flagging import CommissionsFlagging
     from ..models.usage import Usage
 
 
@@ -19,7 +19,7 @@ class CommissionsMetadata:
     Attributes:
         pipeline (str): The pipeline that ran. It is a validated preset, whose measured results
             apply to this run.
-        alarm (CommissionsAlarm):
+        flagging (CommissionsFlagging):
         usage (Usage): The model calls a check made, and what they cost.
         disclaimer (str): What a person relying on this result should know: it helps them review
             the summary, and a summary that isn't flagged can still leave out or misstate
@@ -28,14 +28,14 @@ class CommissionsMetadata:
     """
 
     pipeline: str
-    alarm: CommissionsAlarm
+    flagging: CommissionsFlagging
     usage: Usage
     disclaimer: str
 
     def to_dict(self) -> dict[str, Any]:
         pipeline = self.pipeline
 
-        alarm = self.alarm.to_dict()
+        flagging = self.flagging.to_dict()
 
         usage = self.usage.to_dict()
 
@@ -46,7 +46,7 @@ class CommissionsMetadata:
         field_dict.update(
             {
                 "pipeline": pipeline,
-                "alarm": alarm,
+                "flagging": flagging,
                 "usage": usage,
                 "disclaimer": disclaimer,
             }
@@ -56,13 +56,13 @@ class CommissionsMetadata:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.commissions_alarm import CommissionsAlarm  # noqa: PLC0415
+        from ..models.commissions_flagging import CommissionsFlagging  # noqa: PLC0415
         from ..models.usage import Usage  # noqa: PLC0415
 
         d = dict(src_dict)
         pipeline = d.pop("pipeline")
 
-        alarm = CommissionsAlarm.from_dict(d.pop("alarm"))
+        flagging = CommissionsFlagging.from_dict(d.pop("flagging"))
 
         usage = Usage.from_dict(d.pop("usage"))
 
@@ -70,7 +70,7 @@ class CommissionsMetadata:
 
         commissions_metadata = cls(
             pipeline=pipeline,
-            alarm=alarm,
+            flagging=flagging,
             usage=usage,
             disclaimer=disclaimer,
         )

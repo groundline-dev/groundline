@@ -1,4 +1,4 @@
-"""Data shared by every evaluator: severity, and the alarm's output.
+"""Data shared by every evaluator: severity, and the flagging step's output.
 
 Each evaluator keeps its own data in its own package, such as
 `evaluators/omissions/models.py`. What it shares with the others lives here, so
@@ -19,9 +19,9 @@ SEVERITIES: dict[str, Severity] = {
 up and come back typed."""
 
 
-ALARM_STEP = "alarm"
+FLAGGING_STEP = "flagging"
 """The step every evaluator ends with. It decides whether to flag the summary,
-and its output is an `AlarmOutput`."""
+and its output is a `FlaggingOutput`."""
 
 
 class Frozen(BaseModel):
@@ -30,17 +30,17 @@ class Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
-class AlarmOutput(Frozen):
-    """Whether to flag the summary: the alarm score, and the threshold it met or
-    missed."""
+class FlaggingOutput(Frozen):
+    """Whether to flag the summary: the highest critical confidence, and the
+    threshold for flagging it met or missed."""
 
-    score: float
-    """The highest confidence among the summary's critical problems, as each
+    highest_critical_confidence: float
+    """The highest confidence among the summary's critical findings, as each
     evaluator defines it; 0 if there are none."""
-    level: str
-    threshold: float
+    threshold_for_flagging: float
     flagged: bool
-    rescaled_score: float
-    """`score` turned around and rescaled from 0 to 1, for evaluation tools: higher
-    is better, and the summary is flagged exactly when this is below 0.5. It only
-    means something alongside the pipeline and level that produced it."""
+    score: float
+    """`highest_critical_confidence` turned around and rescaled from 0 to 1, for
+    evaluation tools: higher is better, and the summary is flagged exactly when
+    this is below 0.5. It only means something alongside the pipeline and
+    threshold that produced it."""

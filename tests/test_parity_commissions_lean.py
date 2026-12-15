@@ -6,7 +6,7 @@ diagnosis") is replayed through groundline's `commission_reverse_lean` preset:
 the claims call, the lean support call and the refute call. The recorded prompts
 were built by omission-pipeline, not by groundline. groundline must send each
 byte for byte, with the same model, effort and token limit, and reach the same
-commission and alarm from the recorded replies. If this passes, the measured
+commission and flagging from the recorded replies. If this passes, the measured
 results apply to groundline's preset. See the fixture's ATTRIBUTION.md.
 
 The expected results were checked by hand against the transcript. They come from
@@ -24,7 +24,7 @@ import pytest
 
 from groundline_core import EvaluationResult, evaluate, load_preset
 from groundline_core._evaluators.commissions.models import CommissionsRefuteOutput
-from groundline_core._evaluators.models import AlarmOutput
+from groundline_core._evaluators.models import FlaggingOutput
 from tests.fakes import FakeClient
 
 FIXTURE = (
@@ -88,6 +88,6 @@ def test_flags_the_note_at_its_own_threshold(
 ):
     result, _ = replay
 
-    alarm = result.run.output("alarm", AlarmOutput)
-    assert alarm.model_dump(exclude={"rescaled_score"}) == EXPECTED["alarm"]
+    flagging = result.run.output("flagging", FlaggingOutput)
+    assert flagging.model_dump(exclude={"score"}) == EXPECTED["flagging"]
     assert result.validated_preset == "commission_reverse_lean"

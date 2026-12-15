@@ -10,8 +10,8 @@ from tests.omission_helpers import SOURCE
 
 CHECK = {"step": "commissions_check", "implementation": "commissions_check.llm_quick"}
 REFUTE = {"step": "commissions_refute", "implementation": "commissions_refute.llm"}
-ALARM = {"step": "alarm", "implementation": "alarm.critical_unsupported_max"}
-ALL_STAGES = [CHECK, {**REFUTE, "enabled": False}, ALARM]
+FLAGGING = {"step": "flagging", "implementation": "flagging.critical_unsupported_max"}
+ALL_STAGES = [CHECK, {**REFUTE, "enabled": False}, FLAGGING]
 """The quick preset's stages: refute is switched off."""
 
 CLAIMS = {"step": "commissions_claims", "implementation": "commissions_claims.llm"}

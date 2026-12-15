@@ -20,10 +20,10 @@ class CommissionsRequest:
         preset (CommissionsRequestPreset | Unset): Which validated preset to run.
 
             `commission_quick` (the default): Quick commission check (one Haiku call that lists the unsupported or
-            contradicted claims, refute off, alarm). Measured on 172 held-out commission pairs: 151 caught, 1/110 clean
+            contradicted claims, refute off, flagging). Measured on 172 held-out commission pairs: 151 caught, 1/110 clean
             notes flagged, about $0.001 per note. It passed its pre-registered test.
 
-            `commission_reverse_lean`: Lean commission check (Opus claims, one Opus support check, Opus refute, alarm).
+            `commission_reverse_lean`: Lean commission check (Opus claims, one Opus support check, Opus refute, flagging).
             Measured on 172 commission pairs: 166 caught, 0/110 clean notes flagged, about $0.14 per note. It matched the
             exact preset's catches, but failed both of its pre-registered tests, a paired-score margin less than two pairs
             wide and a false-alarm limit, so it isn't confirmed to that standard.

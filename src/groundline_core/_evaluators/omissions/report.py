@@ -5,9 +5,9 @@ from groundline_core._evaluators.report import (
     cost_line,
     number,
     pipeline_line,
-    rescaled_score_text,
     result_line,
     row,
+    score_text,
 )
 from groundline_core._result import EvaluationResult
 
@@ -24,7 +24,7 @@ def render_report(
         _row("Omission check", f"{source} · {summary}"),
         _row("Pipeline", pipeline_line(result)),
         _row("Result", result_line(result)),
-        _row("Omission score", rescaled_score_text(result)),
+        _row("Omission score", score_text(result)),
     ]
     lines += [_row("Warning", warning) for warning in result.warnings]
 

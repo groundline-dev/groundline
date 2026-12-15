@@ -9,7 +9,7 @@
           "title": "Step",
           "type": "string",
           "enum": [
-            "alarm",
+            "flagging",
             "extract",
             "rank",
             "check",
@@ -30,13 +30,13 @@
             "check.llm_batch",
             "refute.llm",
             "score.basic",
-            "alarm.critical_max",
+            "flagging.critical_max",
             "commissions_claims.llm",
             "commissions_check.llm_quick",
             "commissions_check.llm_support",
             "commissions_refute.llm",
             "commissions_refute.llm_flagged",
-            "alarm.critical_unsupported_max"
+            "flagging.critical_unsupported_max"
           ]
         },
         "enabled": {
@@ -182,7 +182,7 @@
           "if": {
             "properties": {
               "implementation": {
-                "const": "alarm.critical_max"
+                "const": "flagging.critical_max"
               }
             },
             "required": [
@@ -192,10 +192,10 @@
           "then": {
             "properties": {
               "step": {
-                "const": "alarm"
+                "const": "flagging"
               },
               "settings": {
-                "$ref": "#/$defs/AlarmCriticalMax"
+                "$ref": "#/$defs/FlaggingCriticalMax"
               },
               "enabled": {
                 "const": true
@@ -326,7 +326,7 @@
           "if": {
             "properties": {
               "implementation": {
-                "const": "alarm.critical_unsupported_max"
+                "const": "flagging.critical_unsupported_max"
               }
             },
             "required": [
@@ -336,10 +336,10 @@
           "then": {
             "properties": {
               "step": {
-                "const": "alarm"
+                "const": "flagging"
               },
               "settings": {
-                "$ref": "#/$defs/AlarmCriticalUnsupportedMax"
+                "$ref": "#/$defs/FlaggingCriticalUnsupportedMax"
               },
               "enabled": {
                 "const": true
@@ -348,54 +348,6 @@
           }
         }
       ]
-    },
-    "AlarmCriticalMax": {
-      "additionalProperties": false,
-      "properties": {
-        "thresholds": {
-          "additionalProperties": {
-            "type": "number"
-          },
-          "default": {
-            "strict": 0.9
-          },
-          "description": "Named alarm scores at or above which the summary is flagged. Only\nmeaningful for the pipeline they were calibrated on.",
-          "title": "Thresholds",
-          "type": "object"
-        },
-        "level": {
-          "default": "strict",
-          "description": "Which of `thresholds` to flag at.",
-          "title": "Level",
-          "type": "string"
-        }
-      },
-      "title": "AlarmCriticalMax",
-      "type": "object"
-    },
-    "AlarmCriticalUnsupportedMax": {
-      "additionalProperties": false,
-      "properties": {
-        "thresholds": {
-          "additionalProperties": {
-            "type": "number"
-          },
-          "default": {
-            "default": 0.85
-          },
-          "description": "Named alarm scores at or above which the summary is flagged. Only\nmeaningful for the pipeline they were calibrated on.",
-          "title": "Thresholds",
-          "type": "object"
-        },
-        "level": {
-          "default": "default",
-          "description": "Which of `thresholds` to flag at.",
-          "title": "Level",
-          "type": "string"
-        }
-      },
-      "title": "AlarmCriticalUnsupportedMax",
-      "type": "object"
     },
     "CheckLLMBatch": {
       "additionalProperties": false,
@@ -662,6 +614,32 @@
         }
       },
       "title": "ExtractLLM",
+      "type": "object"
+    },
+    "FlaggingCriticalMax": {
+      "additionalProperties": false,
+      "properties": {
+        "threshold_for_flagging": {
+          "default": 0.9,
+          "description": "The highest critical confidence at or above which the summary is flagged.\nOnly meaningful for the pipeline it was calibrated on.",
+          "title": "Threshold For Flagging",
+          "type": "number"
+        }
+      },
+      "title": "FlaggingCriticalMax",
+      "type": "object"
+    },
+    "FlaggingCriticalUnsupportedMax": {
+      "additionalProperties": false,
+      "properties": {
+        "threshold_for_flagging": {
+          "default": 0.85,
+          "description": "The highest critical confidence at or above which the summary is flagged.\nOnly meaningful for the pipeline it was calibrated on.",
+          "title": "Threshold For Flagging",
+          "type": "number"
+        }
+      },
+      "title": "FlaggingCriticalUnsupportedMax",
       "type": "object"
     },
     "RankLLM": {
