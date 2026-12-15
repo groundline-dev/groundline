@@ -63,7 +63,9 @@ for finding in result.findings:
     print(finding.severity, finding.verdict, finding.confidence, finding.statement)
 print(result.counts)  # for example: total=35 present=29 partial=3 absent=3
 print(result.flagging)  # highest_critical_confidence=0.97 threshold_for_flagging=0.9
-print(result.matching_builtin_evaluator)  # "omission_all_opus", or None for a changed configuration
+print(
+    result.matching_builtin_evaluator
+)  # "omission_all_opus", or None for a changed configuration
 print(result.usage.cost_usd)
 ```
 
@@ -74,13 +76,19 @@ For the commission evaluator, pass its configuration as `config`. The result has
 ```python
 from pathlib import Path
 
-from groundline_core import DEFAULT_COMMISSIONS_EVALUATOR, evaluate_sync, load_builtin_config
+from groundline_core import (
+    DEFAULT_COMMISSIONS_EVALUATOR,
+    evaluate_sync,
+    load_builtin_config,
+)
 
 transcript_text = Path("transcript.txt").read_text()
 note_text = Path("note.txt").read_text()
 
 result = evaluate_sync(
-    transcript_text, note_text, config=load_builtin_config(DEFAULT_COMMISSIONS_EVALUATOR)
+    transcript_text,
+    note_text,
+    config=load_builtin_config(DEFAULT_COMMISSIONS_EVALUATOR),
 )
 
 print(result.flagged, result.score)
@@ -126,7 +134,9 @@ async def main() -> None:
     note_text = Path("note.txt").read_text()
 
     result = await evaluate(
-        transcript_text, note_text, config=load_builtin_config(DEFAULT_COMMISSIONS_EVALUATOR)
+        transcript_text,
+        note_text,
+        config=load_builtin_config(DEFAULT_COMMISSIONS_EVALUATOR),
     )
     print(result.flagged, result.score)
 
@@ -150,7 +160,9 @@ from pathlib import Path
 
 from groundline_core import evaluate_sync
 
-anthropic_api_key = os.environ["MY_APP_ANTHROPIC_API_KEY"]  # or from your own secret store
+anthropic_api_key = os.environ[
+    "MY_APP_ANTHROPIC_API_KEY"
+]  # or from your own secret store
 transcript_text = Path("transcript.txt").read_text()
 note_text = Path("note.txt").read_text()
 
@@ -234,7 +246,12 @@ Every error groundline raises on purpose is a `GroundlineError`, of one of three
 ```python
 from pathlib import Path
 
-from groundline_core import InvalidInputError, ModelFailureError, SetupError, evaluate_sync
+from groundline_core import (
+    InvalidInputError,
+    ModelFailureError,
+    SetupError,
+    evaluate_sync,
+)
 
 transcript_text = Path("transcript.txt").read_text()
 note_text = Path("note.txt").read_text()

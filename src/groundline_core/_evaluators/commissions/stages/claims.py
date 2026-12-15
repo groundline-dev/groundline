@@ -22,13 +22,13 @@ from groundline_core._core import (
 )
 from groundline_core._evaluators.commissions.models import (
     Claim,
-    CommissionsClaimsOutput,
+    ExtractClaimsOutput,
 )
 
 
-class CommissionsClaimsLLM(PromptTechnique):
-    name: ClassVar[str] = "commissions_claims.llm"
-    step: ClassVar[str] = "commissions_claims"
+class ExtractClaimsStandard(PromptTechnique):
+    name: ClassVar[str] = "extract_claims.standard"
+    step: ClassVar[str] = "extract_claims"
     uses: ClassVar[tuple[InputName, ...]] = ("summary",)
 
     prompt: str = "note_claims_v1"
@@ -37,14 +37,14 @@ class CommissionsClaimsLLM(PromptTechnique):
     def profile_texts(self) -> tuple[str, ...]:
         return (self.prompt,)
 
-    async def run(self, ctx: StageContext) -> CommissionsClaimsOutput:
+    async def run(self, ctx: StageContext) -> ExtractClaimsOutput:
         prompt = ctx.fill(ctx.text(self.prompt))
         return await self.ask(
             ctx, prompt, lambda reply: parse_claims(reply, summary=ctx.summary)
         )
 
 
-def parse_claims(reply: str, *, summary: str) -> CommissionsClaimsOutput:
+def parse_claims(reply: str, *, summary: str) -> ExtractClaimsOutput:
     """The claims the model listed. A claim without a statement, or whose quote
     isn't in the summary, is a parse error, so the model is asked again."""
     claims: list[Claim] = []
@@ -57,4 +57,4 @@ def parse_claims(reply: str, *, summary: str) -> CommissionsClaimsOutput:
         if not evidence_in(quote, summary):
             raise ParseError(f"{where}: quote is not in the note")
         claims.append(Claim(id=f"c{number}", text=text, quote=quote))
-    return CommissionsClaimsOutput(claims=claims)
+    return ExtractClaimsOutput(claims=claims)

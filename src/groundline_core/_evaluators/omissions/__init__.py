@@ -1,6 +1,7 @@
 """Omission detection: which facts a summary leaves out, and how much each matters.
 
-Steps, in order: extract → rank → assess_coverage → refute → score → flagging.
+Steps, in order: extract_facts → rank_facts → assess_coverage → refute_omissions →
+aggregate_coverage → decide_flag.
 """
 
 from pydantic import BaseModel
@@ -8,38 +9,38 @@ from pydantic import BaseModel
 from groundline_core._core import Registry, Technique
 from groundline_core._evaluators import define_shared_steps
 from groundline_core._evaluators.omissions.models import (
+    AggregateCoverageOutput,
     AssessCoverageOutput,
-    ExtractOutput,
-    RankOutput,
-    RefuteOutput,
-    ScoreOutput,
+    ExtractFactsOutput,
+    RankFactsOutput,
+    RefuteOmissionsOutput,
 )
 from groundline_core._evaluators.omissions.stages import (
-    AssessCoverageLLMBatch,
-    ExtractLLM,
-    FlaggingCriticalMax,
-    RankLLM,
-    RefuteLLM,
-    ScoreBasic,
+    AggregateCoverageStandard,
+    AssessCoverageStandard,
+    DecideFlagOmissions,
+    ExtractFactsStandard,
+    RankFactsStandard,
+    RefuteOmissionsStandard,
 )
 
 STEPS: dict[str, type[BaseModel]] = {
-    "extract": ExtractOutput,
-    "rank": RankOutput,
+    "extract_facts": ExtractFactsOutput,
+    "rank_facts": RankFactsOutput,
     "assess_coverage": AssessCoverageOutput,
-    "refute": RefuteOutput,
-    "score": ScoreOutput,
+    "refute_omissions": RefuteOmissionsOutput,
+    "aggregate_coverage": AggregateCoverageOutput,
 }
-"""The steps this evaluator defines. `flagging` is shared with the commission
+"""The steps this evaluator defines. `decide_flag` is shared with the commission
 evaluator, so `define_shared_steps` defines it."""
 
 TECHNIQUES: list[type[Technique]] = [
-    ExtractLLM,
-    RankLLM,
-    AssessCoverageLLMBatch,
-    RefuteLLM,
-    ScoreBasic,
-    FlaggingCriticalMax,
+    ExtractFactsStandard,
+    RankFactsStandard,
+    AssessCoverageStandard,
+    RefuteOmissionsStandard,
+    AggregateCoverageStandard,
+    DecideFlagOmissions,
 ]
 
 

@@ -27,9 +27,9 @@ class StageConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
 
     step: str
-    """The step this stage fills, such as `extract` or `assess_coverage`."""
+    """The step this stage fills, such as `extract_facts` or `assess_coverage`."""
     technique: str
-    """How to do the step, such as `assess_coverage.llm_batch`."""
+    """How to do the step, such as `assess_coverage.standard`."""
     enabled: bool = True
     """Whether the stage runs. Only some stages can be switched off."""
     settings: dict[str, Any] = Field(default_factory=dict[str, Any])

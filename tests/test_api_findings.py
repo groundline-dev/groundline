@@ -207,7 +207,7 @@ def test_every_finding_has_the_same_fields_whichever_evaluator_made_it():
 
 
 def test_an_evaluation_with_nothing_to_report_scores_one_and_has_no_findings():
-    no_facts = omissions(Script(extract='{"facts": []}'))
+    no_facts = omissions(Script(extract_facts='{"facts": []}'))
     no_claims = commissions()
 
     for body in (no_facts, no_claims):

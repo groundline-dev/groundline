@@ -3,16 +3,16 @@ import json
 import pytest
 
 from groundline_core._core import EvaluatorConfigError
-from groundline_core._evaluators.models import FlaggingOutput, Severity
+from groundline_core._evaluators.models import DecideFlagOutput, Severity
 from groundline_core._evaluators.omissions.models import (
+    AggregateCoverageOutput,
     RankedFact,
-    ScoreOutput,
     Verdict,
 )
 from groundline_core._evaluators.omissions.stages.flagging import (
     highest_critical_confidence,
 )
-from groundline_core._evaluators.omissions.stages.score import score_verdicts
+from groundline_core._evaluators.omissions.stages.score import aggregate_coverage
 from tests.omission_helpers import (
     ALL_STAGES,
     EXTRACTED,
@@ -56,7 +56,7 @@ VERDICTS = [
 
 
 def test_counts_and_headline_ratio():
-    s = score_verdicts(FACTS, VERDICTS, None)
+    s = aggregate_coverage(FACTS, VERDICTS, None)
 
     assert (s.total, s.present, s.partial, s.absent) == (4, 2, 1, 1)
     assert s.missing_ratio == 0.25  # absent / total
@@ -64,7 +64,7 @@ def test_counts_and_headline_ratio():
 
 
 def test_missing_facts_are_those_not_present_in_rank_order():
-    s = score_verdicts(FACTS, VERDICTS, None)
+    s = aggregate_coverage(FACTS, VERDICTS, None)
 
     assert [(m.id, m.verdict) for m in s.missing_facts] == [
         ("f3", "partial"),
@@ -80,30 +80,30 @@ def test_missing_facts_are_those_not_present_in_rank_order():
 
 
 def test_quote_and_evidence_flags():
-    s = score_verdicts(FACTS, VERDICTS, None)
+    s = aggregate_coverage(FACTS, VERDICTS, None)
 
     assert (s.quote_not_found, s.evidence_not_found) == (["f1"], ["f1"])
 
 
 def test_weighted_ratio():
     # absent weight 2 (f2) over total 3 + 2 + 2 + 1 = 8
-    assert score_verdicts(FACTS, VERDICTS, WEIGHTS).weighted_missing_ratio == 0.25
+    assert aggregate_coverage(FACTS, VERDICTS, WEIGHTS).weighted_missing_ratio == 0.25
 
 
 def test_weighted_with_ranking_off_weighs_every_fact_one():
     unranked = [fact(f.id, None, f.rank) for f in FACTS]
-    s = score_verdicts(unranked, VERDICTS, WEIGHTS)
+    s = aggregate_coverage(unranked, VERDICTS, WEIGHTS)
 
     assert s.weighted_missing_ratio == s.missing_ratio
 
 
 def test_every_fact_needs_a_verdict():
     with pytest.raises(ValueError, match="f4"):
-        score_verdicts(FACTS, VERDICTS[:3], None)
+        aggregate_coverage(FACTS, VERDICTS[:3], None)
 
 
 def test_no_facts_scores_zero():
-    s = score_verdicts([], [], WEIGHTS)
+    s = aggregate_coverage([], [], WEIGHTS)
 
     assert (s.total, s.missing_ratio, s.weighted_missing_ratio) == (0, 0.0, 0.0)
 
@@ -138,16 +138,16 @@ def test_highest_critical_confidence_uses_critical_facts_only():
 
 def run_all(
     check: str, refute: str | None = None
-) -> tuple[ScoreOutput, FlaggingOutput]:
+) -> tuple[AggregateCoverageOutput, DecideFlagOutput]:
     script = Script(
-        extract=EXTRACTED,
-        rank=RANKED,
+        extract_facts=EXTRACTED,
+        rank_facts=RANKED,
         assess_coverage=check,
-        refute=refute or refute_reply(("f1", "no", None), ("f2", "no", None)),
+        refute_omissions=refute or refute_reply(("f1", "no", None), ("f2", "no", None)),
     )
     result, _ = run(ALL_STAGES, script)
-    return result.output("score", ScoreOutput), result.output(
-        "flagging", FlaggingOutput
+    return result.output("aggregate_coverage", AggregateCoverageOutput), result.output(
+        "decide_flag", DecideFlagOutput
     )
 
 
@@ -179,17 +179,17 @@ def test_pipeline_does_not_flag_when_critical_facts_are_present():
 
 
 def test_a_source_with_no_facts_finishes_without_further_model_calls():
-    result, _ = run(ALL_STAGES, Script(extract=json.dumps({"facts": []})))
+    result, _ = run(ALL_STAGES, Script(extract_facts=json.dumps({"facts": []})))
 
-    score = result.output("score", ScoreOutput)
-    flagging = result.output("flagging", FlaggingOutput)
+    score = result.output("aggregate_coverage", AggregateCoverageOutput)
+    flagging = result.output("decide_flag", DecideFlagOutput)
     assert (score.total, score.missing_facts) == (0, [])
     assert (flagging.highest_critical_confidence, flagging.flagged, flagging.score) == (
         0.0,
         False,
         1.0,
     )
-    assert [c.step for c in result.calls] == ["extract"]
+    assert [c.step for c in result.calls] == ["extract_facts"]
 
 
 @pytest.mark.parametrize("setting", [{"level": "strict"}, {"thresholds": {}}])

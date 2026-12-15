@@ -34,7 +34,7 @@ from groundline_core._evaluators.commissions.models import (
     AssessSupportOutput,
     Claim,
     Commission,
-    CommissionsClaimsOutput,
+    ExtractClaimsOutput,
 )
 from groundline_core._evaluators.commissions.stages.refute import entries_by_id
 from groundline_core._evaluators.models import SEVERITIES
@@ -43,10 +43,10 @@ VERDICTS = {"supported": "supported", **SUPPORT_VERDICTS}
 """The verdicts the model may give: the reply calls them labels."""
 
 
-class AssessSupportLLMSupport(PromptTechnique):
-    name: ClassVar[str] = "assess_support.llm_support"
+class AssessSupportJudgeEachClaim(PromptTechnique):
+    name: ClassVar[str] = "assess_support.judge_each_claim"
     step: ClassVar[str] = "assess_support"
-    reads: ClassVar[tuple[str, ...]] = ("commissions_claims",)
+    reads: ClassVar[tuple[str, ...]] = ("extract_claims",)
     uses: ClassVar[tuple[InputName, ...]] = ("source",)
 
     effort: Effort = "low"
@@ -58,7 +58,7 @@ class AssessSupportLLMSupport(PromptTechnique):
         return (self.prompt,)
 
     async def run(self, ctx: StageContext) -> AssessSupportOutput:
-        claims = ctx.output("commissions_claims", CommissionsClaimsOutput).claims
+        claims = ctx.output("extract_claims", ExtractClaimsOutput).claims
         if not claims:
             return AssessSupportOutput(commissions=[])
         block = "\n".join(f'{c.id}: {c.text}  (note: "{c.quote}")' for c in claims)

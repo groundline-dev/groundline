@@ -68,11 +68,11 @@ class MissingFact(Frozen):
 # --- step outputs -----------------------------------------------------------
 
 
-class ExtractOutput(Frozen):
+class ExtractFactsOutput(Frozen):
     facts: list[Fact]
 
 
-class RankOutput(Frozen):
+class RankFactsOutput(Frozen):
     facts: list[RankedFact]
     """In rank order: by severity, then the order the model listed them."""
 
@@ -82,13 +82,13 @@ class AssessCoverageOutput(Frozen):
     """In rank order."""
 
 
-class RefuteOutput(Frozen):
+class RefuteOmissionsOutput(Frozen):
     verdicts: list[Verdict]
     """The assessment's verdicts after refute; refute can only clear a flag."""
     log: list[RefuteEntry]
 
 
-class ScoreOutput(Frozen):
+class AggregateCoverageOutput(Frozen):
     total: int
     present: int
     partial: int

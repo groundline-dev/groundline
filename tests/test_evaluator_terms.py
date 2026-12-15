@@ -14,6 +14,7 @@ from groundline_core._core import (
     EvaluatorConfigError,
     StageConfig,
     build_pipeline,
+    load_evaluator_config,
 )
 from groundline_core._evaluators.builtin import default_registry
 from groundline_core._settings import read_evaluation_settings
@@ -95,3 +96,96 @@ def test_the_report_lists_what_could_not_be_verified_under_not_verified(
     assert "Not verified" in result.stdout
     assert "quote not found in summary: f1" in result.stdout
     assert "Checks " not in result.stdout
+
+
+NEW_STEPS = {
+    "extract_facts",
+    "rank_facts",
+    "assess_coverage",
+    "refute_omissions",
+    "aggregate_coverage",
+    "decide_flag",
+    "extract_claims",
+    "assess_support",
+    "refute_commissions",
+}
+
+NEW_TECHNIQUES = {
+    "extract_facts.standard",
+    "rank_facts.standard",
+    "assess_coverage.standard",
+    "refute_omissions.standard",
+    "aggregate_coverage.standard",
+    "decide_flag.omissions",
+    "extract_claims.standard",
+    "assess_support.list_unsupported",
+    "assess_support.judge_each_claim",
+    "refute_commissions.critical_only",
+    "refute_commissions.all_flagged",
+    "decide_flag.commissions",
+}
+
+OLD_TECHNIQUES = [
+    ("extract", "extract.llm"),
+    ("rank", "rank.llm"),
+    ("assess_coverage", "assess_coverage.llm_batch"),
+    ("refute", "refute.llm"),
+    ("score", "score.basic"),
+    ("flagging", "flagging.critical_max"),
+    ("commissions_claims", "commissions_claims.llm"),
+    ("assess_support", "assess_support.llm_quick"),
+    ("assess_support", "assess_support.llm_support"),
+    ("commissions_refute", "commissions_refute.llm"),
+    ("commissions_refute", "commissions_refute.llm_flagged"),
+    ("flagging", "flagging.critical_unsupported_max"),
+]
+
+OLD_PROMPTS = [
+    ("extract_facts", "extract_facts.standard", "extract_coarse_v1"),
+    ("rank_facts", "rank_facts.standard", "rank_v1"),
+    ("assess_coverage", "assess_coverage.standard", "check_batch_v1"),
+    ("refute_omissions", "refute_omissions.standard", "refute_v1"),
+    ("extract_claims", "extract_claims.standard", "note_claims_v1"),
+    ("assess_support", "assess_support.list_unsupported", "quick_check_v1"),
+    ("assess_support", "assess_support.judge_each_claim", "support_check_lean_v1"),
+    ("refute_commissions", "refute_commissions.critical_only", "support_refute_v1"),
+]
+
+
+def test_the_built_in_steps_are_the_agreed_ones():
+    assert set(default_registry().steps()) == NEW_STEPS
+
+
+def test_the_built_in_techniques_are_the_agreed_ones():
+    assert set(default_registry().techniques()) == NEW_TECHNIQUES
+
+
+@pytest.mark.parametrize(("step", "technique"), OLD_TECHNIQUES)
+def test_a_configuration_using_an_old_technique_name_is_rejected(
+    step: str, technique: str
+):
+    config = EvaluatorConfig(
+        name="old", stages=[StageConfig(step=step, technique=technique)]
+    )
+
+    with pytest.raises(EvaluatorConfigError, match="unknown technique"):
+        build_pipeline(config, default_registry())
+
+
+def test_a_configuration_file_using_the_old_implementation_key_is_rejected(
+    tmp_path: Path,
+):
+    path = tmp_path / "old.yaml"
+    path.write_text(
+        "name: old\n"
+        "stages:\n"
+        "  - step: extract_facts\n"
+        "    implementation: extract_facts.standard\n"
+    )
+
+    with pytest.raises(EvaluatorConfigError) as error:
+        load_evaluator_config(path)
+
+    problems = "\n".join(error.value.problems)
+    assert "implementation" in problems
+    assert "Extra inputs are not permitted" in problems

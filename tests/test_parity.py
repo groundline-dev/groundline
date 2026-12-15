@@ -15,11 +15,11 @@ from typing import Any
 import pytest
 
 from groundline_core import EvaluationResult, evaluate
-from groundline_core._evaluators.models import FlaggingOutput
+from groundline_core._evaluators.models import DecideFlagOutput
 from groundline_core._evaluators.omissions.models import (
-    RankOutput,
-    RefuteOutput,
-    ScoreOutput,
+    AggregateCoverageOutput,
+    RankFactsOutput,
+    RefuteOmissionsOutput,
 )
 from tests.fakes import FakeClient
 
@@ -67,7 +67,7 @@ def test_uses_the_same_models_and_efforts(
 def test_reaches_the_same_ranked_facts(replay: tuple[EvaluationResult, FakeClient]):
     result, _ = replay
 
-    facts = result.run.output("rank", RankOutput).facts
+    facts = result.run.output("rank_facts", RankFactsOutput).facts
     assert [f.model_dump() for f in facts] == EXPECTED["facts"]
 
 
@@ -76,7 +76,7 @@ def test_reaches_the_same_final_verdicts(
 ):
     result, _ = replay
 
-    refute = result.run.output("refute", RefuteOutput)
+    refute = result.run.output("refute_omissions", RefuteOmissionsOutput)
     assert [v.model_dump() for v in refute.verdicts] == EXPECTED["verdicts"]
     assert sorted(e.id for e in refute.log if e.flipped) == EXPECTED["refute_flips"]
 
@@ -84,7 +84,7 @@ def test_reaches_the_same_final_verdicts(
 def test_reaches_the_same_score(replay: tuple[EvaluationResult, FakeClient]):
     result, _ = replay
 
-    score = result.run.output("score", ScoreOutput)
+    score = result.run.output("aggregate_coverage", AggregateCoverageOutput)
     assert {key: getattr(score, key) for key in EXPECTED["score"]} == EXPECTED["score"]
 
 
@@ -93,7 +93,7 @@ def test_flags_the_note_at_0_90(
 ):
     result, _ = replay
 
-    flagging = result.run.output("flagging", FlaggingOutput)
+    flagging = result.run.output("decide_flag", DecideFlagOutput)
     assert (
         flagging.highest_critical_confidence,
         flagging.threshold_for_flagging,

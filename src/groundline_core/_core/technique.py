@@ -1,8 +1,8 @@
 """The base class for stage techniques, and the context a stage runs in.
 
-A *step* is a named job with a fixed output type, such as `extract` or
+A *step* is a named job with a fixed output type, such as `extract_facts` or
 `assess_coverage`. A *technique* is one way to do a step, such as
-`assess_coverage.llm_batch`.
+`assess_coverage.standard`.
 
 Techniques are Pydantic models whose fields are their settings. That means
 settings are validated (unknown ones are rejected), have defaults, and can be
@@ -149,7 +149,7 @@ class Technique(BaseModel, ABC):
     )
 
     name: ClassVar[str]
-    """Unique name, `<step>.<variant>`, e.g. `assess_coverage.llm_batch`."""
+    """Unique name, `<step>.<variant>`, e.g. `assess_coverage.standard`."""
     step: ClassVar[str]
     """The step this technique does. Its output type is defined in the registry."""
     version: ClassVar[str] = "1"

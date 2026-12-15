@@ -10,8 +10,8 @@ import pytest
 
 from groundline_core import builtin_evaluators, load_builtin_config
 from groundline_core._core import StageContext
-from groundline_core._evaluators.flagging import FlaggingStep, calculate_score
-from groundline_core._evaluators.models import FlaggingOutput
+from groundline_core._evaluators.flagging import DecideFlagStep, calculate_score
+from groundline_core._evaluators.models import DecideFlagOutput
 from tests import commissions_helpers as commissions
 from tests import omission_helpers as omissions
 
@@ -20,16 +20,16 @@ SHIPPED_THRESHOLDS = sorted(
         stage.settings["threshold_for_flagging"]
         for name in builtin_evaluators()
         for stage in load_builtin_config(name).stages
-        if stage.step == "flagging"
+        if stage.step == "decide_flag"
     }
 )
 
 
-class FixedFlagging(FlaggingStep):
-    """A real flagging step whose highest critical confidence is given rather than
+class FixedDecideFlag(DecideFlagStep):
+    """A real decide_flag step whose highest critical confidence is given rather than
     calculated."""
 
-    name: ClassVar[str] = "flagging.fixed"
+    name: ClassVar[str] = "decide_flag.fixed"
     reads: ClassVar[tuple[str, ...]] = ()
 
     fixed_confidence: float
@@ -38,8 +38,10 @@ class FixedFlagging(FlaggingStep):
         return self.fixed_confidence
 
 
-def outcome(confidence: float, threshold: float) -> FlaggingOutput:
-    stage = FixedFlagging(fixed_confidence=confidence, threshold_for_flagging=threshold)
+def outcome(confidence: float, threshold: float) -> DecideFlagOutput:
+    stage = FixedDecideFlag(
+        fixed_confidence=confidence, threshold_for_flagging=threshold
+    )
     return asyncio.run(stage.run(cast(StageContext, None)))
 
 
@@ -154,13 +156,13 @@ def test_at_a_threshold_of_one_only_a_certain_problem_is_flagged():
 def test_an_omission_run_has_the_score_and_no_extra_model_calls():
     result, _ = omissions.run(omissions.ALL_STAGES, omissions.flagged_script())
 
-    flagging = result.output("flagging", FlaggingOutput)
+    flagging = result.output("decide_flag", DecideFlagOutput)
     assert flagging.score == pytest.approx(0.25)
     assert [c.step for c in result.calls] == [
-        "extract",
-        "rank",
+        "extract_facts",
+        "rank_facts",
         "assess_coverage",
-        "refute",
+        "refute_omissions",
     ]
 
 
@@ -169,6 +171,6 @@ def test_a_commission_run_has_the_score_and_no_extra_model_calls():
 
     result, _ = commissions.run(commissions.ALL_STAGES, script)
 
-    flagging = result.output("flagging", FlaggingOutput)
+    flagging = result.output("decide_flag", DecideFlagOutput)
     assert flagging.score == pytest.approx(0.1667, abs=1e-4)
     assert [c.step for c in result.calls] == ["assess_support"]

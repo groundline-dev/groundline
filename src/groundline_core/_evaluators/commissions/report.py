@@ -1,6 +1,6 @@
 """Presenting commission detection: a terminal report."""
 
-from groundline_core._evaluators.commissions.models import CommissionsRefuteOutput
+from groundline_core._evaluators.commissions.models import RefuteCommissionsOutput
 from groundline_core._evaluators.report import (
     cost_line,
     evaluator_line,
@@ -44,8 +44,8 @@ def render_report(
 
     lines.append("")
     # What refute cleared isn't in the result's fields.
-    if result.run.stages["commissions_refute"].status != "disabled":
-        refute = result.run.output("commissions_refute", CommissionsRefuteOutput)
+    if result.run.stages["refute_commissions"].status != "disabled":
+        refute = result.run.output("refute_commissions", RefuteCommissionsOutput)
         lines.append(_row("Cleared by refute", str(len(refute.cleared))))
     lines.append(_row("Cost", cost_line(result, seconds)))
     return "\n".join(lines)

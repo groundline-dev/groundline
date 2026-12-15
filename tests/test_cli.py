@@ -157,12 +157,12 @@ def test_a_setup_error_names_a_file_that_exists_without_not_found(
 def test_an_unusable_reply_exits_with_2(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
-    use_client(monkeypatch, Script(extract="not json"))
+    use_client(monkeypatch, Script(extract_facts="not json"))
 
     result = omissions(files)
 
     assert result.exit_code == 2
-    assert result.stderr.startswith("error: stage 'extract' failed")
+    assert result.stderr.startswith("error: stage 'extract_facts' failed")
     assert re.search(
         r"Recorded cost before stopping: \$0\.\d{4} · 2 calls · ", result.stderr
     )
@@ -216,13 +216,13 @@ def test_json_writes_the_full_result(
     data = json.loads(out_path.read_text())
     assert data["flagged"] is True
     assert data["matching_builtin_evaluator"] == "omission_all_opus"
-    assert data["outputs"]["flagging"]["highest_critical_confidence"] == 0.95
-    assert data["outputs"]["flagging"]["score"] == pytest.approx(0.25)
+    assert data["outputs"]["decide_flag"]["highest_critical_confidence"] == 0.95
+    assert data["outputs"]["decide_flag"]["score"] == pytest.approx(0.25)
     assert [c["step"] for c in data["calls"]] == [
-        "extract",
-        "rank",
+        "extract_facts",
+        "rank_facts",
         "assess_coverage",
-        "refute",
+        "refute_omissions",
     ]
     assert data["usage"]["calls"] == 4
     assert data.get("disclaimer") == clinical_disclaimer(), sorted(data)
@@ -270,8 +270,8 @@ def test_a_custom_config_is_not_the_matching_builtin_evaluator(
 
     assert "mine · clinical profile (matches no built-in evaluator)" in result.stdout
     assert (
-        "Warning             the flagging step's threshold_for_flagging was calibrated"
-        in result.stdout
+        "Warning             the decide_flag step's "
+        "threshold_for_flagging was calibrated" in result.stdout
     )
 
 
@@ -282,14 +282,14 @@ def test_a_config_that_is_not_a_complete_detection_exits_with_2(
     custom = files[0].parent / "short.yaml"
     custom.write_text(
         "name: short\nprofile: clinical\nstages:\n"
-        "  - {step: extract, technique: extract.llm}\n"
+        "  - {step: extract_facts, technique: extract_facts.standard}\n"
     )
 
     result = omissions(files, "--config", str(custom))
 
     assert result.exit_code == 2
     assert "doesn't make a complete detection" in result.stderr
-    assert "score and rank (omissions)" in result.stderr
+    assert "aggregate_coverage and rank_facts (omissions)" in result.stderr
 
 
 def test_the_report_ends_with_the_wrapped_disclaimer(

@@ -1,6 +1,6 @@
 """Presenting omission detection: a terminal report."""
 
-from groundline_core._evaluators.omissions.models import ScoreOutput
+from groundline_core._evaluators.omissions.models import AggregateCoverageOutput
 from groundline_core._evaluators.report import (
     cost_line,
     evaluator_line,
@@ -18,7 +18,7 @@ def render_report(
     result: EvaluationResult, *, source: str, summary: str, seconds: float
 ) -> str:
     # What could not be verified isn't in the result's fields.
-    score = result.run.output("score", ScoreOutput)
+    score = result.run.output("aggregate_coverage", AggregateCoverageOutput)
 
     lines = [
         _row("Omission detection", f"{source} · {summary}"),

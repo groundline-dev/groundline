@@ -8,20 +8,20 @@ from groundline_core._evaluators.commissions import register_commissions
 from tests.fakes import FakeClient, ScriptedReplies, run_stages
 from tests.omission_helpers import SOURCE
 
-CHECK = {"step": "assess_support", "technique": "assess_support.llm_quick"}
-REFUTE = {"step": "commissions_refute", "technique": "commissions_refute.llm"}
-FLAGGING = {"step": "flagging", "technique": "flagging.critical_unsupported_max"}
+CHECK = {"step": "assess_support", "technique": "assess_support.list_unsupported"}
+REFUTE = {"step": "refute_commissions", "technique": "refute_commissions.critical_only"}
+FLAGGING = {"step": "decide_flag", "technique": "decide_flag.commissions"}
 ALL_STAGES = [CHECK, {**REFUTE, "enabled": False}, FLAGGING]
 """The quick evaluator's stages: refute is switched off."""
 
-CLAIMS = {"step": "commissions_claims", "technique": "commissions_claims.llm"}
+CLAIMS = {"step": "extract_claims", "technique": "extract_claims.standard"}
 SUPPORT = {
     "step": "assess_support",
-    "technique": "assess_support.llm_support",
+    "technique": "assess_support.judge_each_claim",
 }
 REFUTE_FLAGGED = {
-    "step": "commissions_refute",
-    "technique": "commissions_refute.llm_flagged",
+    "step": "refute_commissions",
+    "technique": "refute_commissions.all_flagged",
 }
 
 
@@ -41,9 +41,9 @@ def step_of(prompt: str) -> str:
     """Which step a clinical prompt belongs to, from its section tags. The quick
     assessment and the lean support assessment both fill the assess_support step."""
     if "<flagged_claims>" in prompt:
-        return "commissions_refute"
+        return "refute_commissions"
     if "<transcript>" not in prompt:
-        return "commissions_claims"  # the claims prompt sees only the note
+        return "extract_claims"  # the claims prompt sees only the note
     return "assess_support"
 
 
@@ -189,7 +189,7 @@ def lean_script(
 ) -> Script:
     """Scripted replies for a whole lean run on SUMMARY."""
     return Script(
-        commissions_claims=CLAIMS_REPLY,
+        extract_claims=CLAIMS_REPLY,
         assess_support=verdicts,
-        commissions_refute=refute,
+        refute_commissions=refute,
     )

@@ -35,7 +35,7 @@ from tests.omission_helpers import SOURCE
 def support(
     reply: str | list[str], claims: str = CLAIMS_REPLY
 ) -> tuple[AssessSupportOutput, Script]:
-    script = Script(commissions_claims=claims, assess_support=reply)
+    script = Script(extract_claims=claims, assess_support=reply)
     result, _ = run([CLAIMS, SUPPORT], script)
     return result.output("assess_support", AssessSupportOutput), script
 
@@ -55,7 +55,7 @@ def test_one_call_sees_the_source_and_every_claim_in_omission_pipelines_format()
 
 
 def test_calls_opus_at_low_effort():
-    script = Script(commissions_claims=CLAIMS_REPLY, assess_support=VERDICTS_REPLY)
+    script = Script(extract_claims=CLAIMS_REPLY, assess_support=VERDICTS_REPLY)
     _, client = run([CLAIMS, SUPPORT], script)
 
     assert [(r.model, r.effort, r.max_tokens) for r in client.requests] == [

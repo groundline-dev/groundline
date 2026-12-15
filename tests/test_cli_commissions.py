@@ -241,13 +241,13 @@ def test_json_writes_the_full_result(
     data = json.loads(out_path.read_text())
     assert data["flagged"] is True
     assert data["matching_builtin_evaluator"] == "commission_quick"
-    assert data["outputs"]["flagging"]["highest_critical_confidence"] == 0.95
+    assert data["outputs"]["decide_flag"]["highest_critical_confidence"] == 0.95
     assert [i["quote"] for i in data["outputs"]["assess_support"]["commissions"]] == [
         DOSE,
         EXAM,
     ]
     assert [c["step"] for c in data["calls"]] == ["assess_support"]
-    assert data["stages"]["commissions_refute"]["status"] == "disabled"
+    assert data["stages"]["refute_commissions"]["status"] == "disabled"
     assert data["usage"]["calls"] == 1
 
 
@@ -299,7 +299,7 @@ def test_a_custom_config_is_not_the_matching_builtin_evaluator(
 
     assert "mine · clinical profile (matches no built-in evaluator)" in result.stdout
     assert (
-        "Warning               the flagging step's threshold_for_flagging "
+        "Warning               the decide_flag step's threshold_for_flagging "
         "was calibrated" in result.stdout
     )
 
@@ -309,7 +309,7 @@ def test_refute_can_be_switched_on_in_a_custom_config(
 ):
     script = Script(
         assess_support=ISSUES,
-        commissions_refute=support_reply(
+        refute_commissions=support_reply(
             ("q1", True, "take motrin 600 mg every 6 hours")
         ),
     )
@@ -347,14 +347,14 @@ def test_a_config_that_is_not_a_complete_detection_exits_with_2(
     custom = files[0].parent / "short.yaml"
     custom.write_text(
         "name: short\nprofile: clinical\nstages:\n"
-        "  - {step: assess_support, technique: assess_support.llm_quick}\n"
+        "  - {step: assess_support, technique: assess_support.list_unsupported}\n"
     )
 
     result = commissions(files, "--config", str(custom))
 
     assert result.exit_code == 2
     assert "doesn't make a complete detection" in result.stderr
-    assert "commissions_refute (commissions)" in result.stderr
+    assert "refute_commissions (commissions)" in result.stderr
 
 
 def test_a_config_that_is_not_a_commission_detection_exits_with_2(

@@ -1,8 +1,8 @@
-"""The flagging step every evaluator shares: flag the summary when its highest
+"""The decide_flag step every evaluator shares: flag the summary when its highest
 critical confidence reaches the threshold for flagging. No model calls.
 
 A threshold is only meaningful for the evaluator configuration it was calibrated
-on, so it lives there. Each evaluator subclasses `FlaggingStep` with its own highest
+on, so it lives there. Each evaluator subclasses `DecideFlagStep` with its own highest
 critical confidence and its own calibrated default threshold.
 """
 
@@ -10,11 +10,11 @@ from abc import abstractmethod
 from typing import ClassVar
 
 from groundline_core._core import StageContext, Technique
-from groundline_core._evaluators.models import FLAGGING_STEP, FlaggingOutput
+from groundline_core._evaluators.models import DECIDE_FLAG_STEP, DecideFlagOutput
 
 FLAGGED_SCORE_CAP = 0.4999
 """The highest score a flagged summary can have. Evaluation tools such as deepeval
-pass a score at or above their cut of 0.5, and the flagging step flags at or above
+pass a score at or above their cut of 0.5, and the decide_flag step flags at or above
 its threshold, so a summary on the threshold has to land below 0.5."""
 
 
@@ -34,11 +34,11 @@ def calculate_score(
     return round(score, 4)
 
 
-class FlaggingStep(Technique):
+class DecideFlagStep(Technique):
     """Subclasses set `name` and `reads`, declare `threshold_for_flagging` with
     its calibrated default, and implement `highest_critical_confidence`."""
 
-    step: ClassVar[str] = FLAGGING_STEP
+    step: ClassVar[str] = DECIDE_FLAG_STEP
     calibrated_settings: ClassVar[tuple[str, ...]] = ("threshold_for_flagging",)
 
     threshold_for_flagging: float
@@ -48,10 +48,10 @@ class FlaggingStep(Technique):
         """The highest confidence among the summary's critical findings, as this
         evaluator defines it; 0 if there are none."""
 
-    async def run(self, ctx: StageContext) -> FlaggingOutput:
+    async def run(self, ctx: StageContext) -> DecideFlagOutput:
         confidence = self.highest_critical_confidence(ctx)
         threshold = self.threshold_for_flagging
-        return FlaggingOutput(
+        return DecideFlagOutput(
             highest_critical_confidence=confidence,
             threshold_for_flagging=threshold,
             flagged=confidence >= threshold,

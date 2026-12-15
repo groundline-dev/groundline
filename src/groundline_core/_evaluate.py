@@ -28,7 +28,7 @@ from groundline_core._core.deadline import evaluation_deadline, has_deadline, re
 from groundline_core._core.errors import InvalidInputError, SetupError
 from groundline_core._disclaimer import full_disclaimer
 from groundline_core._evaluators.builtin import default_registry
-from groundline_core._evaluators.models import FLAGGING_STEP, FlaggingOutput
+from groundline_core._evaluators.models import DECIDE_FLAG_STEP, DecideFlagOutput
 from groundline_core._findings import detects_of, findings_and_counts
 from groundline_core._result import EvaluationResult, Flagging, Usage
 from groundline_core._settings import (
@@ -64,10 +64,11 @@ async def evaluate(
     """Evaluate one summary against its source, by default with the all-Opus
     omission evaluator.
 
-    The configuration must make one complete detection: a `flagging` stage, plus
+    The configuration must make one complete detection: a `decide_flag` stage, plus
     the steps one kind of detection reads its findings from. Omission detection
-    needs the `score` and `rank` steps (result `detects` is `omissions`);
-    commission detection needs the `commissions_refute` step (`detects` is
+    needs the `aggregate_coverage` and `rank_facts` steps (result `detects` is
+    `omissions`);
+    commission detection needs the `refute_commissions` step (`detects` is
     `commissions`). Each stage also needs the steps it reads. A configuration with
     the steps of both kinds, or of neither, is an `EvaluatorConfigError`, raised
     before the key is looked up or any model is called. A
@@ -139,7 +140,7 @@ async def evaluate(
                         "model client cleanup failed (%s)", type(error).__name__
                     )
 
-    flagging = run.output(FLAGGING_STEP, FlaggingOutput)
+    flagging = run.output(DECIDE_FLAG_STEP, DecideFlagOutput)
     findings, counts = findings_and_counts(run, detects)
     return EvaluationResult(
         evaluator=config.name,
@@ -204,7 +205,8 @@ def _validate_text(name: str, value: object) -> None:
 
 
 def model_users(pipeline: Pipeline) -> str:
-    """Which stages call which models, e.g. "extract, rank (claude-opus-5-5)";
+    """Which stages call which models, e.g.
+    "extract_facts, rank_facts (claude-opus-5-5)";
     empty if no enabled stage calls a model."""
     steps_by_model: dict[str, list[str]] = {}
     for stage in pipeline.stages:

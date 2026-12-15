@@ -32,22 +32,22 @@ description: >-
   pairs wide and a false-alarm limit, so it isn't confirmed to that standard.
 
 stages:
-  - step: commissions_claims
-    technique: commissions_claims.llm
+  - step: extract_claims
+    technique: extract_claims.standard
     settings:
       {model: claude-opus-5-5, effort: high, max_tokens: 16000, prompt: note_claims_v1}
 
   - step: assess_support
-    technique: assess_support.llm_support
+    technique: assess_support.judge_each_claim
     settings:
       {model: claude-opus-5-5, effort: low, max_tokens: 16000, prompt: support_check_lean_v1}
 
-  - step: commissions_refute
-    technique: commissions_refute.llm_flagged
+  - step: refute_commissions
+    technique: refute_commissions.all_flagged
     settings:
       {model: claude-opus-5-5, effort: high, max_tokens: 16000, prompt: support_refute_v1}
 
-  - step: flagging
-    technique: flagging.critical_unsupported_max
+  - step: decide_flag
+    technique: decide_flag.commissions
     settings:
       threshold_for_flagging: 0.80

@@ -71,7 +71,9 @@ def test_mock_rejects_unexpected_requests_instead_of_returning_success(
         headers,
         json.dumps(
             {
-                "model": smoke.MODEL_SETTINGS["omission_all_opus"]["extract"]["model"],
+                "model": smoke.MODEL_SETTINGS["omission_all_opus"]["extract_facts"][
+                    "model"
+                ],
                 "messages": [{"content": prompt}],
             }
         ),

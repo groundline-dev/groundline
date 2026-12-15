@@ -7,7 +7,7 @@ from groundline_core._evaluators.commissions.models import Commission
 from groundline_core._evaluators.commissions.stages.flagging import (
     highest_critical_confidence,
 )
-from groundline_core._evaluators.models import FlaggingOutput
+from groundline_core._evaluators.models import DecideFlagOutput
 from tests.commissions_helpers import (
     ALL_STAGES,
     CHECK,
@@ -36,9 +36,9 @@ def found(id: str, severity: str, confidence: float) -> Commission:
     )
 
 
-def flag(check: str) -> FlaggingOutput:
+def flag(check: str) -> DecideFlagOutput:
     result, _ = run(ALL_STAGES, Script(assess_support=check))
-    return result.output("flagging", FlaggingOutput)
+    return result.output("decide_flag", DecideFlagOutput)
 
 
 # --- the highest critical confidence ----------------------------------------------
@@ -112,24 +112,24 @@ def test_the_summary_is_flagged_at_the_threshold_and_above(
 def test_a_cleared_critical_commission_no_longer_flags_the_summary():
     script = Script(
         assess_support=ISSUES,
-        commissions_refute=support_reply(
+        refute_commissions=support_reply(
             ("q1", True, "take motrin 600 mg every 6 hours")
         ),
     )
     result, _ = run([CHECK, REFUTE, FLAGGING], script)
 
-    out = result.output("flagging", FlaggingOutput)
+    out = result.output("decide_flag", DecideFlagOutput)
     assert (out.highest_critical_confidence, out.flagged) == (0.0, False)
 
 
 def test_a_flag_refute_cannot_clear_still_flags_the_summary():
     script = Script(
         assess_support=ISSUES,
-        commissions_refute=support_reply(("q1", False, None)),
+        refute_commissions=support_reply(("q1", False, None)),
     )
     result, _ = run([CHECK, REFUTE, FLAGGING], script)
 
-    assert result.output("flagging", FlaggingOutput).flagged is True
+    assert result.output("decide_flag", DecideFlagOutput).flagged is True
 
 
 def test_the_threshold_for_flagging_can_be_changed():
@@ -139,7 +139,7 @@ def test_the_threshold_for_flagging_can_be_changed():
         Script(assess_support=ISSUES),
     )
 
-    out = result.output("flagging", FlaggingOutput)
+    out = result.output("decide_flag", DecideFlagOutput)
     assert (out.threshold_for_flagging, out.flagged) == (0.99, False)
 
 
@@ -151,11 +151,11 @@ def test_the_old_alarm_step_name_is_rejected_before_any_call():
 
 
 def test_the_flagging_step_needs_the_refute_step_before_it():
-    with pytest.raises(EvaluatorConfigError, match="reads 'commissions_refute'"):
+    with pytest.raises(EvaluatorConfigError, match="reads 'refute_commissions'"):
         run([CHECK, FLAGGING], Script(assess_support=ISSUES))
 
 
 def test_the_flagging_output_survives_json():
     out = flag(ISSUES)
 
-    assert FlaggingOutput.model_validate(json.loads(out.model_dump_json())) == out
+    assert DecideFlagOutput.model_validate(json.loads(out.model_dump_json())) == out

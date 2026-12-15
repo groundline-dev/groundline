@@ -104,7 +104,7 @@ class ModelFailureError(GroundlineError):
     def __init__(self, message: str) -> None:
         super().__init__(message)
         self.step: str | None = None
-        """The step whose stage failed, such as `extract`; None when the whole
+        """The step whose stage failed, such as `extract_facts`; None when the whole
         evaluation ran out of time between stages."""
         self.calls: tuple[CallRecord, ...] = ()
         # Undocumented: every recorded model call before the evaluation stopped,

@@ -118,7 +118,7 @@ def test_a_profile_that_cannot_be_loaded_is_a_setup_error_with_its_path(
         f"name: [mine\n{SENTINEL_KEY}: 1\n",
         f"name: *{SENTINEL_KEY}\n",
         f"name: mine\nstages: []\n{SENTINEL_KEY}: 1\n",
-        f"name: mine\nstages:\n- step: extract\n  {SENTINEL_KEY}: 1\n",
+        f"name: mine\nstages:\n- step: extract_facts\n  {SENTINEL_KEY}: 1\n",
         f"name: mine\nstages: {SENTINEL_KEY}\n",
     ],
     ids=[
@@ -149,7 +149,7 @@ def test_a_key_pasted_as_a_name_in_a_config_is_redacted():
     evaluator = load_builtin_config("omission_all_opus")
     stages = [
         stage.model_copy(update={"technique": SENTINEL_KEY})
-        if stage.step == "rank"
+        if stage.step == "rank_facts"
         else stage
         for stage in evaluator.stages
     ]
@@ -361,9 +361,9 @@ def test_an_anthropic_error_is_a_model_failure_that_names_it_without_quoting_it(
     with pytest.raises(gl.ModelFailureError) as error:
         evaluate_sync(SOURCE, SUMMARY, anthropic_api_key=SENTINEL_KEY)
 
-    assert error.value.step == "extract"
+    assert error.value.step == "extract_facts"
     assert str(error.value) == (
-        "stage 'extract' failed: the Anthropic API answered 529 (OverloadedError)"
+        "stage 'extract_facts' failed: the Anthropic API answered 529 (OverloadedError)"
     )
     assert "Overloaded while reading" not in str(error.value)
     assert_safe(error.value)
@@ -376,7 +376,7 @@ def test_a_refusal_is_a_model_failure(monkeypatch: pytest.MonkeyPatch):
     with pytest.raises(gl.ModelFailureError, match="declined to answer") as error:
         evaluate_sync(SOURCE, SUMMARY, anthropic_api_key=SENTINEL_KEY)
 
-    assert error.value.step == "extract"
+    assert error.value.step == "extract_facts"
 
 
 def test_a_reply_that_stays_unusable_is_a_model_failure_without_its_text():
@@ -385,7 +385,7 @@ def test_a_reply_that_stays_unusable_is_a_model_failure_without_its_text():
     with pytest.raises(gl.ModelFailureError) as error:
         evaluate_sync(SOURCE, SUMMARY, client=client)
 
-    assert error.value.step == "extract"
+    assert error.value.step == "extract_facts"
     assert "remained unusable after a request for correction" in str(error.value)
     assert_safe(error.value)
 
@@ -453,8 +453,8 @@ def test_a_callers_client_can_report_a_model_failure():
     with pytest.raises(gl.ModelFailureError) as error:
         evaluate_sync(SOURCE, SUMMARY, client=client)
 
-    assert error.value.step == "extract"
-    assert str(error.value) == "stage 'extract' failed: my provider is down"
+    assert error.value.step == "extract_facts"
+    assert str(error.value) == "stage 'extract_facts' failed: my provider is down"
 
 
 def test_a_file_line_for_a_folder_that_cannot_be_searched_still_names_the_file(

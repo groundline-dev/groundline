@@ -14,14 +14,14 @@ from typing import ClassVar
 from groundline_core._core import StageContext
 from groundline_core._evaluators.commissions.models import (
     Commission,
-    CommissionsRefuteOutput,
+    RefuteCommissionsOutput,
 )
-from groundline_core._evaluators.flagging import FlaggingStep
+from groundline_core._evaluators.flagging import DecideFlagStep
 
 
-class FlaggingCriticalUnsupportedMax(FlaggingStep):
-    name: ClassVar[str] = "flagging.critical_unsupported_max"
-    reads: ClassVar[tuple[str, ...]] = ("commissions_refute",)
+class DecideFlagCommissions(DecideFlagStep):
+    name: ClassVar[str] = "decide_flag.commissions"
+    reads: ClassVar[tuple[str, ...]] = ("refute_commissions",)
 
     threshold_for_flagging: float = 0.85
     """The highest critical confidence at or above which the summary is flagged.
@@ -29,7 +29,7 @@ class FlaggingCriticalUnsupportedMax(FlaggingStep):
 
     def highest_critical_confidence(self, ctx: StageContext) -> float:
         return highest_critical_confidence(
-            ctx.output("commissions_refute", CommissionsRefuteOutput).commissions
+            ctx.output("refute_commissions", RefuteCommissionsOutput).commissions
         )
 
 

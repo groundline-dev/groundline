@@ -15,36 +15,36 @@
 name: omission_all_opus
 profile: clinical
 description: >-
-  All-Opus omission evaluator (extract, rank, batched assess_coverage, refute, score,
-  flagging).
+  All-Opus omission evaluator (extract_facts, rank_facts, batched assess_coverage,
+  refute_omissions, aggregate_coverage, decide_flag).
   Measured on 50 held-out OmissionBench notes at 0.90: 16/50
   omissions caught, 1/50 clean notes flagged, about $0.21 per note.
 
 stages:
-  - step: extract
-    technique: extract.llm
+  - step: extract_facts
+    technique: extract_facts.standard
     settings: {model: claude-opus-5-5, effort: high, max_tokens: 16000, prompt: extract_coarse_v1}
 
-  - step: rank
-    technique: rank.llm
+  - step: rank_facts
+    technique: rank_facts.standard
     settings:
       {model: claude-opus-5-5, effort: high, max_tokens: 16000, prompt: rank_v1, rubric: severity_v1}
 
   - step: assess_coverage
-    technique: assess_coverage.llm_batch
+    technique: assess_coverage.standard
     settings: {model: claude-opus-5-5, effort: medium, max_tokens: 16000, prompt: check_batch_v1}
 
-  - step: refute
-    technique: refute.llm
+  - step: refute_omissions
+    technique: refute_omissions.standard
     settings: {model: claude-opus-5-5, effort: high, max_tokens: 16000, prompt: refute_v1}
 
-  - step: score
-    technique: score.basic
+  - step: aggregate_coverage
+    technique: aggregate_coverage.standard
     settings:
       weighted: true
       weights: {critical: 3, supporting: 2, peripheral: 1}
 
-  - step: flagging
-    technique: flagging.critical_max
+  - step: decide_flag
+    technique: decide_flag.omissions
     settings:
       threshold_for_flagging: 0.90

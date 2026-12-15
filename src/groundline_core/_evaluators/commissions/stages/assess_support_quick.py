@@ -36,8 +36,8 @@ from groundline_core._evaluators.commissions.models import (
 from groundline_core._evaluators.models import SEVERITIES
 
 
-class AssessSupportLLMQuick(PromptTechnique):
-    name: ClassVar[str] = "assess_support.llm_quick"
+class AssessSupportListUnsupported(PromptTechnique):
+    name: ClassVar[str] = "assess_support.list_unsupported"
     step: ClassVar[str] = "assess_support"
     uses: ClassVar[tuple[InputName, ...]] = ("source", "summary")
 
