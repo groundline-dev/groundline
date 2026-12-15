@@ -182,6 +182,10 @@ _Avoid_: upstream error, API error (the API is groundline's own)
 A running copy of groundline, with its own database and API keys, that serves callers. An organization may run more than one, such as staging and production.
 _Avoid_: install, instance, environment, stack (instance and stack name the cloud resources a deployment runs on)
 
+**Deployment name**:
+The name that identifies a deployment within an AWS project and names its AWS resources. It can't change once the deployment exists.
+_Avoid_: stack name, environment, instance name
+
 **Lifetime**:
 Whether a deployment is disposable or lasting. It's chosen once, separately from the access mode.
 _Avoid_: kind, type, mode (mode is the access mode)
@@ -206,6 +210,14 @@ _Avoid_: deployment mode, network mode
 Moving an existing deployment to another commit or to changed settings, keeping its data, API keys and address.
 _Avoid_: redeploy, update
 
+**Run**:
+One use of a deployment command, such as setting up, upgrading, changing settings or destroying, from its first question to its outcome.
+_Avoid_: session, invocation, deploy (a run can also change settings or destroy)
+
+**Run record**:
+The file a run leaves behind, saying what was decided, where each answer came from, what was planned and how it ended.
+_Avoid_: log (the log is the tools' full output), deploy record, answer file
+
 ## Calling groundline
 
 **SDK**:
@@ -215,6 +227,14 @@ _Avoid_: library (that is `groundline-core`, which runs evaluations in-process),
 **Client**:
 The one object a developer creates to use the SDK, given a deployment's address and an API key. `groundline-client` is only the SDK's package name; it is not a **Client**.
 _Avoid_: connection, session, wrapper
+
+**Translator**:
+The part of an evaluation-framework integration that knows the framework's test cases and results: it finds the source and summary in a test case, and states groundline's result as the framework's pass or fail.
+_Avoid_: mapper, converter
+
+**Adapter**:
+The part of an evaluation-framework integration that talks to the groundline API. It knows nothing about the framework, so it could move to another framework's integration without changes.
+_Avoid_: wrapper, connector
 
 **Model client**:
 What a caller of the library can pass to make the model calls itself, in place of groundline's own calls to Claude with an Anthropic API key. A fake one lets an app's tests run evaluations without paying for them.

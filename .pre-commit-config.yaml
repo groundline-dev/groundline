@@ -58,3 +58,10 @@ repos:
         files: ^packages/groundline-client/
         types_or: [python, pyi]
         pass_filenames: false
+      - id: pyright-deepeval
+        name: pyright (DeepEval package)
+        entry: uv run pyright -p packages/groundline-deepeval-client
+        language: system
+        files: ^packages/groundline-deepeval-client/
+        types_or: [python, pyi]
+        pass_filenames: false

@@ -16,7 +16,7 @@ output "app_url" {
 }
 
 output "access_mode" {
-  value = var.access_mode
+  value = aws_instance.app.tags["groundline-access-mode"]
 }
 
 output "allowed_cidr" {
@@ -51,6 +51,14 @@ output "budget_name" {
   value = aws_budgets_budget.monthly.name
 }
 
+output "budget_alert_email" {
+  description = "The email address that receives the deployment's budget alerts."
+  value = one(flatten([
+    for notice in aws_budgets_budget.monthly.notification :
+    tolist(notice.subscriber_email_addresses) if notice.threshold == 100
+  ]))
+}
+
 output "auto_terminate_hours" {
   description = "How many hours after its first boot the server terminates itself; 0 means never. scripts/aws-deploy prints it, and scripts/aws-reset-deadline caps a new deadline at it."
   value       = var.auto_terminate_hours
@@ -78,5 +86,5 @@ output "lifetime" {
 
 output "budget_amount" {
   description = "The monthly budget alert's amount, in US dollars."
-  value       = local.budget_amount
+  value       = tonumber(aws_budgets_budget.monthly.limit_amount)
 }

@@ -10,9 +10,9 @@ from groundline_core._evaluators.omissions.stages.refute import RefuteLLM
 from groundline_core._evaluators.omissions.stages.score import ScoreBasic
 
 __all__ = [
-    "FlaggingCriticalMax",
     "AssessCoverageLLMBatch",
     "ExtractLLM",
+    "FlaggingCriticalMax",
     "RankLLM",
     "RefuteLLM",
     "ScoreBasic",

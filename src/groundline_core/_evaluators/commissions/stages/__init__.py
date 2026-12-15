@@ -16,10 +16,10 @@ from groundline_core._evaluators.commissions.stages.support import (
 )
 
 __all__ = [
-    "FlaggingCriticalUnsupportedMax",
     "AssessSupportLLMQuick",
     "AssessSupportLLMSupport",
     "CommissionsClaimsLLM",
     "CommissionsRefuteLLM",
     "CommissionsRefuteLLMFlagged",
+    "FlaggingCriticalUnsupportedMax",
 ]

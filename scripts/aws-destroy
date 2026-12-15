@@ -22,6 +22,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/aws-common.sh
+start_run
 
 delete_data=""
 case "$*" in
@@ -51,22 +52,31 @@ anthropic_parameter="${anthropic_parameter:-${name:+$(anthropic_parameter "$name
 lifetime="$(deployed_lifetime)"
 size="$(optional_output data_volume_gib infra/data)"
 public_ip="$(optional_output public_ip infra/data)"
+state="$(deployment_state deleted)"
+case "$state" in
+  expired-disposable) set_cancel_note "canceled: nothing changed. There is no running server." ;;
+  running) set_cancel_note "canceled: $name keeps running, with its data." ;;
+  stopped) set_cancel_note "canceled: $name keeps its stopped server and its data." ;;
+  *) set_cancel_note "canceled: $name and its data are unchanged." ;;
+esac
 
 keep_data=""
+if [ -n "$delete_data" ]; then
+  record_decision data delete chosen
+elif [ "$lifetime" = lasting ]; then
+  record_decision data keep default
+fi
 if [ "$lifetime" = lasting ] && [ -z "$delete_data" ]; then
   keep_data=yes
-  echo "Deleting the server of your lasting deployment $name in $(project_label). Its data"
-  echo "volume, address, pre-upgrade snapshot and Anthropic API key stay, so make aws-up"
-  echo "can bring it back with its data, API keys and address."
+  explain "Deleting the server of your lasting deployment $name in $(project_label). Its data volume, address, pre-upgrade snapshot and Anthropic API key stay, so make aws-up can bring it back with its data, API keys and address."
 elif [ -n "$delete_data" ] && [ -n "$volume$address" ]; then
-  echo "This deletes your deployment $name in $(project_label) with its data: the"
-  echo "database and every API key in it, its address and its pre-upgrade snapshot."
+  explain "This deletes your deployment $name in $(project_label) with its data: the database and every API key in it, its address and its pre-upgrade snapshot."
   bullet "Callers would need a new address and new API keys from a new deployment."
   bullet "There's no backup: nothing can bring the data back."
   ask "To delete $name and its data, type its name"
-  [ "$answer" = "$name" ] || fail "canceled: $name and its data are unchanged"
+  [ "$answer" = "$name" ] || cancel "$(current_cancel_note)"
 else
-  echo "Deleting your test deployment in $(project_label)."
+  explain "Deleting your test deployment in $(project_label)."
 fi
 
 # Plans both folders first, so one question covers the server and the data
@@ -80,6 +90,15 @@ make_plan infra -destroy \
   -var "region=$region" -var "git_ref=unused" -var "access_mode=unrestricted" \
   -var "deployment_name=${name:-unused}" -var "budget_alert_email=unused@example.com"
 server_plan="$planned" summary="$planned_summary" data_plan=""
+# The server's outputs, read above, say what to check once it's deleted. An
+# earlier run that stopped partway can leave some of the server in Terraform's
+# state with no outputs, so then its plan names the instance to check.
+server_outputs="$instance$group$role$profile$budget"
+if [ -z "$server_outputs" ] && [ -n "$server_plan" ]; then
+  instance="$(terraform -chdir=infra show -json "$server_plan" \
+    | jq -r '[.resource_changes[]? | select(.type == "aws_instance") | .change.before.id // empty][0] // empty')" \
+    || fail "couldn't read Terraform's plan for the server, so nothing was deleted"
+fi
 if [ -z "$keep_data" ]; then
   allow_data_deletion=yes make_plan infra/data -destroy \
     -var "region=$region" -var "deployment_name=${name:-unused}"
@@ -98,19 +117,14 @@ check_instance_gone() {
   local state
   if [ -z "$instance" ]; then
     gone instance ""
-  elif state="$(aws ec2 describe-instances --region "$region" --instance-ids "$instance" \
-    --query 'Reservations[0].Instances[0].State.Name' --output text 2>&1)"; then
-    if [ "$state" = terminated ]; then
-      check_ok "instance $instance is terminated"
-    else
-      check_error "instance $instance is $state, not terminated"
-      leftover=1
-    fi
+  elif ! state="$(instance_state "$instance")"; then
+    check_error "$state"
+    leftover=1
+  elif [ "$state" = terminated ]; then
+    check_ok "instance $instance is terminated"
   else
-    case "$state" in
-      *NotFound*) check_ok "instance $instance is gone" ;;
-      *) check_error "couldn't check instance $instance: $state"; leftover=1 ;;
-    esac
+    check_error "instance $instance is $state, not terminated"
+    leftover=1
   fi
 }
 
@@ -158,9 +172,8 @@ if [ -z "$anthropic_parameter" ]; then
   check_warn "couldn't tell which Anthropic API key parameter is yours: infra/terraform.tfvars has no deployment_name"
 elif errors="$(aws ssm delete-parameter --region "$region" --name "$anthropic_parameter" 2>&1 >/dev/null)"; then
   check_ok "deleted it from Parameter Store ($anthropic_parameter)"
-  echo
-  echo "If anyone else can access this AWS project, they could have copied the key while"
-  echo "your server ran. Revoke it in the Anthropic Console if that matters to you."
+  echo >&2
+  warn "deleting it from AWS doesn't revoke your Anthropic API key. Anyone with access to this AWS project could have copied it while it was stored. Revoke it in the Anthropic Console unless you'll use it again."
 else
   case "$errors" in
     *ParameterNotFound*) check_ok "no Anthropic API key was stored for this deployment" ;;
@@ -208,10 +221,18 @@ gone() {
   esac
 }
 
-# A lasting deployment whose server an earlier make aws-destroy deleted has no
-# server outputs left, and nothing of its server to check. A deployment that
-# failed partway has some, and each missing one is reported.
-if [ -z "$instance$group$role$profile$budget" ] && [ -n "$volume$address" ]; then
+# A server with no outputs left, whose rest this run deleted, is checked by
+# the instance its plan named. A lasting deployment whose server an earlier
+# make aws-destroy deleted has no server outputs left, and nothing of its
+# server to check. A deployment that failed partway has some, and each
+# missing one is reported.
+if [ -z "$server_outputs" ] && [ -n "$server_plan" ]; then
+  if [ -n "$instance" ]; then
+    check_instance_gone
+  else
+    check_ok "the server is gone: this run deleted what was left of it"
+  fi
+elif [ -z "$server_outputs" ] && [ -n "$volume$address" ]; then
   check_ok "there was no server left to check: it was already deleted, or never made"
 else
   check_instance_gone
@@ -232,6 +253,8 @@ fi
 }
 
 echo
-ok "your deployment is deleted. To deploy again, run make aws-up."
+ok "your deployment is deleted."
+echo
+explain "To deploy again, run make aws-up."
 other_deployments
 echo

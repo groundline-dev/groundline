@@ -14,25 +14,48 @@ They answer only the calls the scripts make, the way the real tools answer:
   and destroyed flag are `data_outputs`, `data_plan` and `data_destroyed`; any
   other folder is infra/, with `outputs`, `plan` and `destroyed`. Applying a
   plan that isn't a destroy adds `pending_outputs` (or `data_pending_outputs`)
-  to the outputs, as creating its resources would.
+  to the outputs, as creating its resources would. With
+  `destroy_terminates` set, applying infra/'s destroy plan also terminates the
+  instance the plan deletes in `existing`, as real Terraform does. With
+  `workspaces` mapping an account ID to {"outputs": ..., "data_outputs":
+  ...}, `terraform output` in that account's workspace (TF_WORKSPACE) reads
+  those instead, as for this folder's deployment in another AWS project.
 - `terraform plan -destroy -out=FILE` writes a plan deleting each resource the
   outputs name, which `terraform show -json FILE` prints and `terraform apply
   FILE` carries out. `terraform show -no-color FILE` prints SHORT_PLAN_SAMPLE.
+  With `leftover_resources` set (output names to IDs, like `outputs`),
+  infra/'s destroy plan deletes those instead, as when an earlier destroy
+  stopped partway, leaving some of the server in the state but no outputs.
 - `aws ssm send-command` records the command. `aws ssm wait command-executed`
   and `aws ssm get-command-invocation` report it with the status, output and
   error output (`status`, `stdout`, `stderr`) of the first entry in
   `ssm_replies` whose `when` text it contains. With none, an
-  upgrade reports running the commit it checks out, as the server does.
+  upgrade reports running the commit it checks out, and the commit probe
+  reports the commit from Terraform's outputs. With `upgrade_sent_marker` set
+  to a path, sending an in-place upgrade (a command that runs
+  infra/server/apply) creates that file, so a test can wait for it.
 - `aws ssm get-parameter` finds the Anthropic parameter or fails with
   ParameterNotFound. With --with-decryption it fails the test run: no script
   may read the key. `aws ssm delete-parameter` deletes it, or fails with
   ParameterNotFound, or with `delete_parameter_error` when that is set.
 - `aws configure get region` prints `region`, and `aws account
-  get-account-information` gives `account_name` as the project's name.
+  get-account-information` gives `account_name` as the project's name. `aws
+  configure set region` sets `region`, and `aws login` signs in to the
+  project `login_account` names, if set, with `login_account_name` as its
+  name, as choosing another project's session in the browser does. It
+  prints LOGIN_OUTPUT, its sign-in link and the lines around it, and then
+  the session it saved. With
+  `login_question` set, it then asks that question, with no newline after
+  it, as aws login asks whether to replace the profile's earlier session,
+  and keeps the answer in `login_answer`; only y or yes signs in.
 - `aws ec2 describe-instances`, `describe-security-groups`, `describe-volumes`,
   `describe-addresses`, `aws iam get-role`, `get-instance-profile` and `aws
   budgets describe-budget` find what `existing` lists, or fail with that
   service's not-found error. `aws ec2 modify-instance-attribute` is recorded.
+  With `describe_instances_error` set, `describe-instances --instance-ids`
+  fails with that error code instead; with `describe_instances_error_after`
+  set to N too, only after the first N such calls, as when AWS starts
+  throttling partway through a run.
 - `aws ec2 describe-instances` without --instance-ids lists `running`, each
   {"name": ..., "lifetime": ...}, as servers with those tags.
 - `aws ec2 create-snapshot` adds to `snapshots` (the ids of the deployment's
@@ -57,15 +80,30 @@ needs more shows up as a test failure instead of a silent pass.
 import json
 import os
 import re
+import signal
 import sys
+import time
 from pathlib import Path
 from typing import Any, cast
+
+APPLY_STARTED = "Fake Terraform is applying and ready for Ctrl-C."
+
+
+def flat(text: str) -> str:
+    """TEXT with every run of whitespace as one space.
+
+    The scripts wrap each message at the terminal's width when it's printed, so a
+    phrase can break across lines anywhere. Look for wording in flat(output).
+    """
+    return " ".join(text.split())
+
 
 WORLD_ENV = "FAKE_AWS_WORLD"
 BOOLEAN_FLAGS = {
     "--with-decryption",
     "--no-with-decryption",
     "--no-cli-pager",
+    "--overwrite",
     "--no-paginate",
     "--debug",
 }
@@ -83,6 +121,20 @@ SHORT_PLAN_SAMPLE = """Terraform will perform the following actions:
     }
 
 Plan: 1 to add, 0 to change, 1 to destroy."""
+
+
+# What `aws login` prints before the browser asks you to choose a session
+# (AWS CLI 2.39), LOGIN_LINK, the sign-in link in it, and LOGIN_SESSION, the
+# session it then says it saved.
+LOGIN_SESSION = "arn:aws:signin:eu-north-1:123456789012:session/fake"
+LOGIN_LINK = "https://us-east-1.signin.aws.amazon.com/v1/authorize?client_id=x"
+LOGIN_OUTPUT = (
+    "Attempting to open your default browser. If the browser does not open, "
+    "open the following URL.\n"
+    "If you are unable to open the URL on this device, run this command again "
+    "with the '--remote' option.\n"
+    f"\n{LOGIN_LINK}\n\n"
+)
 
 
 # What infra/data/ outputs for a deployment whose data volume and Elastic IP exist.
@@ -147,7 +199,11 @@ def main(argv: list[str]) -> int:
             return _terraform(world, args)
         return _aws(world, args)
     finally:
-        path.write_text(json.dumps(world, indent=2))
+        # Written whole or not at all, so a Ctrl-C a test sends mid-call
+        # leaves the world readable.
+        partial = path.with_name(f"{path.name}.{os.getpid()}")
+        partial.write_text(json.dumps(world, indent=2))
+        os.replace(partial, path)
 
 
 def _terraform(world: dict[str, Any], args: list[str]) -> int:
@@ -165,14 +221,20 @@ def _terraform(world: dict[str, Any], args: list[str]) -> int:
         f"{prefix}destroyed",
         f"{prefix}plan",
     )
+    # What `terraform output` reads: another project's workspace, if the
+    # world has one for it.
+    space = world.get("workspaces", {}).get(os.environ.get("TF_WORKSPACE", ""))
+    state: dict[str, Any] = (
+        world if space is None else {outputs_key: {}, destroyed_key: False, **space}
+    )
     if args == ["output", "-json"]:
-        print(json.dumps({k: {"value": v} for k, v in world[outputs_key].items()}))
+        print(json.dumps({k: {"value": v} for k, v in state[outputs_key].items()}))
         return 0
     if args[:2] == ["output", "-json"] and len(args) == 3:
-        if world[destroyed_key] or args[2] not in world[outputs_key]:
+        if state[destroyed_key] or args[2] not in state[outputs_key]:
             print(f'Error: Output "{args[2]}" not found', file=sys.stderr)
             return 1
-        print(json.dumps(world[outputs_key][args[2]]))
+        print(json.dumps(state[outputs_key][args[2]]))
         return 0
     if args[:1] == ["console"]:
         # Answers only what scripts/aws-common.sh asks: the saved app_settings,
@@ -191,8 +253,8 @@ def _terraform(world: dict[str, Any], args: list[str]) -> int:
         Path(out).write_text(json.dumps(plan))
         return 2 if plan["resource_changes"] else 0
     if args[:2] == ["output", "-raw"] and len(args) == 3:
-        outputs: dict[str, str] = world[outputs_key]
-        if world[destroyed_key] or args[2] not in outputs:
+        outputs: dict[str, str] = state[outputs_key]
+        if state[destroyed_key] or args[2] not in outputs:
             print(f'Error: Output "{args[2]}" not found', file=sys.stderr)
             return 1
         sys.stdout.write(outputs[args[2]])
@@ -214,7 +276,10 @@ def _terraform(world: dict[str, Any], args: list[str]) -> int:
                     f'Error: No value for required variable "{name}"', file=sys.stderr
                 )
                 return 1
-        return _destroy_plan(world, args, outputs_key, destroyed_key, kinds)
+        named = outputs_key
+        if not prefix and "leftover_resources" in world:
+            named = "leftover_resources"
+        return _destroy_plan(world, args, named, destroyed_key, kinds)
     if args[:2] == ["show", "-json"] and len(args) == 3:
         sys.stdout.write(Path(args[2]).read_text())
         return 0
@@ -225,9 +290,27 @@ def _terraform(world: dict[str, Any], args: list[str]) -> int:
         print("(the full Terraform plan)")
         return 0
     if args[:1] == ["apply"] and args[-1].endswith("tfplan"):
+        # What the scripts keep off the screen, in the run's log.
+        print(f"Applying the plan in {chdir or 'infra'}...")
+        if world.get("apply_seconds") and not _apply_like_terraform(world):
+            return 1
+        if world.get("apply_error"):
+            print(f"Error: {world['apply_error']}", file=sys.stderr)
+            return 1
         plan = json.loads(Path(args[-1]).read_text())
+        print(f"Apply complete! Resources: {len(plan['resource_changes'])} changed.")
         if plan.get("destroy") and plan["resource_changes"]:
             world[destroyed_key] = True
+            instance = next(
+                (
+                    change["change"]["before"]["id"]
+                    for change in plan["resource_changes"]
+                    if change["type"] == "aws_instance"
+                ),
+                None,
+            )
+            if world.get("destroy_terminates") and instance in world["existing"]:
+                world["existing"][instance] = "terminated"
         elif plan["resource_changes"]:
             # What creating the plan's resources would add to the outputs.
             world[outputs_key].update(world.pop(f"{prefix}pending_outputs", {}))
@@ -236,6 +319,33 @@ def _terraform(world: dict[str, Any], args: list[str]) -> int:
         return 0
     print(f"fake terraform: unsupported call: {args}", file=sys.stderr)
     return 2
+
+
+def _apply_like_terraform(world: dict[str, Any]) -> bool:
+    """Take world["apply_seconds"] to apply, stopping on SIGINT as Terraform does.
+
+    The first SIGINT stops it once the calls in progress return, a second
+    later; a second SIGINT stops it at once. Each one received is counted in
+    world["apply_interrupts"]. Returns whether the apply ran to the end.
+    """
+    world["apply_interrupts"] = 0
+    deadline = time.monotonic() + float(world["apply_seconds"])
+
+    def interrupted(signum: int, frame: object) -> None:
+        nonlocal deadline
+        world["apply_interrupts"] += 1
+        if world["apply_interrupts"] == 1:
+            print("Interrupt received. Gracefully shutting down...")
+            deadline = min(deadline, time.monotonic() + 1)
+        else:
+            print("Two interrupts received. Exiting immediately.")
+            raise SystemExit(1)
+
+    signal.signal(signal.SIGINT, interrupted)
+    print(APPLY_STARTED, flush=True)
+    while time.monotonic() < deadline:
+        time.sleep(0.05)
+    return world["apply_interrupts"] == 0
 
 
 # The resource each output names, as `terraform show -json` gives its type.
@@ -291,7 +401,24 @@ class AWSError(Exception):
 
 
 def _aws(world: dict[str, Any], args: list[str]) -> int:
+    if args == ["--version"]:
+        print("aws-cli/2.31.0 Python/3.13.7 Darwin/25.5.0 source/arm64")
+        return 0
     positional, options = _parse(args)
+    if positional == ["login"]:
+        print(LOGIN_OUTPUT, end="", flush=True)
+        if world.get("login_question"):
+            print(world["login_question"], end="", flush=True)
+            world["login_answer"] = sys.stdin.readline().strip()
+            if world["login_answer"].lower() not in ("y", "yes"):
+                return 0
+        profile = options.get("--profile") or "default"
+        print(f"\nUpdated profile {profile} to use {LOGIN_SESSION} credentials.")
+        print(f'Use "--profile {profile}" to use the new credentials.')
+        if world.get("login_account"):
+            world["account"] = world["login_account"]
+            world["account_name"] = world.get("login_account_name", "")
+        return 0
     if len(positional) < 2:
         return _unsupported(args)
     service, operation = positional[0], positional[1]
@@ -300,6 +427,9 @@ def _aws(world: dict[str, Any], args: list[str]) -> int:
         if not world["region"]:
             return 1
         print(world["region"])
+        return 0
+    if positional[:3] == ["configure", "set", "region"] and len(positional) == 4:
+        world["region"] = positional[3]
         return 0
     try:
         if world["error"]:
@@ -358,6 +488,9 @@ def _reply(
             command_id = f"cmd-{len(world['commands']) + 1}"
             script = str(options.get("--parameters") or "")
             world["commands"].append({"id": command_id, "script": script})
+            marker = world.get("upgrade_sent_marker")
+            if marker and "infra/server/apply" in script:
+                Path(marker).touch()
             if "lifecycle" in world:
                 _lifecycle_command(world, command_id, script)
             return {"Command": {"CommandId": command_id, "Status": "Pending"}}
@@ -393,6 +526,18 @@ def _reply(
                 raise AWSError("ParameterNotFound", "DeleteParameter", "")
             world["parameter_exists"] = False
             return {}
+        case ("ssm", "put-parameter"):
+            # The value has to come on stdin, never as an argument; the fake
+            # keeps only how long it was, not the key itself.
+            if options.get("--value") != "file:///dev/stdin":
+                raise AWSError("FakeAWSRefused", "PutParameter", "key in arguments")
+            if world.get("put_parameter_error"):
+                raise AWSError(world["put_parameter_error"], "PutParameter")
+            if world["parameter_exists"] and "--overwrite" not in options:
+                raise AWSError("ParameterAlreadyExists", "PutParameter", "")
+            world["parameter_exists"] = True
+            world["stored_key_length"] = len(sys.stdin.read())
+            return {"Version": 1}
         case ("ec2", "describe-instances") if "--instance-ids" not in options:
             servers = [
                 {
@@ -450,6 +595,12 @@ def _reply(
                 raise AWSError("InvalidSnapshot.InUse", "DeleteSnapshot")
             world["snapshots"].remove(snapshot_id)
             return {}
+        case ("ec2", "describe-instances") if world.get(
+            "describe_instances_error"
+        ) and _instance_checks(world) > world.get("describe_instances_error_after", 0):
+            raise AWSError(
+                world["describe_instances_error"], "DescribeInstances", "rate exceeded"
+            )
         case ("ec2", "describe-instances"):
             instance_id = options.get("--instance-ids")
             state = existing.get(str(instance_id))
@@ -466,6 +617,21 @@ def _reply(
                 return None
             world["lifecycle"]["reboots"] += 1
             return {}
+        case ("ec2", "describe-volumes") if "--volume-ids" not in options:
+            # The data volumes make aws-destroy kept, by deployment name.
+            return {
+                "Volumes": [
+                    {
+                        "VolumeId": f"vol-kept-{name}",
+                        "Tags": [
+                            {"Key": "app", "Value": "groundline"},
+                            {"Key": "deployment", "Value": name},
+                            {"Key": "role", "Value": "data"},
+                        ],
+                    }
+                    for name in world.get("kept_volumes", [])
+                ]
+            }
         case ("ec2", "describe-volumes"):
             volume_id = options.get("--volume-ids")
             if str(volume_id) not in existing:
@@ -502,6 +668,19 @@ def _reply(
             return None
 
 
+def _instance_checks(world: dict[str, Any]) -> int:
+    """How many `describe-instances --instance-ids` calls there have been, with
+    this one."""
+    return sum(
+        1
+        for call in world["calls"]
+        if call[:3] == ["aws", "ec2", "describe-instances"] and "--instance-ids" in call
+    )
+
+
+COMMIT_PROBE = "git -C /opt/groundline rev-parse HEAD"
+
+
 def _invocation(world: dict[str, Any], command_id: str | None) -> tuple[str, str]:
     commands: list[dict[str, str]] = world["commands"]
     command = next((c for c in commands if c["id"] == command_id), None)
@@ -513,6 +692,12 @@ def _invocation(world: dict[str, Any], command_id: str | None) -> tuple[str, str
     for reply in replies:
         if reply["when"] in command["script"]:
             return reply.get("status", "Success"), reply.get("stdout", "")
+    if COMMIT_PROBE in command["script"]:
+        commit = world["outputs"].get("git_ref")
+        output = f"finished {commit}\n" if commit else "starting\n"
+        if "terminate-at" in command["script"]:
+            output += "none\n"
+        return "Success", output
     # An upgrade reports the commit it checked out, as infra/server/apply does.
     upgrade = re.search(
         r"git checkout --quiet --detach '([0-9a-f]+)'", command["script"]

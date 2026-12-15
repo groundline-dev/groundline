@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Create (or update) your AWS test deployment with Terraform: the Compose stack
+# Create (or upgrade) your AWS test deployment with Terraform: the Compose stack
 # at a given commit, on an EC2 instance reachable only from this computer's
 # public IP. See docs/deploying-to-aws.md.
 #
@@ -21,6 +21,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 source scripts/aws-common.sh
+start_run
 
 for tool in terraform aws git curl jq; do
   command -v "$tool" >/dev/null || fail "$tool isn't installed (see docs/deploying-to-aws.md)"
@@ -59,6 +60,11 @@ GIT_TERMINAL_PROMPT=0 git ls-remote --quiet "$repository_url" HEAD >/dev/null 2>
   || fail "the server can't clone $repository_url: it clones without signing in, so the repository has to be public on GitHub"
 # What to call the commit: REF_NAME from make aws-up, REF as given, or the branch checked out.
 ref_name="${REF_NAME:-${REF:-$(git branch --show-current)}}"
+# make aws-up records the commit it chose; run directly, REF chooses it.
+if top_level; then
+  record '.decisions.git_ref = {value: $v, name: $n, source: $s}' --arg v "$commit" \
+    --arg n "$ref_name" --arg s "$([ -n "${REF:-}" ] && echo chosen || echo default)"
+fi
 
 tester_args=()
 allowed_cidr=0.0.0.0/0
@@ -71,8 +77,7 @@ else
   exposure="application accessible from any caller IP over HTTPS; protected API endpoints require API keys"
 fi
 
-echo "Deploying ${commit:0:7}${ref_name:+ ($ref_name)} from $repository_url"
-echo "to $(project_label) in $region, $exposure."
+explain "Deploying ${commit:0:7}${ref_name:+ ($ref_name)} from $repository_url to $(project_label) in $region, $exposure."
 
 # Checks only that the parameter exists: its value never leaves AWS. make aws-up
 # has already warned about a missing key, so only a direct run warns here.
@@ -89,8 +94,12 @@ if ! errors="$(aws ssm get-parameter --region "$region" --name "$anthropic_param
   esac
 fi
 init_roots
-# Tells a new server from an updated one below, since only a new one gets a new deadline.
+# Tells a new server from an upgraded one below, since only a new one gets a new deadline.
 previous_instance="$(optional_output instance_id)"
+# What exists, so canceling says what it leaves.
+existing="$(deployment_state)"
+[ "$existing" != stopped ] || refuse_stopped "$name"
+set_cancel_note "$(canceled_message "$name" "$existing")"
 # A data volume from an earlier run may hold data, even with no server, after
 # make aws-destroy kept it; one made by this run holds none yet.
 previous_volume="$(optional_output volume_id infra/data)"
@@ -116,13 +125,7 @@ reload_caddy="$(cat infra/https/reload-caddy.sh)" \
   || fail "couldn't read infra/https/reload-caddy.sh, so nothing was changed"
 if [ -n "$previous_instance" ]; then
   instance="$previous_instance"
-  if ! state="$(aws ec2 describe-instances --region "$region" --instance-ids "$instance" \
-    --query 'Reservations[0].Instances[0].State.Name' --output text 2>&1)"; then
-    case "$state" in
-      *NotFound*) state=terminated ;;
-      *) fail "couldn't check your server ($instance), so nothing was changed: $state" ;;
-    esac
-  fi
+  state="$(instance_state "$instance")" || fail "$state. Nothing was changed; try again."
   if [ "$state" = running ] || [ "$state" = pending ]; then
     doing "Checking that no other deploy is changing your server ($instance)"
     echo "If it's still starting, or an earlier deploy's upgrade is still running on it, this waits for that to finish."
@@ -147,7 +150,17 @@ saved_settings="$(saved_app_settings)"
 [ -n "$saved_settings" ] \
   || fail "the app_settings in infra/terraform.tfvars aren't valid (Terraform's error is above), so nothing was changed"
 data_args+=(-var "app_settings=$saved_settings")
-plan_and_apply infra/data "the data volume and address are unchanged." "${data_args[@]}"
+# When there's no server yet, the data volume and address come first, then
+# the server, in plans of their own: the server's plan can't be made until
+# they exist. So the first question also says the server comes next, and the
+# server's plan then goes ahead without asking again if it only creates.
+server_next=""
+[ "$existing" = running ] || server_next="then $(new_server_text)"
+summary_next="$server_next" \
+  plan_and_apply infra/data "the data volume and address are unchanged." "${data_args[@]}"
+# Yes only when that question was asked, said the server comes next, and was
+# approved.
+server_approved="${server_next:+$plan_changed}"
 
 # A lasting deployment's data gets a snapshot before a newer commit runs on it,
 # however the server gets there (snapshot_plan). Decided before anything
@@ -169,6 +182,8 @@ snapshot_before_upgrade() {
     return
   fi
   snapshot_done=yes
+  # The run record keeps the snapshot this run can be restored from, new or
+  # kept: make aws-up rolls a failed upgrade back only when there is one.
   read -r kind snapshot before <<<"$snapshot_action"
   case "$kind" in
     same | older)
@@ -178,6 +193,7 @@ snapshot_before_upgrade() {
         check_ok "no new snapshot: ${commit:0:7} is older than $before, which has already run on this data. Kept $snapshot, taken before upgrading to $before; restoring it brings back the data from before $before."
       fi
       delete_unfinished_snapshots
+      record_result snapshot "$snapshot"
       delete_other_snapshots "$snapshot"
       return
       ;;
@@ -206,6 +222,7 @@ snapshot_before_upgrade() {
   else
     check_ok "took $snapshot of $volume"
   fi
+  record_result snapshot "$snapshot"
   delete_other_snapshots "$snapshot"
 }
 
@@ -244,20 +261,105 @@ delete_unfinished_snapshots() {
   done
 }
 
-# Cancelling the server's plan leaves the volume and address made above, and
+# Canceling the server's plan leaves the volume and address made above, and
 # they cost money, so it says so. (The server's plan can't come first: the
 # server finds them by their tags.)
-canceled=""
-if [ -z "$previous_instance" ] && [ -n "$(optional_output volume_id infra/data)" ]; then
-  canceled="canceled: no server was created. Its data volume and address stay, for about \$$(kept_data_cost "$(optional_output data_volume_gib infra/data)") a month: make aws-deploy uses them, and make aws-destroy deletes them."
-fi
-before_apply=snapshot_before_upgrade cancel_message="$canceled" plan_and_apply infra "Terraform configuration is unchanged for ${commit:0:7}; checking live HTTPS access next." \
+canceled="$(canceled_message "$name" "$existing")"
+case "$existing" in
+  running | kept-data) ;;
+  *)
+    [ -z "$(optional_output volume_id infra/data)" ] \
+      || canceled="canceled: no server was created. Its data volume and address stay, for about \$$(kept_data_cost "$(optional_output data_volume_gib infra/data)") a month: make aws-deploy uses them, and make aws-destroy deletes them."
+    ;;
+esac
+set_cancel_note "$canceled"
+# approve_server_changes: with no approved plan for the server, Terraform has
+# nothing to change in its AWS resources, but the server can still change: a
+# server that was running is upgraded in place below, and a new Anthropic API
+# key is stored. Those need the same one approval, so it asks for them. An
+# approved plan for the data volume and address alone doesn't count, unless
+# its question said the server comes next. A server that already finished
+# this commit, with no key to store, has nothing to change: it sets unchanged
+# to yes, and nothing on the server changes. Runs once.
+unchanged="" server_changes_approved="$server_approved"
+approve_server_changes() {
+  local changes=() server_state server_ref why=""
+  if [ -n "$server_changes_approved" ]; then
+    return 0
+  fi
+  server_changes_approved=yes
+  if [ -n "$previous_instance" ]; then
+    read -r server_state server_ref _ <<<"$(server_commit)"
+    if [ "$server_state" = finished ] && [ -n "$server_ref" ]; then
+      [ "$server_ref" = "$commit" ] || why="$name's server runs ${server_ref:0:7}."
+    else
+      # A server that can't say it finished this commit is upgraded, as a
+      # retry does.
+      why="$(capitalized "$(server_state_words "$server_state" "$server_ref" reason)")"
+    fi
+    # The server reads a new key when it's upgraded.
+    if [ -n "$why" ] || [ "${GROUNDLINE_KEY_ON_FD3:-}" = yes ]; then
+      changes+=("upgrade $name's server ($previous_instance) in place to ${commit:0:7}. It keeps its data and address; the app is down for a minute or two.")
+    fi
+  fi
+  [ "${GROUNDLINE_KEY_ON_FD3:-}" != yes ] || changes+=("store your new Anthropic API key.")
+  if [ "${#changes[@]}" = 0 ]; then
+    unchanged=yes
+    return 0
+  fi
+  if [ -n "$why" ]; then
+    echo
+    explain "$why"
+  fi
+  approve_changes ${changes[@]+"${changes[@]}"}
+}
+# before_server_apply: what waits for the server's plan to be approved and
+# comes before it's applied: the pre-upgrade snapshot, then a new Anthropic API
+# key from make aws-up, so a failed snapshot leaves the server and the stored
+# key as they were. Called with approved once the server's plan is approved;
+# otherwise approve_server_changes asks first. Each runs once, however often
+# this is called. Record when the server can start changing, so a failed apply
+# can roll back.
+before_server_apply() {
+  [ "${1:-}" != approved ] || server_changes_approved=yes
+  approve_server_changes
+  [ -z "$unchanged" ] || return 0
+  snapshot_before_upgrade
+  store_pending_key
+  record_result server_changing yes
+}
+# A server that was there before can still be upgraded below when Terraform
+# has nothing to change, so then it says only that.
+nothing_to_change="Terraform configuration is unchanged for ${commit:0:7}; checking live HTTPS access next."
+[ -z "$previous_instance" ] || nothing_to_change="Terraform has nothing to change in AWS for ${commit:0:7}."
+approved_in_advance="$server_approved" \
+  before_apply=before_server_apply plan_and_apply infra "$nothing_to_change" \
   -var "region=$region" ${tester_args[@]+"${tester_args[@]}"} -var "git_ref=$commit" \
   -var "access_mode=$access_mode" \
   -var "repository_url=$repository_url"
+# With nothing for Terraform to apply, they run now, before the upgrade below,
+# once approve_server_changes has asked.
+before_server_apply
+# What the server's apply left it running, under its result.
+if [ -n "$plan_changed" ]; then
+  detail "Commit: ${commit:0:7}"
+  app_url="$(optional_output app_url)"
+  [ -z "$app_url" ] || detail "URL: $app_url"
+fi
 
 instance="$(terraform -chdir=infra output -raw instance_id)"
 hours="$(terraform -chdir=infra output -raw auto_terminate_hours)"
+record_result instance "$instance"
+record_result commit "$commit"
+app_url="$(optional_output app_url)"
+record_result app_url "$app_url"
+# note_what_runs: once the server has changed, canceling, such as during make
+# aws-up's check, says what it runs now rather than what existed before.
+note_what_runs() {
+  set_cancel_note "stopped checking: $name runs ${commit:0:7}${app_url:+ at $app_url}; make aws-smoke checks it."
+}
+# A new server, or one that replaced the old one, already runs this commit.
+[ "$instance" = "$previous_instance" ] || note_what_runs
 app_settings="$(deployed_app_settings)"
 # A disposable server's data volume goes with it when it terminates itself, so
 # a forgotten one leaves nothing that costs money; a lasting one's never does.
@@ -273,13 +375,23 @@ aws ec2 modify-instance-attribute --region "$region" --instance-id "$instance" \
 # new commit's infra/server/apply, which rewrites .env (reading the Anthropic
 # API key again), rebuilds the image and restarts what changed. Then
 # infra/https/reload-caddy.sh, read above, makes Caddy load its address and
-# access settings, waiting for a Caddy that just started. A disposable server's time limit starts
-# again, as a new server's would. Run every time, so a run that was
-# interrupted, or one that changes nothing in Terraform, still leaves the server
-# on this commit.
-if [ "$instance" = "$previous_instance" ]; then
+# access settings, waiting for a Caddy that just started. A disposable
+# server's time limit starts again, as a new server's would, unless
+# GROUNDLINE_KEEP_DEADLINE=yes: make aws-settings sets it, since changing
+# settings isn't an upgrade, so the server keeps its deadline. Run every time
+# the server can change, so a run that was interrupted, or one that changes
+# nothing in Terraform, still leaves the server on this commit. A server that
+# already finished it, with nothing else to change, is left as it is, and
+# keeps its deadline.
+keep_deadline=""
+[ "${GROUNDLINE_KEEP_DEADLINE:-}" != yes ] && [ -z "$unchanged" ] || keep_deadline=yes
+if [ -n "$unchanged" ]; then
+  echo
+  ok "$name already runs ${commit:0:7}; nothing to change."
+elif [ "$instance" = "$previous_instance" ]; then
   reset_deadline=""
-  [ "$hours" = 0 ] || reset_deadline="echo \$((\$(date +%s) + $hours * 3600)) >$deadline_file.new && mv $deadline_file.new $deadline_file"
+  [ "$hours" = 0 ] || [ -n "$keep_deadline" ] \
+    || reset_deadline="echo \$((\$(date +%s) + $hours * 3600)) >$deadline_file.new && mv $deadline_file.new $deadline_file"
   # Already done if Terraform had changes to make.
   snapshot_before_upgrade
   # The settings Terraform just tagged, which infra/server/apply waits to see.
@@ -290,11 +402,22 @@ if [ "$instance" = "$previous_instance" ]; then
   # the upgrade ends. The check above found the server free, so it waits only
   # for a deploy from somewhere else that started since.
   doing "Upgrading your server ($instance) in place to ${commit:0:7}"
-  echo "It keeps its data, address and HTTPS certificate. This takes a few minutes."
+  explain "It keeps its data, address and HTTPS certificate. This takes a few minutes."
+  # Ctrl-C stops the waiting, not the upgrade: the server carries on with it.
+  saved_trap="$(trap -p INT)"
+  trap 'echo >&2; warn "stopped waiting. The server keeps upgrading to ${commit:0:7} on its own, and a retry waits for it; make aws-status shows what it runs."; cancel "" 130' INT
   # Up to 90 minutes: the waits in infra/server/deploy-lock.sh, then the upgrade.
   upgraded="$(on_server "set -eu
 $deploy_lock
-cd /opt/groundline; attempts=0
+cd /opt/groundline
+mkdir -p \"\$markers\"
+if [ ! -e \"\$markers/deployed-commit\" ] && [ -e \"\$markers/bootstrap-done\" ]; then
+  git rev-parse HEAD >\"\$markers/deployed-commit.new\"
+  mv \"\$markers/deployed-commit.new\" \"\$markers/deployed-commit\"
+fi
+printf '%s\n' '$commit' >\"\$markers/upgrading-to.new\"
+mv \"\$markers/upgrading-to.new\" \"\$markers/upgrading-to\"
+attempts=0
 until infra/https/refresh-address '$access_mode' '$allowed_cidr'; do
   attempts=\$((attempts + 1)); [ \"\$attempts\" -lt 12 ] || exit 1; sleep 5
 done
@@ -302,15 +425,21 @@ git fetch --quiet '$repository_url' '$commit'
 git checkout --quiet --detach '$commit'
 ${reset_deadline}
 GROUNDLINE_EXPECTED_SETTINGS='$expected_settings' infra/server/apply
-$reload_caddy" 5400)" \
-    || fail "couldn't upgrade the server; do not report deployment success. If this stopped watching an upgrade that is still running, the server finishes it, and a retry waits for it. Retry make aws-deploy, or run REF=<the previous commit> make aws-deploy to go back."
+$reload_caddy
+printf '%s\n' '$commit' >\"\$markers/deployed-commit.new\"
+mv \"\$markers/deployed-commit.new\" \"\$markers/deployed-commit\"
+rm \"\$markers/upgrading-to\"" 5400)" \
+    || fail "couldn't upgrade the server to ${commit:0:7}$([ "${GROUNDLINE_ROLLS_BACK:-}" = yes ] || echo ". If this stopped watching an upgrade that is still running, the server finishes it, and a retry waits for it. Retry make aws-deploy, or run REF=<the previous commit> make aws-deploy to go back")."
+  if [ -n "$saved_trap" ]; then eval "$saved_trap"; else trap - INT; fi
   grep --quiet "groundline: running $commit" <<<"$upgraded" \
     || fail "the server didn't report running ${commit:0:7} after the upgrade; retry make aws-deploy"
+  note_what_runs
   echo
   ok "upgraded your server ($instance) to ${commit:0:7}. It kept its data and address."
-elif [ -n "$plan_changed" ]; then
+elif [ -n "$plan_changed" ] && top_level; then
+  # make aws-up says this when it checks the server.
   echo
-  ok "created your server. It takes about 5 to 10 minutes to start."
+  explain "A new server takes about 5 to 10 minutes to start."
 fi
 
 # The settings that differ from the app's defaults, so what the server runs
@@ -318,19 +447,25 @@ fi
 settings="$(jq -r 'to_entries[] | "\(.key) = \(.value)"' <<<"$app_settings")"
 echo
 if [ -n "$settings" ]; then
-  echo "It runs with these app settings (app_settings in infra/terraform.tfvars):"
+  explain "It runs with these app settings (app_settings in infra/terraform.tfvars):"
   while IFS= read -r setting; do bullet "$setting"; done <<<"$settings"
 else
-  echo "It runs with the app's default settings (app_settings in infra/terraform.tfvars changes them)."
+  explain "It runs with the app's default settings (app_settings in infra/terraform.tfvars changes them)."
 fi
 
 # The deadline, as the server's deadline file would hold it. A new server's
 # clock starts when it first boots, about a minute from now; an upgraded one's
-# started again during the upgrade.
+# started again during the upgrade. One that kept its deadline is read from
+# the server, as make aws-status does; if the server can't say, it's left
+# out, and make aws-status shows it.
 if [ "$hours" = 0 ]; then
   deadline=none
 elif [ "$instance" != "$previous_instance" ]; then
   deadline=$(($(date +%s) + hours * 3600 + 60))
+elif [ -n "$keep_deadline" ]; then
+  server="$(server_commit with-deadline)"
+  deadline="$(sed -n 2p <<<"$server" | tr -d '[:space:]')"
+  [[ "$deadline" =~ ^[0-9]+$ ]] || deadline=""
 else
   deadline=$(($(date +%s) + hours * 3600))
 fi
@@ -340,8 +475,8 @@ if top_level; then
   what_next "$deadline"
 elif [ "$deadline" = none ]; then
   echo
-  echo "It has no time limit, so it costs about \$$(running_monthly_cost) a month until you run make aws-destroy."
+  explain "It has no time limit, so it costs about \$$(running_monthly_cost) a month until you run make aws-destroy."
 elif [ -n "$deadline" ]; then
   echo
-  echo "It terminates itself, with its data, at $(describe_deadline "$deadline")."
+  explain "It terminates itself, with its data, at $(describe_deadline "$deadline")."
 fi
