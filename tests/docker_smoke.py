@@ -12,7 +12,7 @@ from typing import Any, cast
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from groundline_core.presets import load_preset
+from groundline_core.builtin_configs import load_builtin_config
 from groundline_core.profiles import load_builtin_profile
 
 ANTHROPIC_KEY = "smoke-anthropic-key"
@@ -24,18 +24,18 @@ LEAN = "commission_reverse_lean"
 CHECKS: list[tuple[str, str, dict[str, str]]] = [
     ("omissions", "omission_all_opus", {}),
     ("commissions", "commission_quick", {}),
-    ("commissions", LEAN, {"preset": LEAN}),
+    ("commissions", LEAN, {"evaluator": LEAN}),
 ]
-"""Each request the smoke test sends: the endpoint, the preset that should run,
+"""Each request the smoke test sends: the endpoint, the evaluator that should run,
 and anything the body adds to the source and summary."""
 # One request per enabled model stage for this single-finding fixture.
 MODEL_SETTINGS = {
-    preset: {
+    evaluator: {
         stage.step: stage.settings
-        for stage in load_preset(preset).stages
+        for stage in load_builtin_config(evaluator).stages
         if stage.enabled and "model" in stage.settings
     }
-    for _, preset, _ in CHECKS
+    for _, evaluator, _ in CHECKS
 }
 PROMPTS = load_builtin_profile("clinical").texts
 EXPECTED_CALLS = dict(
@@ -196,18 +196,18 @@ def request(
         return response.code, parsed
 
 
-def verify_evaluation(endpoint: str, preset: str, body: dict[str, Any]) -> None:
-    calls = len(MODEL_SETTINGS[preset])
+def verify_evaluation(endpoint: str, evaluator: str, body: dict[str, Any]) -> None:
+    calls = len(MODEL_SETTINGS[evaluator])
     assert body["flagged"] is True, body
-    assert body["evaluation_type"] == endpoint, body
-    assert body["metadata"]["pipeline"] == preset, body
+    assert body["detects"] == endpoint, body
+    assert body["metadata"]["evaluator"] == evaluator, body
     assert body["findings"], body
     usage = body["metadata"]["usage"]
     assert usage["calls"] == calls, body
     assert usage["input_tokens"] == 100 * calls, body
     assert usage["output_tokens"] == 20 * calls, body
     assert usage["cost_usd"] > 0, body
-    # Only the omission check counts facts.
+    # Only the omission evaluator counts facts.
     assert (body["counts"] is None) == (endpoint == "commissions"), body
 
 
@@ -226,16 +226,16 @@ def main() -> None:
             "Authorization": f"Bearer {args.api_key}",
             "Content-Type": "application/json",
         }
-        for endpoint, preset, extra in CHECKS:
+        for endpoint, evaluator, extra in CHECKS:
             status, body = request(
                 "POST",
                 f"{APP_URL}/v1/{endpoint}",
                 headers,
                 json.dumps({"source": SOURCE, "summary": SUMMARY, **extra}),
             )
-            assert status == 200, f"{preset}: expected 200, got {status}: {body}"
-            verify_evaluation(endpoint, preset, body)
-            print(f"ok: /v1/{endpoint} ran {preset}: expected findings and usage")
+            assert status == 200, f"{evaluator}: expected 200, got {status}: {body}"
+            verify_evaluation(endpoint, evaluator, body)
+            print(f"ok: /v1/{endpoint} ran {evaluator}: expected findings and usage")
         status, body = request("GET", "http://anthropic-mock:8080/requests", {}, None)
         assert status == 200 and body == {"calls": EXPECTED_CALLS, "errors": []}, body
         print(

@@ -1,4 +1,4 @@
-"""Turning a check's run into what its result reports: the findings, and the
+"""Turning an evaluation's run into what its result reports: the findings, and the
 fact counts.
 
 A finding's explanation is a fixed sentence for its type and verdict. It never
@@ -10,7 +10,7 @@ model is asked to leave an evidence field empty when it doesn't apply, but a
 reply that strays from that is not passed on.
 """
 
-from groundline_core._core import PipelineSpec, RunResult, SpecError
+from groundline_core._core import EvaluatorConfig, EvaluatorConfigError, RunResult
 from groundline_core._evaluators.commissions.models import (
     Commission,
     CommissionsRefuteOutput,
@@ -23,20 +23,20 @@ from groundline_core._evaluators.omissions.models import (
     RankOutput,
     ScoreOutput,
 )
-from groundline_core._result import Counts, EvaluationType, Finding
+from groundline_core._result import Counts, ErrorType, Finding
 
-CHECK_STEPS: dict[EvaluationType, tuple[str, ...]] = {
+DETECTION_STEPS: dict[ErrorType, tuple[str, ...]] = {
     "omissions": ("score", "rank"),
     "commissions": ("commissions_refute",),
 }
-"""The steps each check's findings are read from. Every check also needs the
-flagging step, which decides the flag."""
+"""The steps each kind of detection reads its findings from. Every detection also
+needs the flagging step, which decides the flag."""
 
-CHECK_NAMES: dict[EvaluationType, str] = {
-    "omissions": "omission check",
-    "commissions": "commission check",
+DETECTION_NAMES: dict[ErrorType, str] = {
+    "omissions": "omission detection",
+    "commissions": "commission detection",
 }
-"""What each check is called in messages."""
+"""What each kind of detection is called in messages."""
 
 EXPLANATIONS = {
     ("omission", "absent"): "The summary does not record this fact.",
@@ -83,55 +83,59 @@ def commission_finding(commission: Commission) -> Finding:
     )
 
 
-def evaluation_type_of(spec: PipelineSpec) -> EvaluationType:
-    """Which check a spec carries out, from its steps. A spec is an error when its
-    result would have no flag, score or findings to report (no flagging step, or not
-    every step one check's findings are read from), or when it has both checks'
-    steps, since a result reports one check."""
-    steps = {stage.step for stage in spec.stages}
-    kinds: list[EvaluationType] = [
-        kind for kind, needed in CHECK_STEPS.items() if steps.issuperset(needed)
+def detects_of(config: EvaluatorConfig) -> ErrorType:
+    """Which kind of detection a configuration performs, from its steps. It is an error
+    when its result would have no flag, score or findings to report (no flagging
+    step, or not every step one kind of detection reads its findings from), or when
+    it has the steps of both kinds, since a result reports one."""
+    steps = {stage.step for stage in config.stages}
+    kinds: list[ErrorType] = [
+        kind for kind, needed in DETECTION_STEPS.items() if steps.issuperset(needed)
     ]
     missing: list[str] = []
     if FLAGGING_STEP not in steps:
         missing.append(f"the {FLAGGING_STEP} step")
-    partial_checks: dict[EvaluationType, list[str]] = {
+    partial_detections: dict[ErrorType, list[str]] = {
         kind: [step for step in needed if step not in steps]
-        for kind, needed in CHECK_STEPS.items()
+        for kind, needed in DETECTION_STEPS.items()
         if steps.intersection(needed)
     }
-    if not kinds and len(partial_checks) == 1:
-        kind, absent = next(iter(partial_checks.items()))
+    if not kinds and len(partial_detections) == 1:
+        kind, absent = next(iter(partial_detections.items()))
         plural = "s" if len(absent) > 1 else ""
-        missing.append(f"the {CHECK_NAMES[kind]}'s {' and '.join(absent)} step{plural}")
+        missing.append(
+            f"the {DETECTION_NAMES[kind]}'s {' and '.join(absent)} step{plural}"
+        )
     elif not kinds:
         missing.append(
-            "the steps of a check: score and rank (omissions), "
+            "the steps of a detection: score and rank (omissions), "
             "or commissions_refute (commissions)"
         )
     if missing:
-        raise SpecError(
+        raise EvaluatorConfigError(
             [
-                f"spec '{spec.name}' doesn't make a full check, so it has no result "
-                f"to report: it needs {' and '.join(missing)}"
+                f"evaluator configuration '{config.name}' doesn't make a complete "
+                "detection, so it has no result to report: it needs "
+                f"{' and '.join(missing)}"
             ]
         )
     if len(kinds) > 1:
-        raise SpecError(
+        raise EvaluatorConfigError(
             [
-                f"spec '{spec.name}' has the steps of both checks, but a result "
-                "reports one check: run omissions and commissions separately"
+                f"evaluator configuration '{config.name}' has the steps of both kinds "
+                "of detection, but a result reports one: run omissions and "
+                "commissions separately"
             ]
         )
     return kinds[0]
 
 
 def findings_and_counts(
-    run: RunResult, evaluation_type: EvaluationType
+    run: RunResult, detects: ErrorType
 ) -> tuple[list[Finding], Counts | None]:
-    """What the check found, most important first, and for the omission check how
+    """What the evaluation found, most important first, and for omission detection how
     many of the source's facts the summary records."""
-    if evaluation_type == "omissions":
+    if detects == "omissions":
         scored = run.output("score", ScoreOutput)
         facts = {f.id: f for f in run.output("rank", RankOutput).facts}
         findings = [omission_finding(m, facts[m.id]) for m in scored.missing_facts]

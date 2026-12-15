@@ -5,7 +5,7 @@ from typing import Any, TypeVar
 
 from attrs import define as _attrs_define
 
-from ..models.commissions_request_preset import CommissionsRequestPreset
+from ..models.commissions_request_evaluator import CommissionsRequestEvaluator
 from ..types import UNSET, Unset
 
 T = TypeVar("T", bound="CommissionsRequest")
@@ -16,31 +16,31 @@ class CommissionsRequest:
     """
     Attributes:
         source (str): The original material, such as a consultation transcript.
-        summary (str): The AI-written summary to check, such as a clinical note.
-        preset (CommissionsRequestPreset | Unset): Which validated preset to run.
+        summary (str): The AI-written summary to evaluate, such as a clinical note.
+        evaluator (CommissionsRequestEvaluator | Unset): Which built-in evaluator to run.
 
-            `commission_quick` (the default): Quick commission check (one Haiku call that lists the unsupported or
+            `commission_quick` (the default): Quick commission evaluator (one Haiku call that lists the unsupported or
             contradicted claims, refute off, flagging). Measured on 172 held-out commission pairs: 151 caught, 1/110 clean
             notes flagged, about $0.001 per note. It passed its pre-registered test.
 
-            `commission_reverse_lean`: Lean commission check (Opus claims, one Opus support check, Opus refute, flagging).
-            Measured on 172 commission pairs: 166 caught, 0/110 clean notes flagged, about $0.14 per note. It matched the
-            exact preset's catches, but failed both of its pre-registered tests, a paired-score margin less than two pairs
-            wide and a false-alarm limit, so it isn't confirmed to that standard.
+            `commission_reverse_lean`: Lean commission evaluator (Opus claims, one Opus support assessment, Opus refute,
+            flagging). Measured on 172 commission pairs: 166 caught, 0/110 clean notes flagged, about $0.14 per note. It
+            matched the quick evaluator's catches, but failed both of its pre-registered tests, a paired-score margin less
+            than two pairs wide and a false-alarm limit, so it isn't confirmed to that standard.
     """
 
     source: str
     summary: str
-    preset: CommissionsRequestPreset | Unset = UNSET
+    evaluator: CommissionsRequestEvaluator | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         source = self.source
 
         summary = self.summary
 
-        preset: str | Unset = UNSET
-        if not isinstance(self.preset, Unset):
-            preset = self.preset.value
+        evaluator: str | Unset = UNSET
+        if not isinstance(self.evaluator, Unset):
+            evaluator = self.evaluator.value
 
         field_dict: dict[str, Any] = {}
 
@@ -50,8 +50,8 @@ class CommissionsRequest:
                 "summary": summary,
             }
         )
-        if preset is not UNSET:
-            field_dict["preset"] = preset
+        if evaluator is not UNSET:
+            field_dict["evaluator"] = evaluator
 
         return field_dict
 
@@ -62,17 +62,17 @@ class CommissionsRequest:
 
         summary = d.pop("summary")
 
-        _preset = d.pop("preset", UNSET)
-        preset: CommissionsRequestPreset | Unset
-        if isinstance(_preset, Unset):
-            preset = UNSET
+        _evaluator = d.pop("evaluator", UNSET)
+        evaluator: CommissionsRequestEvaluator | Unset
+        if isinstance(_evaluator, Unset):
+            evaluator = UNSET
         else:
-            preset = CommissionsRequestPreset(_preset)
+            evaluator = CommissionsRequestEvaluator(_evaluator)
 
         commissions_request = cls(
             source=source,
             summary=summary,
-            preset=preset,
+            evaluator=evaluator,
         )
 
         return commissions_request

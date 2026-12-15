@@ -5,7 +5,7 @@ from groundline_core.profiles import load_builtin_profile
 
 
 def clinical_disclaimer() -> str:
-    """The disclaimer a check with the built-in clinical profile carries."""
+    """The disclaimer an evaluation with the built-in clinical profile carries."""
     return full_disclaimer(load_builtin_profile("clinical"))
 
 

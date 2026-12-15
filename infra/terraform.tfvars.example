@@ -24,7 +24,7 @@ access_mode = "restricted"
 # instance_type = "t4g.medium"
 
 # Optional overrides for the AWS app's check time limit, model-call attempts
-# and request size limits: GROUNDLINE_CHECK_TIMEOUT_SECONDS,
+# and request size limits: GROUNDLINE_EVALUATION_TIMEOUT_SECONDS,
 # GROUNDLINE_MODEL_MAX_ATTEMPTS, GROUNDLINE_MAX_BODY_BYTES,
 # GROUNDLINE_MAX_SOURCE_CHARS and GROUNDLINE_MAX_SUMMARY_CHARS. They use the
 # same names as .env.example, but the values come from this file, not your
@@ -32,5 +32,5 @@ access_mode = "restricted"
 # changes without replacing the server or its data. For example, to allow
 # checks up to 180 seconds:
 # app_settings = {
-#   GROUNDLINE_CHECK_TIMEOUT_SECONDS = 180
+#   GROUNDLINE_EVALUATION_TIMEOUT_SECONDS = 180
 # }

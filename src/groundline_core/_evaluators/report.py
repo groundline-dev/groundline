@@ -32,15 +32,17 @@ def format_cost(dollars: float) -> str:
     return f"${dollars:.4f}"
 
 
-def pipeline_line(result: EvaluationResult) -> str:
-    """The pipeline's name, its profile, and whether it is a validated preset."""
-    validated = (
-        "validated preset" if result.validated_preset else "not a validated preset"
+def evaluator_line(result: EvaluationResult) -> str:
+    """The evaluator's name, its profile, and which built-in evaluator it matches,
+    if any."""
+    matching = result.matching_builtin_evaluator
+    match = (
+        f"matches built-in {matching}" if matching else "matches no built-in evaluator"
     )
-    pipeline = result.pipeline
+    evaluator = result.evaluator
     if result.profile:
-        pipeline += f" · {result.profile} profile"
-    return f"{pipeline} ({validated})"
+        evaluator += f" · {result.profile} profile"
+    return f"{evaluator} ({match})"
 
 
 def result_line(result: EvaluationResult) -> str:
@@ -86,9 +88,9 @@ def result_json(result: EvaluationResult) -> dict[str, Any]:
     """Everything about a run, for `--json`. It includes text from the source and
     summary (facts, claims and quotes), so treat the file as sensitive."""
     return {
-        "pipeline": result.pipeline,
+        "evaluator": result.evaluator,
         "profile": result.profile,
-        "validated_preset": result.validated_preset,
+        "matching_builtin_evaluator": result.matching_builtin_evaluator,
         "warnings": result.warnings,
         "disclaimer": result.disclaimer,
         "flagged": result.flagged,

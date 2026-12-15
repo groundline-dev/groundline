@@ -93,16 +93,16 @@ class _EnvironmentSettings(BaseSettings):
     )
 
 
-class CheckSettings(_EnvironmentSettings):
+class EvaluationSettings(_EnvironmentSettings):
     """Only the timing needed to start a standalone evaluation."""
 
-    check_timeout_seconds: float = Field(
+    evaluation_timeout_seconds: float = Field(
         default=120,
         gt=0,
         allow_inf_nan=False,
-        validation_alias="GROUNDLINE_CHECK_TIMEOUT_SECONDS",
+        validation_alias="GROUNDLINE_EVALUATION_TIMEOUT_SECONDS",
     )
-    """Seconds allowed for a check: authentication, model calls and retries."""
+    """Seconds allowed for an evaluation: authentication, model calls and retries."""
 
 
 class ModelSettings(_EnvironmentSettings):
@@ -124,7 +124,7 @@ class ModelSettings(_EnvironmentSettings):
     model_retry_cap_seconds: ClassVar[float] = 8
 
 
-class Settings(CheckSettings, ModelSettings):
+class Settings(EvaluationSettings, ModelSettings):
     """The application's complete configuration, including credentials."""
 
     anthropic_api_key: SecretStr | None = None
@@ -135,7 +135,7 @@ class Settings(CheckSettings, ModelSettings):
     """The Postgres admin login, which only setup and the database tests use to
     create the app's login and database. The app itself never gets it (ADR 0013)."""
 
-    # Seconds allowed per operation, capped by any enclosing check deadline.
+    # Seconds allowed per operation, capped by any enclosing evaluation deadline.
     db_auth_timeout_seconds: ClassVar[float] = 5
     db_connect_timeout_seconds: ClassVar[float] = 5
     db_pool_timeout_seconds: ClassVar[float] = 5
@@ -160,8 +160,8 @@ def read_settings(env_file: EnvFile) -> Settings:
     return _read_settings(Settings, env_file)
 
 
-def read_check_settings(env_file: EnvFile = None) -> CheckSettings:
-    return _read_settings(CheckSettings, env_file)
+def read_evaluation_settings(env_file: EnvFile = None) -> EvaluationSettings:
+    return _read_settings(EvaluationSettings, env_file)
 
 
 def read_model_settings(env_file: EnvFile = None) -> ModelSettings:

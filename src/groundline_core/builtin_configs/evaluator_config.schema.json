@@ -1,39 +1,39 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
-    "StageSpec": {
+    "StageConfig": {
       "additionalProperties": false,
       "properties": {
         "step": {
-          "description": "The step this stage fills, such as `extract` or `check`.",
+          "description": "The step this stage fills, such as `extract` or `assess_coverage`.",
           "title": "Step",
           "type": "string",
           "enum": [
             "flagging",
             "extract",
             "rank",
-            "check",
+            "assess_coverage",
             "refute",
             "score",
             "commissions_claims",
-            "commissions_check",
+            "assess_support",
             "commissions_refute"
           ]
         },
         "implementation": {
-          "description": "How to do the step, such as `check.llm_batch`.",
+          "description": "How to do the step, such as `assess_coverage.llm_batch`.",
           "title": "Implementation",
           "type": "string",
           "enum": [
             "extract.llm",
             "rank.llm",
-            "check.llm_batch",
+            "assess_coverage.llm_batch",
             "refute.llm",
             "score.basic",
             "flagging.critical_max",
             "commissions_claims.llm",
-            "commissions_check.llm_quick",
-            "commissions_check.llm_support",
+            "assess_support.llm_quick",
+            "assess_support.llm_support",
             "commissions_refute.llm",
             "commissions_refute.llm_flagged",
             "flagging.critical_unsupported_max"
@@ -56,7 +56,7 @@
         "step",
         "implementation"
       ],
-      "title": "StageSpec",
+      "title": "StageConfig",
       "type": "object",
       "allOf": [
         {
@@ -110,7 +110,7 @@
           "if": {
             "properties": {
               "implementation": {
-                "const": "check.llm_batch"
+                "const": "assess_coverage.llm_batch"
               }
             },
             "required": [
@@ -120,10 +120,10 @@
           "then": {
             "properties": {
               "step": {
-                "const": "check"
+                "const": "assess_coverage"
               },
               "settings": {
-                "$ref": "#/$defs/CheckLLMBatch"
+                "$ref": "#/$defs/AssessCoverageLLMBatch"
               },
               "enabled": {
                 "const": true
@@ -232,7 +232,7 @@
           "if": {
             "properties": {
               "implementation": {
-                "const": "commissions_check.llm_quick"
+                "const": "assess_support.llm_quick"
               }
             },
             "required": [
@@ -242,10 +242,10 @@
           "then": {
             "properties": {
               "step": {
-                "const": "commissions_check"
+                "const": "assess_support"
               },
               "settings": {
-                "$ref": "#/$defs/CommissionsCheckLLMQuick"
+                "$ref": "#/$defs/AssessSupportLLMQuick"
               },
               "enabled": {
                 "const": true
@@ -257,7 +257,7 @@
           "if": {
             "properties": {
               "implementation": {
-                "const": "commissions_check.llm_support"
+                "const": "assess_support.llm_support"
               }
             },
             "required": [
@@ -267,10 +267,10 @@
           "then": {
             "properties": {
               "step": {
-                "const": "commissions_check"
+                "const": "assess_support"
               },
               "settings": {
-                "$ref": "#/$defs/CommissionsCheckLLMSupport"
+                "$ref": "#/$defs/AssessSupportLLMSupport"
               },
               "enabled": {
                 "const": true
@@ -349,7 +349,7 @@
         }
       ]
     },
-    "CheckLLMBatch": {
+    "AssessCoverageLLMBatch": {
       "additionalProperties": false,
       "properties": {
         "model": {
@@ -384,10 +384,10 @@
           "type": "string"
         }
       },
-      "title": "CheckLLMBatch",
+      "title": "AssessCoverageLLMBatch",
       "type": "object"
     },
-    "CommissionsCheckLLMQuick": {
+    "AssessSupportLLMQuick": {
       "additionalProperties": false,
       "properties": {
         "model": {
@@ -422,10 +422,10 @@
           "type": "string"
         }
       },
-      "title": "CommissionsCheckLLMQuick",
+      "title": "AssessSupportLLMQuick",
       "type": "object"
     },
-    "CommissionsCheckLLMSupport": {
+    "AssessSupportLLMSupport": {
       "additionalProperties": false,
       "properties": {
         "model": {
@@ -460,7 +460,7 @@
           "type": "string"
         }
       },
-      "title": "CommissionsCheckLLMSupport",
+      "title": "AssessSupportLLMSupport",
       "type": "object"
     },
     "CommissionsClaimsLLM": {
@@ -541,7 +541,7 @@
     },
     "CommissionsRefuteLLMFlagged": {
       "additionalProperties": false,
-      "description": "Refute as the lean preset measured it: every commission the check found,\nwhatever its severity, goes to the model under the id and plain statement the\nclaims step gave it, so it reads that step too. Clearing works as above.",
+      "description": "Refute as the lean evaluator measured it: every commission the assessment found,\nwhatever its severity, goes to the model under the id and plain statement the\nclaims step gave it, so it reads that step too. Clearing works as above.",
       "properties": {
         "model": {
           "default": "claude-opus-5-5",
@@ -621,7 +621,7 @@
       "properties": {
         "threshold_for_flagging": {
           "default": 0.9,
-          "description": "The highest critical confidence at or above which the summary is flagged.\nOnly meaningful for the pipeline it was calibrated on.",
+          "description": "The highest critical confidence at or above which the summary is flagged.\nOnly meaningful for the evaluator configuration it was calibrated on.",
           "title": "Threshold For Flagging",
           "type": "number"
         }
@@ -634,7 +634,7 @@
       "properties": {
         "threshold_for_flagging": {
           "default": 0.85,
-          "description": "The highest critical confidence at or above which the summary is flagged.\nOnly meaningful for the pipeline it was calibrated on.",
+          "description": "The highest critical confidence at or above which the summary is flagged.\nOnly meaningful for the evaluator configuration it was calibrated on.",
           "title": "Threshold For Flagging",
           "type": "number"
         }
@@ -761,13 +761,13 @@
   "additionalProperties": false,
   "properties": {
     "name": {
-      "description": "The pipeline's name, such as `omission_all_opus`.",
+      "description": "The evaluator's name, such as `omission_all_opus`.",
       "title": "Name",
       "type": "string"
     },
     "description": {
       "default": "",
-      "description": "What the pipeline is for.",
+      "description": "What the evaluator is for.",
       "title": "Description",
       "type": "string"
     },
@@ -781,13 +781,13 @@
         }
       ],
       "default": null,
-      "description": "The domain profile this pipeline is meant for, such as `clinical`.",
+      "description": "The domain profile this evaluator is meant for, such as `clinical`.",
       "title": "Profile"
     },
     "stages": {
       "description": "The stages, in order. A stage may only read steps that come before it.",
       "items": {
-        "$ref": "#/$defs/StageSpec"
+        "$ref": "#/$defs/StageConfig"
       },
       "title": "Stages",
       "type": "array"
@@ -797,6 +797,6 @@
     "name",
     "stages"
   ],
-  "title": "groundline pipeline spec",
+  "title": "groundline evaluator configuration",
   "type": "object"
 }

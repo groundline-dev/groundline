@@ -7,7 +7,7 @@ import time
 from collections.abc import Awaitable, Callable
 
 from groundline_core._core.deadline import raise_if_cancelling
-from groundline_core._core.deadline import remaining as check_remaining
+from groundline_core._core.deadline import remaining as evaluation_remaining
 from groundline_core._core.errors import ModelTimeoutError
 
 logger = logging.getLogger("groundline.retry")
@@ -21,7 +21,7 @@ async def retry_call[T](
     budget_seconds: float,
     base_seconds: float,
     cap_seconds: float,
-    remaining: Callable[[], float] = check_remaining,
+    remaining: Callable[[], float] = evaluation_remaining,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     random: Callable[[], float] = randomness.random,

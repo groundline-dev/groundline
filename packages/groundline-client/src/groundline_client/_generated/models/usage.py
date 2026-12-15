@@ -10,7 +10,7 @@ T = TypeVar("T", bound="Usage")
 
 @_attrs_define
 class Usage:
-    """The model calls a check made, and what they cost.
+    """The model calls an evaluation made, and what they cost.
 
     Attributes:
         calls (int): Model calls made, including any answered from a cache.

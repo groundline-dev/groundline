@@ -1,4 +1,4 @@
-"""Commissions check, lean support: one model call judges every claim from the
+"""Assess support, lean: one model call judges every claim from the
 claims step against the source.
 
 For each claim the model gives a label (supported, unsupported or contradicted), a
@@ -9,7 +9,7 @@ unsupported confidence the threshold for flagging applies to.
 
 Lean, as omission-pipeline measured it: only a contradicted claim needs a quote
 from the source, and that quote must be in the source word for word, or the model
-is asked again. A supported claim's quote, if it gives one, is never checked.
+is asked again. A supported claim's quote, if it gives one, is never verified.
 With no claims there is no call.
 
 The reply's keys (`claims`, `label`, `evidence`, `not_supported_confidence`,
@@ -31,9 +31,9 @@ from groundline_core._core import (
 )
 from groundline_core._evaluators.commissions.models import (
     SUPPORT_VERDICTS,
+    AssessSupportOutput,
     Claim,
     Commission,
-    CommissionsCheckOutput,
     CommissionsClaimsOutput,
 )
 from groundline_core._evaluators.commissions.stages.refute import entries_by_id
@@ -43,9 +43,9 @@ VERDICTS = {"supported": "supported", **SUPPORT_VERDICTS}
 """The verdicts the model may give: the reply calls them labels."""
 
 
-class CommissionsCheckLLMSupport(PromptImplementation):
-    name: ClassVar[str] = "commissions_check.llm_support"
-    step: ClassVar[str] = "commissions_check"
+class AssessSupportLLMSupport(PromptImplementation):
+    name: ClassVar[str] = "assess_support.llm_support"
+    step: ClassVar[str] = "assess_support"
     reads: ClassVar[tuple[str, ...]] = ("commissions_claims",)
     uses: ClassVar[tuple[InputName, ...]] = ("source",)
 
@@ -57,20 +57,22 @@ class CommissionsCheckLLMSupport(PromptImplementation):
     def profile_texts(self) -> tuple[str, ...]:
         return (self.prompt,)
 
-    async def run(self, ctx: StageContext) -> CommissionsCheckOutput:
+    async def run(self, ctx: StageContext) -> AssessSupportOutput:
         claims = ctx.output("commissions_claims", CommissionsClaimsOutput).claims
         if not claims:
-            return CommissionsCheckOutput(commissions=[])
+            return AssessSupportOutput(commissions=[])
         block = "\n".join(f'{c.id}: {c.text}  (note: "{c.quote}")' for c in claims)
         prompt = ctx.fill(ctx.text(self.prompt), claims=block)
         return await self.ask(
-            ctx, prompt, lambda reply: parse_support_check(reply, claims, ctx.source)
+            ctx,
+            prompt,
+            lambda reply: parse_support_assessment(reply, claims, ctx.source),
         )
 
 
-def parse_support_check(
+def parse_support_assessment(
     reply: str, claims: list[Claim], source: str
-) -> CommissionsCheckOutput:
+) -> AssessSupportOutput:
     """The claims the source doesn't support, in the claims' order. Any unusable
     entry, or a missing, unknown or repeated id, is a parse error."""
     entries = entries_by_id(reply, [c.id for c in claims])
@@ -112,4 +114,4 @@ def parse_support_check(
                 evidence_found=evidence_in(evidence, source) if evidence else None,
             )
         )
-    return CommissionsCheckOutput(commissions=commissions)
+    return AssessSupportOutput(commissions=commissions)

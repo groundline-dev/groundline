@@ -1,5 +1,5 @@
 """Commissions claims: one model call lists every claim the summary makes, so the
-support check can judge each against the source.
+support assessment can judge each against the source.
 
 Each claim comes with a short plain statement and the words in the summary that
 make it (verified here). The claims are numbered c1, c2, ... in the order listed.

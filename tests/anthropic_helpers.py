@@ -90,7 +90,7 @@ def use_real_anthropic(
     monkeypatch: pytest.MonkeyPatch, replies: Callable[[str], str | httpx2.Response]
 ) -> list[httpx2.Request]:
     """Like `fake_anthropic`, with a dummy key set and one attempt per call, so
-    an error stops the check at once instead of waiting to retry."""
+    an error stops the evaluation at once instead of waiting to retry."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-not-a-real-key")
     monkeypatch.setenv("GROUNDLINE_MODEL_MAX_ATTEMPTS", "1")
     return fake_anthropic(monkeypatch, replies)

@@ -77,19 +77,19 @@ def _log_to_console() -> None:
 
 def _database_url() -> str | None:
     """The database URL from the settings, warning about anything missing that
-    leaves checks or API-key storage unavailable."""
+    leaves evaluations or API-key storage unavailable."""
     try:
         settings = read_settings(ENV_FILE)
     except SettingsError as error:
         api_logger.warning(
-            "%s%s\nChecks will answer 503 until it's fixed.",
+            "%s%s\nEvaluations will answer 503 until it's fixed.",
             error,
             file_line(error.path),
         )
         return None
     if settings.anthropic_api_key is None:
         api_logger.warning(
-            "ANTHROPIC_API_KEY is not set, so checks will answer 503. "
+            "ANTHROPIC_API_KEY is not set, so evaluations will answer 503. "
             "Copy .env.example to .env and add your key."
         )
     if settings.database_url is None:
@@ -130,7 +130,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
 DESCRIPTION = (
     """
-groundline checks an AI-written summary, such as a clinical note, against the
+groundline evaluates an AI-written summary, such as a clinical note, against the
 source it was written from, such as a consultation transcript. It reports the
 facts the summary leaves out (omissions) and the claims in it the source
 doesn't support (commissions). It is research code, **not for clinical use**,
@@ -140,13 +140,14 @@ and must not be used with real patient data yet.
     + SHORT_DISCLAIMER
     + """
 
-Every check's response carries the full disclaimer in `metadata.disclaimer`:
+Every evaluation's response carries the full disclaimer in `metadata.disclaimer`:
 show it next to the result wherever people read it.
 
 ### Authentication
 
-Both checks need a groundline API key, sent as `Authorization: Bearer gl_...`.
-Create one with `groundline-core keys create`, then use **Authorize** below.
+Both evaluation endpoints need a groundline API key, sent as
+`Authorization: Bearer gl_...`. Create one with `groundline-core keys create`,
+then use **Authorize** below.
 `/health` and `/ready` are public.
 
 The body-byte allowance applies to every HTTP path and method, including public
@@ -157,7 +158,7 @@ routes that do not read a body do not buffer it to check its size.
 
 ### Versions
 
-Both checks are under `/v1`. groundline isn't public yet, so v1 can still
+Both evaluation endpoints are under `/v1`. groundline isn't public yet, so v1 can still
 change in ways that break a caller, such as removing or renaming a field. Once
 the API is public, v1 will only add: new endpoints, or new fields in a
 response. A change that could break a caller, such as removing or renaming a
@@ -178,7 +179,10 @@ app = FastAPI(
     description=DESCRIPTION,
     responses={413: common.FAILURE_RESPONSES[413]},
     openapi_tags=[
-        {"name": "v1", "description": "The checks, version 1. Each needs an API key."}
+        {
+            "name": "v1",
+            "description": "The evaluations, version 1. Each needs an API key.",
+        }
     ],
     lifespan=lifespan,
 )

@@ -29,7 +29,7 @@ ENDS_A_SENTENCE = re.compile(r"[.!?…][\"'”’)\]]*$")
 
 
 def full_disclaimer(profile: DomainProfile | None) -> str:
-    """The disclaimer for a check that used `profile`: the core, with the
+    """The disclaimer for an evaluation that used `profile`: the core, with the
     profile's disclaimer sentence, if it has one, after the opening sentence.
 
     The sentence goes inside one paragraph, so its line breaks become spaces,

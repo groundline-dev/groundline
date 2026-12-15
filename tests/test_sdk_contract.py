@@ -116,8 +116,8 @@ def call_through_client(
 
 
 @dataclass(frozen=True)
-class CheckCase:
-    """One check endpoint as the SDK calls it, with a model script that flags
+class EvaluationCase:
+    """One evaluation endpoint as the SDK calls it, with a model script that flags
     the summary and one that doesn't."""
 
     method: str
@@ -125,37 +125,35 @@ class CheckCase:
     """Builds the request from a source text, paired with the fixed summary."""
     flagged_script: Callable[[], Callable[[str], str]]
     not_flagged_script: Callable[[], Callable[[str], str]]
-    pipeline: str
+    evaluator: str
     flagged_finding_count: int
     not_flagged_finding_count: int
 
 
-CHECK_CASES = [
+EVALUATION_CASES = [
     pytest.param(
-        CheckCase(
+        EvaluationCase(
             method="evaluate_omissions",
             request_for=lambda source: OmissionsRequest(source=source, summary=SUMMARY),
             flagged_script=flagged_script,
             not_flagged_script=not_flagged_script,
-            pipeline="omission_all_opus",
+            evaluator="omission_all_opus",
             flagged_finding_count=3,
             not_flagged_finding_count=2,
         ),
         id="omissions",
     ),
     pytest.param(
-        CheckCase(
+        EvaluationCase(
             method="evaluate_commissions",
             request_for=lambda source: CommissionsRequest(
                 source=source, summary=COMMISSION_SUMMARY
             ),
             flagged_script=lambda: CommissionScript(
-                commissions_check=issues_reply(DOSE_ISSUE, EXAM_ISSUE)
+                assess_support=issues_reply(DOSE_ISSUE, EXAM_ISSUE)
             ),
-            not_flagged_script=lambda: CommissionScript(
-                commissions_check=issues_reply()
-            ),
-            pipeline="commission_quick",
+            not_flagged_script=lambda: CommissionScript(assess_support=issues_reply()),
+            evaluator="commission_quick",
             flagged_finding_count=2,
             not_flagged_finding_count=0,
         ),
@@ -166,10 +164,10 @@ CHECK_CASES = [
 BOTH_WAYS = pytest.mark.parametrize("is_async", [False, True], ids=["sync", "async"])
 
 
-@pytest.mark.parametrize("check", CHECK_CASES)
+@pytest.mark.parametrize("check", EVALUATION_CASES)
 @BOTH_WAYS
 def test_a_flagged_summary_comes_back_as_a_result(
-    check: CheckCase,
+    check: EvaluationCase,
     is_async: bool,
     api_url: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -184,16 +182,16 @@ def test_a_flagged_summary_comes_back_as_a_result(
     assert result.score < 0.5
     assert len(result.findings) == check.flagged_finding_count
     assert result.findings[0].statement
-    assert result.metadata.pipeline == check.pipeline
+    assert result.metadata.evaluator == check.evaluator
     assert result.metadata.flagging.highest_critical_confidence > 0
     assert result.metadata.usage.calls == len(sent) > 0
     assert result.metadata.disclaimer == clinical_disclaimer()
 
 
-@pytest.mark.parametrize("check", CHECK_CASES)
+@pytest.mark.parametrize("check", EVALUATION_CASES)
 @BOTH_WAYS
 def test_a_summary_that_is_not_flagged_comes_back_as_a_result(
-    check: CheckCase,
+    check: EvaluationCase,
     is_async: bool,
     api_url: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -230,10 +228,10 @@ def test_ready_raises_a_server_error_when_the_database_is_down(
     assert raised.value.status_code == 503
 
 
-@pytest.mark.parametrize("check", CHECK_CASES)
+@pytest.mark.parametrize("check", EVALUATION_CASES)
 @BOTH_WAYS
 def test_a_wrong_api_key_raises_an_authentication_error_before_any_model_call(
-    check: CheckCase,
+    check: EvaluationCase,
     is_async: bool,
     api_url: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -253,10 +251,10 @@ def test_a_wrong_api_key_raises_an_authentication_error_before_any_model_call(
     assert sent == []
 
 
-@pytest.mark.parametrize("check", CHECK_CASES)
+@pytest.mark.parametrize("check", EVALUATION_CASES)
 @BOTH_WAYS
 def test_a_blank_source_raises_an_invalid_request_error_that_says_where(
-    check: CheckCase,
+    check: EvaluationCase,
     is_async: bool,
     api_url: str,
     monkeypatch: pytest.MonkeyPatch,

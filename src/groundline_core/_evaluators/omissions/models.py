@@ -1,4 +1,4 @@
-"""The omission check's data: facts, verdicts, and each step's output."""
+"""Omission detection's data: facts, verdicts, and each step's output."""
 
 from typing import Literal
 
@@ -77,14 +77,14 @@ class RankOutput(Frozen):
     """In rank order: by severity, then the order the model listed them."""
 
 
-class CheckOutput(Frozen):
+class AssessCoverageOutput(Frozen):
     verdicts: list[Verdict]
     """In rank order."""
 
 
 class RefuteOutput(Frozen):
     verdicts: list[Verdict]
-    """The check's verdicts after refute; refute can only clear a flag."""
+    """The assessment's verdicts after refute; refute can only clear a flag."""
     log: list[RefuteEntry]
 
 

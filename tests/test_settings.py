@@ -9,7 +9,7 @@ from groundline_core._settings import (
     Settings,
     SettingsError,
     anthropic_key,
-    read_check_settings,
+    read_evaluation_settings,
     read_model_settings,
     read_settings,
 )
@@ -276,7 +276,7 @@ def test_a_dotenv_url_follows_the_postgres_port(port_line: str, port: str):
     assert f"@localhost:{port}/" in url.get_secret_value()
 
 
-OPERATOR_DEFAULTS = {"check_timeout_seconds": 120, "model_max_attempts": 3}
+OPERATOR_DEFAULTS = {"evaluation_timeout_seconds": 120, "model_max_attempts": 3}
 INTERNAL_LIMITS = (
     "db_auth_timeout_seconds",
     "db_connect_timeout_seconds",
@@ -298,7 +298,7 @@ def test_retry_and_timeout_defaults():
         assert getattr(settings, name) == default
 
 
-@pytest.mark.parametrize("name", ["check_timeout_seconds", "model_max_attempts"])
+@pytest.mark.parametrize("name", ["evaluation_timeout_seconds", "model_max_attempts"])
 def test_retry_and_timeout_settings_can_be_overridden(
     name: str, monkeypatch: pytest.MonkeyPatch
 ):
@@ -306,7 +306,7 @@ def test_retry_and_timeout_settings_can_be_overridden(
     assert getattr(Settings(), name, None) == 2
 
 
-@pytest.mark.parametrize("name", ["check_timeout_seconds", "model_max_attempts"])
+@pytest.mark.parametrize("name", ["evaluation_timeout_seconds", "model_max_attempts"])
 @pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "nonsense"])
 def test_retry_and_timeout_settings_reject_unbounded_or_invalid_values(
     name: str, value: str, monkeypatch: pytest.MonkeyPatch
@@ -337,10 +337,10 @@ def test_copying_env_example_preserves_application_timeout_defaults():
 def test_timeout_override_can_use_dotenv_or_environment(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    Path(".env").write_text("GROUNDLINE_CHECK_TIMEOUT_SECONDS=30\n")
-    assert read_settings(ENV_FILE).check_timeout_seconds == 30
-    monkeypatch.setenv("GROUNDLINE_CHECK_TIMEOUT_SECONDS", "60")
-    assert read_settings(ENV_FILE).check_timeout_seconds == 60
+    Path(".env").write_text("GROUNDLINE_EVALUATION_TIMEOUT_SECONDS=30\n")
+    assert read_settings(ENV_FILE).evaluation_timeout_seconds == 30
+    monkeypatch.setenv("GROUNDLINE_EVALUATION_TIMEOUT_SECONDS", "60")
+    assert read_settings(ENV_FILE).evaluation_timeout_seconds == 60
 
 
 def test_internal_limits_ignore_environment_and_dotenv(
@@ -361,14 +361,14 @@ def test_internal_limits_ignore_environment_and_dotenv(
 
 def test_timing_policies_read_only_the_selected_env_file():
     Path(".env").write_text(
-        "GROUNDLINE_CHECK_TIMEOUT_SECONDS=invalid\n"
+        "GROUNDLINE_EVALUATION_TIMEOUT_SECONDS=invalid\n"
         "GROUNDLINE_MODEL_MAX_ATTEMPTS=invalid\n"
     )
     Path("chosen.env").write_text(
-        "GROUNDLINE_CHECK_TIMEOUT_SECONDS=30\nGROUNDLINE_MODEL_MAX_ATTEMPTS=2\n"
+        "GROUNDLINE_EVALUATION_TIMEOUT_SECONDS=30\nGROUNDLINE_MODEL_MAX_ATTEMPTS=2\n"
     )
 
-    assert read_check_settings().check_timeout_seconds == 120
+    assert read_evaluation_settings().evaluation_timeout_seconds == 120
     assert read_model_settings().model_max_attempts == 3
-    assert read_check_settings("chosen.env").check_timeout_seconds == 30
+    assert read_evaluation_settings("chosen.env").evaluation_timeout_seconds == 30
     assert read_model_settings("chosen.env").model_max_attempts == 2

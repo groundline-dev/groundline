@@ -5,9 +5,9 @@ source. A commission is cleared only when the model says the source supports the
 claim and quotes a passage that really is in the source. Nothing is ever made
 worse. With nothing to send there is no call.
 
-`commissions_refute.llm` (the quick preset's, switched off there) sends only the
+`commissions_refute.llm` (the quick evaluator's, switched off there) sends only the
 critical commissions, renumbered q1, q2, ...: the others are left alone, since only
-critical ones affect flagging. `commissions_refute.llm_flagged` (the lean preset's)
+critical ones affect flagging. `commissions_refute.llm_flagged` (the lean evaluator's)
 sends every commission under the id and statement the claims step gave it, as
 omission-pipeline's reverse pipeline does.
 """
@@ -27,9 +27,9 @@ from groundline_core._core import (
     stripped,
 )
 from groundline_core._evaluators.commissions.models import (
+    AssessSupportOutput,
     ClearedCommission,
     Commission,
-    CommissionsCheckOutput,
     CommissionsClaimsOutput,
     CommissionsRefuteOutput,
 )
@@ -38,7 +38,7 @@ from groundline_core._evaluators.commissions.models import (
 class CommissionsRefuteLLM(PromptImplementation):
     name: ClassVar[str] = "commissions_refute.llm"
     step: ClassVar[str] = "commissions_refute"
-    reads: ClassVar[tuple[str, ...]] = ("commissions_check",)
+    reads: ClassVar[tuple[str, ...]] = ("assess_support",)
     uses: ClassVar[tuple[InputName, ...]] = ("source",)
     can_disable: ClassVar[bool] = True
 
@@ -53,7 +53,7 @@ class CommissionsRefuteLLM(PromptImplementation):
         return (self.prompt,)
 
     async def run(self, ctx: StageContext) -> CommissionsRefuteOutput:
-        found = ctx.output("commissions_check", CommissionsCheckOutput).commissions
+        found = ctx.output("assess_support", AssessSupportOutput).commissions
         critical = [c for c in found if c.severity == "critical"]
         if not critical:
             return CommissionsRefuteOutput(commissions=found, cleared=[])
@@ -94,21 +94,21 @@ class CommissionsRefuteLLM(PromptImplementation):
         return apply_support(found, sent, support)
 
     def passthrough(self, ctx: StageContext) -> CommissionsRefuteOutput:
-        found = ctx.output("commissions_check", CommissionsCheckOutput).commissions
+        found = ctx.output("assess_support", AssessSupportOutput).commissions
         return CommissionsRefuteOutput(commissions=found, cleared=[])
 
 
 class CommissionsRefuteLLMFlagged(CommissionsRefuteLLM):
-    """Refute as the lean preset measured it: every commission the check found,
+    """Refute as the lean evaluator measured it: every commission the assessment found,
     whatever its severity, goes to the model under the id and plain statement the
     claims step gave it, so it reads that step too. Clearing works as above."""
 
     name: ClassVar[str] = "commissions_refute.llm_flagged"
-    reads: ClassVar[tuple[str, ...]] = ("commissions_claims", "commissions_check")
-    # Only the support check keeps the claims step's ids; the quick check
+    reads: ClassVar[tuple[str, ...]] = ("commissions_claims", "assess_support")
+    # Only the support assessment keeps the claims step's ids; the quick assessment
     # numbers its own.
     works_with: ClassVar[dict[str, tuple[str, ...]]] = {
-        "commissions_check": ("commissions_check.llm_support",)
+        "assess_support": ("assess_support.llm_support",)
     }
 
     model: str = "claude-opus-5-5"
@@ -117,7 +117,7 @@ class CommissionsRefuteLLMFlagged(CommissionsRefuteLLM):
     """How much effort the model spends: low, medium, high, xhigh or max."""
 
     async def run(self, ctx: StageContext) -> CommissionsRefuteOutput:
-        found = ctx.output("commissions_check", CommissionsCheckOutput).commissions
+        found = ctx.output("assess_support", AssessSupportOutput).commissions
         if not found:
             return self.passthrough(ctx)
 

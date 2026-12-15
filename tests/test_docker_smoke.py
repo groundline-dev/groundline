@@ -38,13 +38,13 @@ def test_smoke_scripts_work_through_real_routes_settings_and_sdk(
     model_service: smoke.MockAnthropic,
     http: TestClient,
 ):
-    for endpoint, preset, extra in smoke.CHECKS:
+    for endpoint, evaluator, extra in smoke.CHECKS:
         response = http.post(
             f"/v1/{endpoint}",
             json={"source": smoke.SOURCE, "summary": smoke.SUMMARY, **extra},
         )
         assert response.status_code == 200, response.text
-        smoke.verify_evaluation(endpoint, preset, response.json())
+        smoke.verify_evaluation(endpoint, evaluator, response.json())
 
     status, body = smoke.request(
         "GET", f"http://127.0.0.1:{model_service.server_port}/requests", {}, None

@@ -241,7 +241,7 @@ def test_the_live_smoke_test_stops_first_without_the_anthropic_parameter(
     assert not any(path == "/v1/commissions" for _, path in app.requests)
 
 
-def test_the_live_smoke_test_sends_the_test_key_with_its_commission_check(
+def test_the_live_smoke_test_sends_the_test_key_with_its_commission_evaluation(
     app: FakeApp, tmp_path: Path
 ):
     """Commission checks need an API key, like omission checks."""

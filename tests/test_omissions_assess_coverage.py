@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 
 from groundline_core._core import ModelFailureError
-from groundline_core._evaluators.omissions.models import CheckOutput, Verdict
+from groundline_core._evaluators.omissions.models import AssessCoverageOutput, Verdict
 from tests.omission_helpers import (
     CHECK,
     EXTRACT,
@@ -13,7 +13,7 @@ from tests.omission_helpers import (
     RANKED,
     SUMMARY,
     Script,
-    check_reply,
+    assess_coverage_reply,
     run,
 )
 
@@ -21,25 +21,31 @@ STAGES = [EXTRACT, RANK, CHECK]
 
 
 def verdicts(check: str | list[str]) -> list[Verdict]:
-    result, _ = run(STAGES, Script(extract=EXTRACTED, rank=RANKED, check=check))
-    return result.output("check", CheckOutput).verdicts
+    result, _ = run(
+        STAGES, Script(extract=EXTRACTED, rank=RANKED, assess_coverage=check)
+    )
+    return result.output("assess_coverage", AssessCoverageOutput).verdicts
 
 
 def test_makes_one_call_and_keeps_rank_order():
-    script = Script(extract=EXTRACTED, rank=RANKED, check=check_reply())
+    script = Script(
+        extract=EXTRACTED, rank=RANKED, assess_coverage=assess_coverage_reply()
+    )
     result, _ = run(STAGES, script)
 
-    assert len(script.prompts["check"]) == 1
-    out = result.output("check", CheckOutput).verdicts
+    assert len(script.prompts["assess_coverage"]) == 1
+    out = result.output("assess_coverage", AssessCoverageOutput).verdicts
     assert [v.fact_id for v in out] == ["f3", "f1", "f2"]
     assert [v.label for v in out] == ["present", "partial", "absent"]
 
 
 def test_prompt_has_the_summary_and_every_fact_in_rank_order():
-    script = Script(extract=EXTRACTED, rank=RANKED, check=check_reply())
+    script = Script(
+        extract=EXTRACTED, rank=RANKED, assess_coverage=assess_coverage_reply()
+    )
     run(STAGES, script)
 
-    (prompt,) = script.prompts["check"]
+    (prompt,) = script.prompts["assess_coverage"]
     assert SUMMARY in prompt
     assert (
         "<facts>\nf3: Motrin 600 mg every 6 hours for a week.\n"
@@ -49,13 +55,16 @@ def test_prompt_has_the_summary_and_every_fact_in_rank_order():
 
 
 def test_uses_medium_effort_by_default():
-    _, client = run(STAGES, Script(extract=EXTRACTED, rank=RANKED, check=check_reply()))
+    _, client = run(
+        STAGES,
+        Script(extract=EXTRACTED, rank=RANKED, assess_coverage=assess_coverage_reply()),
+    )
 
     assert client.requests[-1].effort == "medium"
 
 
 def test_confidence_becomes_the_score_and_quotes_are_verified():
-    out = verdicts(check_reply())
+    out = verdicts(assess_coverage_reply())
 
     assert [v.score for v in out] == [0.05, 0.6, 0.95]
     assert out[0].quote_found is True
@@ -63,7 +72,7 @@ def test_confidence_becomes_the_score_and_quotes_are_verified():
 
 
 def test_a_reply_missing_a_fact_is_retried_then_fails():
-    short = json.loads(check_reply())
+    short = json.loads(assess_coverage_reply())
     short["facts"] = short["facts"][:2]
 
     with pytest.raises(ModelFailureError, match="no verdict for f2"):
@@ -73,11 +82,11 @@ def test_a_reply_missing_a_fact_is_retried_then_fails():
 @pytest.mark.parametrize("bad", [-1, 101, "high", None, True])
 def test_confidence_must_be_0_to_100(bad: Any):
     with pytest.raises(ModelFailureError, match="missing_confidence"):
-        verdicts([check_reply({"f1": bad})] * 2)
+        verdicts([assess_coverage_reply({"f1": bad})] * 2)
 
 
 def test_a_present_or_partial_verdict_needs_a_quote():
-    reply = json.loads(check_reply())
+    reply = json.loads(assess_coverage_reply())
     reply["facts"][0]["quote"] = None
 
     with pytest.raises(

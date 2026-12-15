@@ -1,28 +1,28 @@
-"""Presenting an omission check: a terminal report."""
+"""Presenting omission detection: a terminal report."""
 
 from groundline_core._evaluators.omissions.models import ScoreOutput
 from groundline_core._evaluators.report import (
     cost_line,
+    evaluator_line,
     number,
-    pipeline_line,
     result_line,
     row,
     score_text,
 )
 from groundline_core._result import EvaluationResult
 
-LABEL_WIDTH = 17
+LABEL_WIDTH = 20
 
 
 def render_report(
     result: EvaluationResult, *, source: str, summary: str, seconds: float
 ) -> str:
-    # The quote and evidence checks aren't in the result's fields.
+    # What could not be verified isn't in the result's fields.
     score = result.run.output("score", ScoreOutput)
 
     lines = [
-        _row("Omission check", f"{source} · {summary}"),
-        _row("Pipeline", pipeline_line(result)),
+        _row("Omission detection", f"{source} · {summary}"),
+        _row("Evaluator", evaluator_line(result)),
         _row("Result", result_line(result)),
         _row("Omission score", score_text(result)),
     ]
@@ -41,11 +41,13 @@ def render_report(
     else:
         lines.append("  none")
 
-    checks: list[str] = []
+    not_verified: list[str] = []
     if score.quote_not_found:
-        checks.append("quote not found in summary: " + ", ".join(score.quote_not_found))
+        not_verified.append(
+            "quote not found in summary: " + ", ".join(score.quote_not_found)
+        )
     if score.evidence_not_found:
-        checks.append(
+        not_verified.append(
             "evidence not found in source: " + ", ".join(score.evidence_not_found)
         )
 
@@ -56,8 +58,8 @@ def render_report(
             f"{counts.total} facts: {counts.present} present · "
             f"{counts.partial} partial · {counts.absent} absent",
         ]
-    if checks:
-        lines.append(_row("Checks", " · ".join(checks)))
+    if not_verified:
+        lines.append(_row("Not verified", " · ".join(not_verified)))
     lines.append(_row("Cost", cost_line(result, seconds)))
     return "\n".join(lines)
 

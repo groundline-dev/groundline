@@ -9,23 +9,23 @@ import asyncio
 import os
 
 from groundline_core import (
-    DEFAULT_COMMISSIONS_PRESET,
-    DEFAULT_PRESET,
-    CommissionPreset,
+    DEFAULT_COMMISSIONS_EVALUATOR,
+    DEFAULT_OMISSIONS_EVALUATOR,
+    CommissionEvaluator,
     Counts,
+    ErrorType,
     EvaluationResult,
-    EvaluationType,
+    EvaluatorConfig,
     Finding,
     Flagging,
     ModelClient,
     ModelReply,
-    PipelineSpec,
     Severity,
     Usage,
-    builtin_presets,
+    builtin_evaluators,
     evaluate,
     evaluate_sync,
-    load_preset,
+    load_builtin_config,
 )
 
 
@@ -93,11 +93,11 @@ def describe_usage(usage: Usage) -> str:
 
 
 def describe(result: EvaluationResult) -> list[str]:
-    check: EvaluationType = result.evaluation_type
-    validated: str | None = result.validated_preset
+    check: ErrorType = result.detects
+    validated: str | None = result.matching_builtin_evaluator
     profile: str | None = result.profile
     lines = [
-        f"{check} check by {result.pipeline} ({profile}, {validated})",
+        f"{check} check by {result.evaluator} ({profile}, {validated})",
         f"flagged: {result.flagged}, score {result.score:.2f}",
         describe_flagging(result.flagging),
         describe_counts(result.counts),
@@ -109,21 +109,24 @@ def describe(result: EvaluationResult) -> list[str]:
     return lines
 
 
-def commission_check(preset: CommissionPreset) -> PipelineSpec:
-    return load_preset(preset)
+def commission_check(evaluator: CommissionEvaluator) -> EvaluatorConfig:
+    return load_builtin_config(evaluator)
 
 
 async def check_in_async_code(
     source: str, summary: str, client: ModelClient
 ) -> EvaluationResult:
     return await evaluate(
-        source, summary, spec=load_preset(DEFAULT_PRESET), client=client
+        source,
+        summary,
+        config=load_builtin_config(DEFAULT_OMISSIONS_EVALUATOR),
+        client=client,
     )
 
 
 def main() -> None:
-    presets: list[str] = builtin_presets()
-    print(presets)
+    evaluators: list[str] = builtin_evaluators()
+    print(evaluators)
 
     client: ModelClient = CannedModelClient("{}")
     omissions = asyncio.run(check_in_async_code("source", "summary", client))
@@ -132,13 +135,13 @@ def main() -> None:
     lean = evaluate_sync(
         "source",
         "summary",
-        spec=commission_check("commission_reverse_lean"),
+        config=commission_check("commission_reverse_lean"),
         client=client,
     )
     quick = evaluate_sync(
         "source",
         "summary",
-        spec=load_preset(DEFAULT_COMMISSIONS_PRESET),
+        config=load_builtin_config(DEFAULT_COMMISSIONS_EVALUATOR),
         anthropic_api_key=os.environ["MY_APP_ANTHROPIC_KEY"],
     )
     for result in (lean, quick):

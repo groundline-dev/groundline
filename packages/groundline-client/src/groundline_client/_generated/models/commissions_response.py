@@ -24,7 +24,7 @@ T = TypeVar("T", bound="CommissionsResponse")
 class CommissionsResponse:
     """
     Attributes:
-        evaluation_type (Literal['commissions']): Which check made this response: `omissions` or `commissions`.
+        detects (Literal['commissions']): Which kind of detection made this response: `omissions` or `commissions`.
         flagged (bool): Whether the highest critical confidence reached the threshold for flagging.
         score (float): From 0 to 1. Higher is better. A score below 0.5 means the summary is
             flagged, and a summary passes at 0.5 or above; the flag is exactly
@@ -36,11 +36,12 @@ class CommissionsResponse:
         findings (list[Finding]): The claims in the summary that the source doesn't support, most important
             first.
         counts (Counts | None): How many of the source's facts the summary records, fully, partly or not at
-            all. Null for a check that doesn't count facts, such as the commission check.
+            all. Null for an evaluator that doesn't count facts, such as the commission
+            evaluator.
         metadata (CommissionsMetadata):
     """
 
-    evaluation_type: Literal["commissions"]
+    detects: Literal["commissions"]
     flagged: bool
     score: float
     findings: list[Finding]
@@ -50,7 +51,7 @@ class CommissionsResponse:
     def to_dict(self) -> dict[str, Any]:
         from ..models.counts import Counts  # noqa: PLC0415
 
-        evaluation_type = self.evaluation_type
+        detects = self.detects
 
         flagged = self.flagged
 
@@ -73,7 +74,7 @@ class CommissionsResponse:
 
         field_dict.update(
             {
-                "evaluation_type": evaluation_type,
+                "detects": detects,
                 "flagged": flagged,
                 "score": score,
                 "findings": findings,
@@ -91,11 +92,9 @@ class CommissionsResponse:
         from ..models.finding import Finding  # noqa: PLC0415
 
         d = dict(src_dict)
-        evaluation_type = cast(Literal["commissions"], d.pop("evaluation_type"))
-        if evaluation_type != "commissions":
-            raise ValueError(
-                f"evaluation_type must match const 'commissions', got '{evaluation_type}'"
-            )
+        detects = cast(Literal["commissions"], d.pop("detects"))
+        if detects != "commissions":
+            raise ValueError(f"detects must match const 'commissions', got '{detects}'")
 
         flagged = d.pop("flagged")
 
@@ -126,7 +125,7 @@ class CommissionsResponse:
         metadata = CommissionsMetadata.from_dict(d.pop("metadata"))
 
         commissions_response = cls(
-            evaluation_type=evaluation_type,
+            detects=detects,
             flagged=flagged,
             score=score,
             findings=findings,

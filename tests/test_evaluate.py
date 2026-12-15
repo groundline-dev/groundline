@@ -6,20 +6,20 @@ import pytest
 
 from groundline_core import (
     EvaluationResult,
-    builtin_presets,
+    builtin_evaluators,
     evaluate,
     evaluate_sync,
-    load_preset,
+    load_builtin_config,
 )
 from groundline_core._core import (
     DomainProfile,
-    PipelineSpec,
-    SpecError,
-    StageSpec,
-    load_spec,
+    EvaluatorConfig,
+    EvaluatorConfigError,
+    StageConfig,
+    load_evaluator_config,
     with_settings,
 )
-from groundline_core._core.deadline import check_deadline
+from groundline_core._core.deadline import evaluation_deadline
 from groundline_core._disclaimer import full_disclaimer
 from groundline_core._evaluators.models import FlaggingOutput
 from groundline_core._evaluators.omissions.models import ScoreOutput
@@ -33,79 +33,84 @@ from tests.omission_helpers import (
     SOURCE,
     SUMMARY,
     Script,
-    check_reply,
+    assess_coverage_reply,
     flagged_script,
     refute_reply,
 )
 
-PRESET = load_preset("omission_all_opus")
+CONFIG = load_builtin_config("omission_all_opus")
 
 
 def script() -> Script:
     return Script(
         extract=EXTRACTED,
         rank=RANKED,
-        check=check_reply(),
+        assess_coverage=assess_coverage_reply(),
         refute=refute_reply(("f1", "no", None), ("f2", "no", None)),
     )
 
 
 def run(
-    spec: PipelineSpec = PRESET, profile: DomainProfile | None = None
+    config: EvaluatorConfig = CONFIG, profile: DomainProfile | None = None
 ) -> EvaluationResult:
     return asyncio.run(
         evaluate(
-            SOURCE, SUMMARY, spec=spec, profile=profile, client=FakeClient(script())
+            SOURCE, SUMMARY, config=config, profile=profile, client=FakeClient(script())
         )
     )
 
 
-# --- the preset ---------------------------------------------------------------
+# --- the evaluator ---------------------------------------------------------------
 
 
-def test_the_all_opus_preset_is_built_in():
-    assert "omission_all_opus" in builtin_presets()
-    assert PRESET.profile == "clinical"
-    assert [s.step for s in PRESET.stages] == [
+def test_the_all_opus_evaluator_is_built_in():
+    assert "omission_all_opus" in builtin_evaluators()
+    assert CONFIG.profile == "clinical"
+    assert [s.step for s in CONFIG.stages] == [
         "extract",
         "rank",
-        "check",
+        "assess_coverage",
         "refute",
         "score",
         "flagging",
     ]
 
 
-def test_an_unknown_preset_is_a_spec_error():
-    with pytest.raises(SpecError, match="no built-in preset 'fastest'"):
-        load_preset("fastest")
+def test_an_unknown_evaluator_is_a_config_error():
+    with pytest.raises(EvaluatorConfigError, match="no built-in evaluator 'fastest'"):
+        load_builtin_config("fastest")
 
 
 @pytest.mark.parametrize(
     "name", ["../profiles/clinical/profile", "/etc/hosts", "omission_all_opus.yaml"]
 )
-def test_a_preset_name_is_never_used_as_a_path(name: str):
-    with pytest.raises(SpecError, match="no built-in preset"):
-        load_preset(name)
+def test_an_evaluator_name_is_never_used_as_a_path(name: str):
+    with pytest.raises(EvaluatorConfigError, match="no built-in evaluator"):
+        load_builtin_config(name)
 
 
 # --- evaluate -----------------------------------------------------------------
 
 
-def test_runs_the_preset_by_default():
+def test_runs_the_evaluator_by_default():
     result = asyncio.run(evaluate(SOURCE, SUMMARY, client=FakeClient(script())))
 
-    assert result.pipeline == "omission_all_opus"
+    assert result.evaluator == "omission_all_opus"
     assert result.profile == "clinical"
     assert result.run.output("score", ScoreOutput).total == 3
     assert result.run.output("flagging", FlaggingOutput).flagged is False
-    assert [c.step for c in result.run.calls] == ["extract", "rank", "check", "refute"]
+    assert [c.step for c in result.run.calls] == [
+        "extract",
+        "rank",
+        "assess_coverage",
+        "refute",
+    ]
 
 
-def test_the_result_reports_the_omission_check_without_stage_outputs():
+def test_the_result_reports_the_omission_evaluation_without_stage_outputs():
     result = asyncio.run(evaluate(SOURCE, SUMMARY, client=FakeClient(flagged_script())))
 
-    assert result.evaluation_type == "omissions"
+    assert result.detects == "omissions"
     assert result.flagged is True
     assert result.score == pytest.approx(0.25)
     assert result.flagging.model_dump() == {
@@ -137,12 +142,12 @@ def test_the_result_reports_the_omission_check_without_stage_outputs():
     "case, expected",
     [
         ("without its flagging step", "flagging"),
-        ("without one of its check's steps", "the omission check's rank step"),
-        ("with both checks' steps", "both checks"),
-        ("with no check's steps", "flagging"),
+        ("without one of its detection's steps", "the omission detection's rank step"),
+        ("with the steps of both kinds", "both kinds of detection"),
+        ("with no detection's steps", "flagging"),
     ],
 )
-def test_a_spec_that_is_not_one_full_check_fails_before_the_key_lookup(
+def test_a_config_that_is_not_one_complete_detection_fails_before_the_key_lookup(
     case: str, expected: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
     # With no key anywhere, reaching the key lookup would raise MissingAPIKeyError.
@@ -150,56 +155,56 @@ def test_a_spec_that_is_not_one_full_check_fails_before_the_key_lookup(
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     registry = None
     if case == "without its flagging step":
-        spec = PRESET.model_copy(
-            update={"stages": [s for s in PRESET.stages if s.step != "flagging"]}
+        config = CONFIG.model_copy(
+            update={"stages": [s for s in CONFIG.stages if s.step != "flagging"]}
         )
-    elif case == "without one of its check's steps":
-        spec = PRESET.model_copy(
-            update={"stages": [s for s in PRESET.stages if s.step != "rank"]}
+    elif case == "without one of its detection's steps":
+        config = CONFIG.model_copy(
+            update={"stages": [s for s in CONFIG.stages if s.step != "rank"]}
         )
-    elif case == "with both checks' steps":
-        omissions = [s for s in PRESET.stages if s.step != "flagging"]
-        commissions = load_preset("commission_quick").stages
-        spec = PRESET.model_copy(update={"stages": [*omissions, *commissions]})
+    elif case == "with the steps of both kinds":
+        omissions = [s for s in CONFIG.stages if s.step != "flagging"]
+        commissions = load_builtin_config("commission_quick").stages
+        config = CONFIG.model_copy(update={"stages": [*omissions, *commissions]})
     else:
-        spec = PipelineSpec(
+        config = EvaluatorConfig(
             name="no-models",
-            stages=[StageSpec(step="upper", implementation="upper.basic")],
+            stages=[StageConfig(step="upper", implementation="upper.basic")],
         )
         registry = make_registry()
 
-    with pytest.raises(SpecError) as error:
-        asyncio.run(evaluate(SOURCE, SUMMARY, spec=spec, registry=registry))
+    with pytest.raises(EvaluatorConfigError) as error:
+        asyncio.run(evaluate(SOURCE, SUMMARY, config=config, registry=registry))
 
     message = str(error.value)
-    assert spec.name in message, message
+    assert config.name in message, message
     assert expected in message, message
 
 
-def test_the_unchanged_preset_is_recognized_as_validated():
+def test_the_unchanged_evaluator_is_recognized_as_a_built_in_evaluator():
     result = run()
 
-    assert result.validated_preset == "omission_all_opus"
+    assert result.matching_builtin_evaluator == "omission_all_opus"
     assert result.warnings == []
 
 
-def test_the_preset_flags_at_ninety_percent():
-    flagging = next(stage for stage in PRESET.stages if stage.step == "flagging")
+def test_the_evaluator_flags_at_ninety_percent():
+    flagging = next(stage for stage in CONFIG.stages if stage.step == "flagging")
 
     assert flagging.settings == {"threshold_for_flagging": 0.90}
 
 
-def test_changing_the_threshold_for_flagging_is_not_the_validated_preset():
-    result = run(with_settings(PRESET, "flagging", threshold_for_flagging=0.8))
+def test_changing_the_threshold_for_flagging_is_not_the_matching_builtin_evaluator():
+    result = run(with_settings(CONFIG, "flagging", threshold_for_flagging=0.8))
 
-    assert result.validated_preset is None
+    assert result.matching_builtin_evaluator is None
     assert result.warnings == []
 
 
-def test_changing_a_setting_is_not_the_validated_preset_and_warns_about_the_threshold():
-    result = run(with_settings(PRESET, "check", effort="high"))
+def test_changing_a_setting_matches_no_built_in_evaluator_and_warns_on_the_threshold():
+    result = run(with_settings(CONFIG, "assess_coverage", effort="high"))
 
-    assert result.validated_preset is None
+    assert result.matching_builtin_evaluator is None
     assert result.warnings == [
         "the flagging step's threshold_for_flagging was calibrated for "
         "omission_all_opus, "
@@ -207,25 +212,25 @@ def test_changing_a_setting_is_not_the_validated_preset_and_warns_about_the_thre
     ]
 
 
-def test_a_new_threshold_on_a_changed_pipeline_does_not_warn():
-    spec = with_settings(PRESET, "check", effort="high")
-    spec = with_settings(spec, "flagging", threshold_for_flagging=0.8)
+def test_a_new_threshold_on_a_changed_config_does_not_warn():
+    config = with_settings(CONFIG, "assess_coverage", effort="high")
+    config = with_settings(config, "flagging", threshold_for_flagging=0.8)
 
-    assert run(spec).warnings == []
+    assert run(config).warnings == []
 
 
-def test_an_edited_profile_text_is_not_the_validated_preset():
+def test_an_edited_profile_text_is_not_the_matching_builtin_evaluator():
     clinical = load_builtin_profile("clinical")
     texts = {**clinical.texts, "severity_v1": clinical.texts["severity_v1"] + "\n"}
     edited = clinical.model_copy(update={"texts": texts})
 
-    assert run(profile=edited).validated_preset is None
+    assert run(profile=edited).matching_builtin_evaluator is None
 
 
-def test_an_identical_profile_under_another_name_is_still_validated():
+def test_an_identical_profile_under_another_name_is_still_a_built_in_evaluator():
     renamed = load_builtin_profile("clinical").model_copy(update={"name": "my-copy"})
 
-    assert run(profile=renamed).validated_preset == "omission_all_opus"
+    assert run(profile=renamed).matching_builtin_evaluator == "omission_all_opus"
 
 
 def test_the_result_carries_the_disclaimer_with_its_profiles_sentence():
@@ -251,22 +256,22 @@ def test_a_result_built_without_a_disclaimer_carries_the_core():
     assert built.disclaimer == full_disclaimer(None)
 
 
-def test_a_changed_disclaimer_is_still_the_validated_preset():
+def test_a_changed_disclaimer_is_still_the_matching_builtin_evaluator():
     # The disclaimer sentence isn't a prompt or the rubric, so the measured results
     # hold.
     changed = load_builtin_profile("clinical").model_copy(
         update={"disclaimer_sentence": ""}
     )
 
-    assert run(profile=changed).validated_preset == "omission_all_opus"
+    assert run(profile=changed).matching_builtin_evaluator == "omission_all_opus"
 
 
-def test_an_invalid_spec_fails_before_any_call():
-    bad = with_settings(PRESET, "flagging", threshold_for_flagging="high")
+def test_an_invalid_config_fails_before_any_call():
+    bad = with_settings(CONFIG, "flagging", threshold_for_flagging="high")
     client = FakeClient(script())
 
-    with pytest.raises(SpecError):
-        asyncio.run(evaluate(SOURCE, SUMMARY, spec=bad, client=client))
+    with pytest.raises(EvaluatorConfigError):
+        asyncio.run(evaluate(SOURCE, SUMMARY, config=bad, client=client))
     assert client.requests == []
 
 
@@ -305,31 +310,31 @@ def test_the_missing_key_message_names_the_stages_and_model(
     with pytest.raises(MissingAPIKeyError) as error:
         asyncio.run(evaluate(SOURCE, SUMMARY))
 
-    assert "Needed by: extract, rank, check, refute (claude-opus-5-5)" in str(
+    assert "Needed by: extract, rank, assess_coverage, refute (claude-opus-5-5)" in str(
         error.value
     )
 
 
 def test_a_pipeline_that_calls_no_model_needs_no_key():
-    # Every full check calls a model, so evaluate() can't run one that doesn't.
+    # Every complete detection calls a model, so evaluate() can't run one that doesn't.
     # The key is looked up only when this list of the stages that call a model
     # isn't empty.
     from groundline_core._core import build_pipeline
     from groundline_core._evaluate import model_users
 
-    spec = PipelineSpec(
+    config = EvaluatorConfig(
         name="no-models",
-        stages=[StageSpec(step="upper", implementation="upper.basic")],
+        stages=[StageConfig(step="upper", implementation="upper.basic")],
     )
 
-    assert model_users(build_pipeline(spec, make_registry(), None)) == ""
+    assert model_users(build_pipeline(config, make_registry(), None)) == ""
 
 
 def test_injected_client_ignores_invalid_model_configuration(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("GROUNDLINE_CHECK_TIMEOUT_SECONDS", "120")
+    monkeypatch.setenv("GROUNDLINE_EVALUATION_TIMEOUT_SECONDS", "120")
     monkeypatch.setenv("GROUNDLINE_MODEL_MAX_ATTEMPTS", "invalid-unused-policy")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
 
@@ -338,11 +343,11 @@ def test_injected_client_ignores_invalid_model_configuration(
     assert result.run.usage.calls == 4
 
 
-def test_injected_client_rejects_invalid_check_timeout_before_model_work(
+def test_injected_client_rejects_invalid_evaluation_timeout_before_model_work(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("GROUNDLINE_CHECK_TIMEOUT_SECONDS", "invalid-private-value")
+    monkeypatch.setenv("GROUNDLINE_EVALUATION_TIMEOUT_SECONDS", "invalid-private-value")
     client = FakeClient(script())
 
     with pytest.raises(SettingsError) as error:
@@ -358,11 +363,13 @@ def test_inherited_deadline_does_not_reload_environment_configuration(
     monkeypatch.chdir(tmp_path)
     # The enclosing caller already established a valid deadline. evaluate()
     # must use it rather than reading changed or unrelated environment values.
-    monkeypatch.setenv("GROUNDLINE_CHECK_TIMEOUT_SECONDS", "invalid-unused-timeout")
+    monkeypatch.setenv(
+        "GROUNDLINE_EVALUATION_TIMEOUT_SECONDS", "invalid-unused-timeout"
+    )
     monkeypatch.setenv("GROUNDLINE_MODEL_MAX_ATTEMPTS", "invalid-unused-policy")
 
     async def run_with_deadline():
-        with check_deadline(120):
+        with evaluation_deadline(120):
             return await evaluate(SOURCE, SUMMARY, client=FakeClient(script()))
 
     assert asyncio.run(run_with_deadline()).run.usage.calls == 4
@@ -374,37 +381,37 @@ def test_evaluate_sync_blocks_until_done():
     assert result.run.output("flagging", FlaggingOutput).flagged is False
 
 
-# --- spec helpers -------------------------------------------------------------
+# --- config helpers -------------------------------------------------------------
 
 
 def test_with_settings_changes_one_stage_and_keeps_the_rest():
-    changed = with_settings(PRESET, "check", effort="high")
+    changed = with_settings(CONFIG, "assess_coverage", effort="high")
 
     assert changed.stages[2].settings["effort"] == "high"
     assert changed.stages[2].settings["prompt"] == "check_batch_v1"
-    assert PRESET.stages[2].settings["effort"] == "medium"  # original unchanged
+    assert CONFIG.stages[2].settings["effort"] == "medium"  # original unchanged
 
 
 def test_with_settings_needs_a_step_in_the_pipeline():
     with pytest.raises(ValueError, match="no 'polish' stage"):
-        with_settings(PRESET, "polish", level="x")
+        with_settings(CONFIG, "polish", level="x")
 
 
-def test_loads_a_spec_file(tmp_path: Path):
+def test_loads_a_config_file(tmp_path: Path):
     path = tmp_path / "mine.yaml"
     path.write_text(
         "name: mine\nprofile: clinical\nstages:\n"
         "  - {step: extract, implementation: extract.llm}\n"
     )
 
-    spec = load_spec(path)
+    config = load_evaluator_config(path)
 
-    assert (spec.name, spec.stages[0].implementation) == ("mine", "extract.llm")
+    assert (config.name, config.stages[0].implementation) == ("mine", "extract.llm")
 
 
-def test_a_malformed_spec_file_is_an_error(tmp_path: Path):
+def test_a_malformed_config_file_is_an_error(tmp_path: Path):
     path = tmp_path / "mine.yaml"
     path.write_text("name: mine\nstages: [{step: extract}]\n")
 
     with pytest.raises(ValueError, match="mine.yaml"):
-        load_spec(path)
+        load_evaluator_config(path)

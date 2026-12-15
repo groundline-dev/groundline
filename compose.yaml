@@ -53,7 +53,7 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       # Key-only entries forward supplied overrides; unset values stay absent.
       # The application supplies timeout/retry defaults.
-      GROUNDLINE_CHECK_TIMEOUT_SECONDS:
+      GROUNDLINE_EVALUATION_TIMEOUT_SECONDS:
       GROUNDLINE_MODEL_MAX_ATTEMPTS:
       # Empty values select code defaults; Compose may read overrides from .env.
       GROUNDLINE_MAX_BODY_BYTES: ${GROUNDLINE_MAX_BODY_BYTES:-}

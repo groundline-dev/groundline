@@ -3,16 +3,16 @@
 `GroundlineError` is the base. `SetupError` means fix the setup before trying
 again, `InvalidInputError` means the source or summary can't be checked, and
 `ModelFailureError` means the model didn't give a usable answer in time, so
-trying again later may work. Anything else that comes out of a check, such as
+trying again later may work. Anything else that comes out of an evaluation, such as
 an exception from the caller's own model client, is passed on as it was raised
 (ADR 0020).
 
-No message from a check names a file's folder, a key, or text from the
+No message from an evaluation names a file's folder, a key, or text from the
 source or summary, so it is safe to log or show to anyone. Messages do quote
-names written in a spec or profile, such as an unknown step, so anything shaped
+names written in a config or profile, such as an unknown step, so anything shaped
 like an Anthropic or groundline API key is replaced with `<redacted key>` in
 case one was pasted there. Only those two shapes are recognized: another kind
-of secret pasted into a spec or profile would still be quoted.
+of secret pasted into a config or profile would still be quoted.
 
 When an error comes from another library's error, it is raised `from None`, so
 a traceback doesn't print the original, whose text can quote a file, a setting
@@ -50,8 +50,8 @@ class GroundlineError(Exception):
 
 
 class SetupError(GroundlineError):
-    """Something about the setup stops the check, such as an invalid pipeline
-    spec, a missing or rejected Anthropic API key, a model the Anthropic API
+    """Something about the setup stops the evaluation, such as an invalid evaluator
+    config, a missing or rejected Anthropic API key, a model the Anthropic API
     doesn't have, or settings that can't be read. Trying again won't help until
     the setup is fixed."""
 
@@ -105,9 +105,9 @@ class ModelFailureError(GroundlineError):
         super().__init__(message)
         self.step: str | None = None
         """The step whose stage failed, such as `extract`; None when the whole
-        check ran out of time between stages."""
+        evaluation ran out of time between stages."""
         self.calls: tuple[CallRecord, ...] = ()
-        # Undocumented: every recorded model call before the check stopped,
+        # Undocumented: every recorded model call before the evaluation stopped,
         # for the cost line the CLI and API print.
 
     def __str__(self) -> str:
@@ -118,13 +118,15 @@ class ModelFailureError(GroundlineError):
 
 
 class ModelTimeoutError(ModelFailureError):
-    """The check's time limit ran out while waiting for the model, or a model
+    """The evaluation's time limit ran out while waiting for the model, or a model
     call ran out of time: one attempt took too long, or its retries did. A
     call that used up its attempts on errors is a plain `ModelFailureError`.
 
     Interrupted requests may still be billed, so the cost groundline records
     can be lower than the provider's bill."""
 
-    def __init__(self, reason: Literal["check", "attempt", "retry"] = "check") -> None:
+    def __init__(
+        self, reason: Literal["evaluation", "attempt", "retry"] = "evaluation"
+    ) -> None:
         super().__init__("time limit expired while waiting for the model")
         self.reason = reason

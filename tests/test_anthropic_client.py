@@ -152,7 +152,7 @@ def outage_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
         "model_connect_timeout_seconds": "5",
         "model_retry_base_seconds": "0.001",
         "model_retry_cap_seconds": "0.002",
-        "GROUNDLINE_CHECK_TIMEOUT_SECONDS": "120",
+        "GROUNDLINE_EVALUATION_TIMEOUT_SECONDS": "120",
     }.items():
         if not name.startswith("GROUNDLINE_"):
             monkeypatch.setattr(ModelSettings, name, float(value))
@@ -251,10 +251,12 @@ def test_attempt_setting_counts_original_attempt(
     assert len(calls) == attempts
 
 
-def test_explicit_client_ignores_invalid_whole_check_configuration(
+def test_explicit_client_ignores_invalid_whole_evaluation_configuration(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("GROUNDLINE_CHECK_TIMEOUT_SECONDS", "invalid-unused-timeout")
+    monkeypatch.setenv(
+        "GROUNDLINE_EVALUATION_TIMEOUT_SECONDS", "invalid-unused-timeout"
+    )
 
     reply, _ = complete(message())
 

@@ -1,4 +1,4 @@
-"""Shared fake API-key storage, the protected check routes, and a test-only
+"""Shared fake API-key storage, the protected evaluation routes, and a test-only
 protected route."""
 
 from collections.abc import Callable
@@ -31,7 +31,7 @@ class Endpoint:
     """The route's module, where the tests spy on `evaluate`."""
     not_flagged: Callable[[], Callable[[str], str]]
     calls: int
-    """The model calls one not-flagged check makes."""
+    """The model calls one not-flagged evaluation makes."""
 
 
 ENDPOINTS = [
@@ -44,7 +44,7 @@ ENDPOINTS = [
     Endpoint(
         "/v1/commissions",
         commissions,
-        lambda: Script(commissions_check=issues_reply()),
+        lambda: Script(assess_support=issues_reply()),
         1,
     ),
 ]

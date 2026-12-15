@@ -1,17 +1,17 @@
-"""Presenting a commission check: a terminal report."""
+"""Presenting commission detection: a terminal report."""
 
 from groundline_core._evaluators.commissions.models import CommissionsRefuteOutput
 from groundline_core._evaluators.report import (
     cost_line,
+    evaluator_line,
     number,
-    pipeline_line,
     result_line,
     row,
     score_text,
 )
 from groundline_core._result import EvaluationResult, Finding
 
-LABEL_WIDTH = 18
+LABEL_WIDTH = 22
 
 # Where a claim's text starts: after the severity, verdict and confidence columns.
 CLAIM_INDENT = " " * (2 + 10 + 2 + 12 + 2 + 10 + 2)
@@ -21,8 +21,8 @@ def render_report(
     result: EvaluationResult, *, source: str, summary: str, seconds: float
 ) -> str:
     lines = [
-        _row("Commission check", f"{source} · {summary}"),
-        _row("Pipeline", pipeline_line(result)),
+        _row("Commission detection", f"{source} · {summary}"),
+        _row("Evaluator", evaluator_line(result)),
         _row("Result", result_line(result)),
         _row("Commission score", score_text(result)),
     ]

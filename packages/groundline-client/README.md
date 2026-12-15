@@ -12,7 +12,7 @@ results. groundline is provided "as is", and its authors accept no liability for
 outcomes from its use (see sections 7 and 8 of the Apache License 2.0).
 
 The API's built-in clinical profile adds a disclaimer sentence after the first
-one: "They aren't medical advice or a clinical decision." Every check's response
+one: "They aren't medical advice or a clinical decision." Every evaluation's response
 carries the full text in `metadata.disclaimer`: show it next to the result
 wherever people read it.
 
@@ -53,20 +53,20 @@ deployment you call must serve it.
 ## SDK or library
 
 groundline has two Python packages. This one, the SDK, calls a groundline
-deployment over HTTP. The library, `groundline-core`, runs the checks inside your
+deployment over HTTP. The library, `groundline-core`, runs evaluations inside your
 own process (see the
 [main README](https://github.com/groundline-dev/groundline#using-it-from-python)).
 The difference that matters most is who pays for the model calls:
 
 | | SDK (`groundline-client`) | Library (`groundline-core`) |
 | --- | --- | --- |
-| Where a check runs | On a groundline deployment that someone operates | In your own Python process |
-| Whose Anthropic API key pays | The deployment's. Its operator pays Anthropic for every check, and you need no Anthropic key | Yours. You set `ANTHROPIC_API_KEY`, and Anthropic bills you |
+| Where an evaluation runs | On a groundline deployment that someone operates | In your own Python process |
+| Whose Anthropic API key pays | The deployment's. Its operator pays Anthropic for every evaluation, and you need no Anthropic key | Yours. You set `ANTHROPIC_API_KEY`, and Anthropic bills you |
 | What you need | The deployment's URL and a groundline API key from its operator | An Anthropic API key |
 | What it installs | `attrs` and `httpx2` | The pipelines and the Anthropic SDK |
 
 Use the SDK when someone else runs groundline for you, or when several apps
-share one deployment. Use the library when you want checks inside your own app
+share one deployment. Use the library when you want evaluations inside your own app
 and are happy to pay Anthropic directly.
 
 ## Connect
@@ -81,7 +81,7 @@ export GROUNDLINE_API_KEY="..."
 ```
 
 The client reads them when you create it, so `GroundlineClient()` needs no
-arguments (see [Run a check](#run-a-check)). Or pass them as arguments, which win
+arguments (see [Run an evaluation](#run-an-evaluation)). Or pass them as arguments, which win
 over the environment variables:
 
 <!-- run: makes no call -->
@@ -141,7 +141,7 @@ Use a separate API key for a local server. A forwarded port can make `localhost`
 reach another machine, and on a shared machine another user's program listening
 on that port would receive the key.
 
-## Run a check
+## Run an evaluation
 
 Every example below reads the URL and API key from the environment variables
 above and runs as written against an `https://` URL; for
@@ -271,7 +271,7 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-A check that raises `ServerUnavailableError` means the API couldn't run it. The
+An evaluation that raises `ServerUnavailableError` means the API couldn't run it. The
 error also covers a 500, a 502 and a server that can't be reached, so look at
 `error.status_code`. A 503 with `error.should_retry_forbidden` set to `True` is
 a setup error, such as a missing or rejected Anthropic API key. It is raised on
@@ -283,7 +283,7 @@ it, so the error can arrive after up to `max_retry_seconds` (180 by default; see
 `ready()`, since it checks the database and `health()` doesn't. Only the person
 who runs the API can fix a setup error or the database.
 
-A check can take up to two minutes, because it makes several model calls. Read
+An evaluation can take up to two minutes, because it makes several model calls. Read
 `flagged`, `score` and `findings` from the result, and show `metadata.disclaimer`
 next to them.
 
@@ -427,7 +427,7 @@ A call retries when the API has a brief hiccup: a 408, 429, 502, 503 or 504
 answer, a timeout, or a connection error. It never retries a 400, 401, 403, 413
 or 422, because your request or key has to change, and it never retries a
 flagged summary: that is a normal 200 result. Nor does it retry an answer with
-the header `X-Should-Retry: false`, which the API sends when a check hits a setup
+the header `X-Should-Retry: false`, which the API sends when an evaluation hits a setup
 error. After a failed attempt the call
 waits a random time of up to 1 second, then 2, 4 and 8 seconds, and 8 from then
 on. A `Retry-After` header sets the minimum wait. If the wait doesn't fit in the
@@ -462,10 +462,10 @@ gave (see [Errors](#errors)).
 Things to know:
 
 - **A retry can repeat paid work.** A 504 can arrive after the server spent up to
-  120 seconds on model calls, and a retry runs the whole check again. To turn
+  120 seconds on model calls, and a retry runs the whole evaluation again. To turn
   retries off, use `max_attempts=1`.
-- **Match the server's limit.** The server allows a check 120 seconds by default.
-  If its operator raises `GROUNDLINE_CHECK_TIMEOUT_SECONDS`, raise
+- **Match the server's limit.** The server allows an evaluation 120 seconds by default.
+  If its operator raises `GROUNDLINE_EVALUATION_TIMEOUT_SECONDS`, raise
   `timeout_seconds` and `max_retry_seconds` too, or the client gives up first.
 - **Sync calls are limited per step.** In a sync call, each step (waiting for a
   connection, connecting, sending, and each wait for reply data) is limited

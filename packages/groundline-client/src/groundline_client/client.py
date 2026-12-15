@@ -23,7 +23,7 @@ from ._http import AsyncErrorRaisingClient, ErrorRaisingClient, Limits
 from .errors import ClientClosedError, GroundlineError, GroundlineSetupError
 
 # Retries and time limits (see the README). An attempt may take 150 s because the
-# server allows a check 120 s; the whole call, retries included, 180 s.
+# server allows an evaluation 120 s; the whole call, retries included, 180 s.
 DEFAULT_MAX_ATTEMPTS = 3
 DEFAULT_MAX_RETRY_SECONDS = 180.0
 DEFAULT_CONNECT_TIMEOUT_SECONDS = 5.0
@@ -333,7 +333,7 @@ class GroundlineClient:
     `connect_timeout_seconds` limits setting up the connection. Async calls are
     cut off at those limits. In a sync call each step (waiting for a connection,
     connecting, sending, and each wait for reply data) is limited separately, so
-    an attempt can take longer than `timeout_seconds`. Retrying a check can
+    an attempt can take longer than `timeout_seconds`. Retrying an evaluation can
     repeat paid model work.
 
     Each operation has a sync method and an `_async` one. Use the client in a

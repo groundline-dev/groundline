@@ -1,10 +1,11 @@
-"""`POST /v1/commissions`: run a validated commission preset on one summary: the
+"""`POST /v1/commissions`: run a built-in commission evaluator on one summary: the
 quick one unless the caller chooses the lean one.
 
-The request and response are models of their own, not the pipeline's, so the
-API's contract doesn't change when the internals do. Every finished check
-answers 200, flagged or not (ADR 0008). No response or log line ever holds text
-from the source or summary; see `groundline_core.api.common`.
+The request and response are models of their own, not the evaluator
+configuration's, so the API's contract doesn't change when the internals do.
+Every finished evaluation answers 200, flagged or not (ADR 0008). No response
+or log line ever holds text from the source or summary; see
+`groundline_core.api.common`.
 """
 
 import logging
@@ -16,8 +17,8 @@ from pydantic import ConfigDict, Field
 
 from groundline_core._core import ModelClient
 from groundline_core._evaluate import (
-    DEFAULT_COMMISSIONS_PRESET,
-    CommissionPreset,
+    DEFAULT_COMMISSIONS_EVALUATOR,
+    CommissionEvaluator,
     evaluate,
 )
 from groundline_core._evaluators.report import cost_line, result_line
@@ -25,37 +26,37 @@ from groundline_core._findings import EXPLANATIONS
 from groundline_core._result import Finding, Flagging
 from groundline_core._settings import ENV_FILE
 from groundline_core.api.common import (
-    CheckRequest,
-    CheckResponse,
+    EvaluationRequest,
+    EvaluationResponse,
     Metadata,
-    begin_check,
-    build_check_response,
-    check_failures,
-    check_responses,
+    begin_evaluation,
+    build_evaluation_response,
+    evaluation_failures,
+    evaluation_responses,
     example_disclaimer,
     model_client,
 )
 from groundline_core.auth import require_api_key
-from groundline_core.presets import load_preset
+from groundline_core.builtin_configs import load_builtin_config
 
 logger = logging.getLogger("groundline.api")
 
 router = APIRouter()
 
 
-def _preset_choices() -> str:
-    """What each choosable preset runs and how it was measured, from the presets'
-    own descriptions, so the docs can't drift from them."""
-    lines = ["Which validated preset to run."]
-    for name in get_args(CommissionPreset):
-        default = " (the default)" if name == DEFAULT_COMMISSIONS_PRESET else ""
-        lines.append(f"`{name}`{default}: {load_preset(name).description}")
+def _evaluator_choices() -> str:
+    """What each choosable evaluator runs and how it was measured, from the built-in
+    configurations' own descriptions, so the docs can't drift from them."""
+    lines = ["Which built-in evaluator to run."]
+    for name in get_args(CommissionEvaluator):
+        default = " (the default)" if name == DEFAULT_COMMISSIONS_EVALUATOR else ""
+        lines.append(f"`{name}`{default}: {load_builtin_config(name).description}")
     return "\n\n".join(lines)
 
 
-class CommissionsRequest(CheckRequest):
-    preset: CommissionPreset = Field(
-        default=DEFAULT_COMMISSIONS_PRESET, description=_preset_choices()
+class CommissionsRequest(EvaluationRequest):
+    evaluator: CommissionEvaluator = Field(
+        default=DEFAULT_COMMISSIONS_EVALUATOR, description=_evaluator_choices()
     )
 
 
@@ -69,12 +70,14 @@ class CommissionsMetadata(Metadata[CommissionsFlagging]):
     pass
 
 
-class CommissionsResponse(CheckResponse[Literal["commissions"], CommissionsMetadata]):
+class CommissionsResponse(
+    EvaluationResponse[Literal["commissions"], CommissionsMetadata]
+):
     model_config = ConfigDict(
         json_schema_extra={
             "examples": [
                 {
-                    "evaluation_type": "commissions",
+                    "detects": "commissions",
                     "flagged": True,
                     "score": 0.1,
                     "findings": [
@@ -94,7 +97,7 @@ class CommissionsResponse(CheckResponse[Literal["commissions"], CommissionsMetad
                     ],
                     "counts": None,
                     "metadata": {
-                        "pipeline": "commission_quick",
+                        "evaluator": "commission_quick",
                         "flagging": {
                             "highest_critical_confidence": 0.97,
                             "threshold_for_flagging": 0.85,
@@ -105,7 +108,7 @@ class CommissionsResponse(CheckResponse[Literal["commissions"], CommissionsMetad
                             "output_tokens": 174,
                             "cost_usd": 0.0001584,
                         },
-                        "disclaimer": example_disclaimer(DEFAULT_COMMISSIONS_PRESET),
+                        "disclaimer": example_disclaimer(DEFAULT_COMMISSIONS_EVALUATOR),
                     },
                 }
             ]
@@ -128,8 +131,8 @@ class CommissionsResponse(CheckResponse[Literal["commissions"], CommissionsMetad
 @router.post(
     "/commissions",
     operation_id="evaluate_commissions",
-    dependencies=[Depends(begin_check), Depends(require_api_key)],
-    responses=check_responses(load_preset(DEFAULT_COMMISSIONS_PRESET)),
+    dependencies=[Depends(begin_evaluation), Depends(require_api_key)],
+    responses=evaluation_responses(load_builtin_config(DEFAULT_COMMISSIONS_EVALUATOR)),
 )
 async def commissions(
     request: CommissionsRequest,
@@ -138,23 +141,27 @@ async def commissions(
     """Find the claims a summary makes that its source doesn't support, and
     whether to flag it.
 
-    Runs a validated commission check (often called hallucination detection),
-    chosen with `preset`: `commission_quick` by default, or
-    `commission_reverse_lean`. The `preset` field says what each runs, how it was
+    Runs a built-in commission evaluator (often called hallucination detection),
+    chosen with `evaluator`: `commission_quick` by default, or
+    `commission_reverse_lean`. The `evaluator` field says what each runs, how it was
     measured, what it costs and whether it is confirmed to its pre-registered
     standard.
-    Each preset flags at its own threshold, and both answer in the same shape. A
+    Each evaluator flags at its own threshold, and both answer in the same shape. A
     claim is a commission if the source contradicts it or never mentions it.
-    Answers 200 for every finished check, flagged or not."""
-    spec = load_preset(request.preset)
+    Answers 200 for every finished evaluation, flagged or not."""
+    config = load_builtin_config(request.evaluator)
     started = time.perf_counter()
-    with check_failures():
+    with evaluation_failures():
         result = await evaluate(
-            request.source, request.summary, spec=spec, client=client, env_file=ENV_FILE
+            request.source,
+            request.summary,
+            config=config,
+            client=client,
+            env_file=ENV_FILE,
         )
-    response = build_check_response(result, CommissionsResponse)
+    response = build_evaluation_response(result, CommissionsResponse)
     logger.info(
-        "checked a summary: %s · %d commissions · %s",
+        "evaluated a summary: %s · %d commissions · %s",
         result_line(result),
         len(response.findings),
         cost_line(result, time.perf_counter() - started),

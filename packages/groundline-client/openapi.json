@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "groundline",
-    "description": "\ngroundline checks an AI-written summary, such as a clinical note, against the\nsource it was written from, such as a consultation transcript. It reports the\nfacts the summary leaves out (omissions) and the claims in it the source\ndoesn't support (commissions). It is research code, **not for clinical use**,\nand must not be used with real patient data yet.\n\nResults need a person's review: a summary that isn't flagged can still leave out or misstate facts. Full disclaimer: https://github.com/groundline-dev/groundline#disclaimer\n\nEvery check's response carries the full disclaimer in `metadata.disclaimer`:\nshow it next to the result wherever people read it.\n\n### Authentication\n\nBoth checks need a groundline API key, sent as `Authorization: Bearer gl_...`.\nCreate one with `groundline-core keys create`, then use **Authorize** below.\n`/health` and `/ready` are public.\n\nThe body-byte allowance applies to every HTTP path and method, including public\nand unknown routes. A declared oversized body can return **413 Content Too Large**\nbefore authentication or **404 Not Found** / **405 Method Not Allowed** responses.\nFor streamed bodies, the allowance is enforced as the application reads them;\nroutes that do not read a body do not buffer it to check its size.\n\n### Versions\n\nBoth checks are under `/v1`. groundline isn't public yet, so v1 can still\nchange in ways that break a caller, such as removing or renaming a field. Once\nthe API is public, v1 will only add: new endpoints, or new fields in a\nresponse. A change that could break a caller, such as removing or renaming a\nfield or changing a status code, will then get a new prefix, `/v2`. groundline\nis still pre-1.0, so it doesn't yet promise how long an old version stays\navailable after a new one ships. The version next to the title is groundline's\nrelease, not the API version.\n\nSee the [README](https://github.com/groundline-dev/groundline#using-the-api)\nfor more, including what each status means.\n",
+    "description": "\ngroundline evaluates an AI-written summary, such as a clinical note, against the\nsource it was written from, such as a consultation transcript. It reports the\nfacts the summary leaves out (omissions) and the claims in it the source\ndoesn't support (commissions). It is research code, **not for clinical use**,\nand must not be used with real patient data yet.\n\nResults need a person's review: a summary that isn't flagged can still leave out or misstate facts. Full disclaimer: https://github.com/groundline-dev/groundline#disclaimer\n\nEvery evaluation's response carries the full disclaimer in `metadata.disclaimer`:\nshow it next to the result wherever people read it.\n\n### Authentication\n\nBoth evaluation endpoints need a groundline API key, sent as\n`Authorization: Bearer gl_...`. Create one with `groundline-core keys create`,\nthen use **Authorize** below.\n`/health` and `/ready` are public.\n\nThe body-byte allowance applies to every HTTP path and method, including public\nand unknown routes. A declared oversized body can return **413 Content Too Large**\nbefore authentication or **404 Not Found** / **405 Method Not Allowed** responses.\nFor streamed bodies, the allowance is enforced as the application reads them;\nroutes that do not read a body do not buffer it to check its size.\n\n### Versions\n\nBoth evaluation endpoints are under `/v1`. groundline isn't public yet, so v1 can still\nchange in ways that break a caller, such as removing or renaming a field. Once\nthe API is public, v1 will only add: new endpoints, or new fields in a\nresponse. A change that could break a caller, such as removing or renaming a\nfield or changing a status code, will then get a new prefix, `/v2`. groundline\nis still pre-1.0, so it doesn't yet promise how long an old version stays\navailable after a new one ships. The version next to the title is groundline's\nrelease, not the API version.\n\nSee the [README](https://github.com/groundline-dev/groundline#using-the-api)\nfor more, including what each status means.\n",
     "version": "0.1.0"
   },
   "paths": {
@@ -12,7 +12,7 @@
           "v1"
         ],
         "summary": "Omissions",
-        "description": "Find the facts a summary leaves out, and whether to flag it.\n\nRuns the validated all-Opus omission check, which costs about $0.21 for a\ntypical clinical note. Set the client timeout above the configured\nwhole-check limit, which defaults to 120 seconds, to allow time for request\nand response transfer. Answers 200 for every finished check, flagged or\nnot.",
+        "description": "Find the facts a summary leaves out, and whether to flag it.\n\nRuns the built-in all-Opus omission evaluator, which costs about $0.21 for a\ntypical clinical note. Set the client timeout above the configured\nwhole-evaluation limit, which defaults to 120 seconds, to allow time for request\nand response transfer. Answers 200 for every finished evaluation, flagged or\nnot.",
         "operationId": "evaluate_omissions",
         "requestBody": {
           "content": {
@@ -72,7 +72,7 @@
             }
           },
           "422": {
-            "description": "The request is unusable: broken JSON, not a JSON object, a blank or too-long text, an unexpected field, or a value that isn't one of a field's choices, such as an unknown `preset`. The response never repeats the rejected value.",
+            "description": "The request is unusable: broken JSON, not a JSON object, a blank or too-long text, an unexpected field, or a value that isn't one of a field's choices, such as an unknown `evaluator`. The response never repeats the rejected value.",
             "content": {
               "application/json": {
                 "schema": {
@@ -174,7 +174,7 @@
             }
           },
           "503": {
-            "description": "Authentication is unavailable, or a setup error stops the check: the Anthropic API key is missing or rejected, it can't use the model, the model doesn't exist, or the settings can't be read. A setup error sends `X-Should-Retry: false`, because trying again won't help until the server's setup is fixed. Authentication timeouts return 503, including whole-check expiry during authentication.",
+            "description": "Authentication is unavailable, or a setup error stops the evaluation: the Anthropic API key is missing or rejected, it can't use the model, the model doesn't exist, or the settings can't be read. A setup error sends `X-Should-Retry: false`, because trying again won't help until the server's setup is fixed. Authentication timeouts return 503, including whole-evaluation expiry during authentication.",
             "headers": {
               "X-Should-Retry": {
                 "description": "`false` on a setup error; absent otherwise.",
@@ -198,7 +198,7 @@
                   "anthropic_key_missing": {
                     "summary": "Anthropic API key not set",
                     "value": {
-                      "detail": "ANTHROPIC_API_KEY is not set.\n  Needed by: extract, rank, check, refute (claude-opus-5-5)\n  Looked in: the environment, and .env\n  Fix: export ANTHROPIC_API_KEY=..., or copy .env.example to .env and add it there."
+                      "detail": "ANTHROPIC_API_KEY is not set.\n  Needed by: extract, rank, assess_coverage, refute (claude-opus-5-5)\n  Looked in: the environment, and .env\n  Fix: export ANTHROPIC_API_KEY=..., or copy .env.example to .env and add it there."
                     }
                   }
                 }
@@ -206,7 +206,7 @@
             }
           },
           "504": {
-            "description": "The check deadline expired after authentication, or a model attempt or outage retry allowance expired. Recorded usage may exclude charges for interrupted provider requests.",
+            "description": "The evaluation deadline expired after authentication, or a model attempt or outage retry allowance expired. Recorded usage may exclude charges for interrupted provider requests.",
             "content": {
               "application/json": {
                 "schema": {
@@ -237,7 +237,7 @@
           "v1"
         ],
         "summary": "Commissions",
-        "description": "Find the claims a summary makes that its source doesn't support, and\nwhether to flag it.\n\nRuns a validated commission check (often called hallucination detection),\nchosen with `preset`: `commission_quick` by default, or\n`commission_reverse_lean`. The `preset` field says what each runs, how it was\nmeasured, what it costs and whether it is confirmed to its pre-registered\nstandard.\nEach preset flags at its own threshold, and both answer in the same shape. A\nclaim is a commission if the source contradicts it or never mentions it.\nAnswers 200 for every finished check, flagged or not.",
+        "description": "Find the claims a summary makes that its source doesn't support, and\nwhether to flag it.\n\nRuns a built-in commission evaluator (often called hallucination detection),\nchosen with `evaluator`: `commission_quick` by default, or\n`commission_reverse_lean`. The `evaluator` field says what each runs, how it was\nmeasured, what it costs and whether it is confirmed to its pre-registered\nstandard.\nEach evaluator flags at its own threshold, and both answer in the same shape. A\nclaim is a commission if the source contradicts it or never mentions it.\nAnswers 200 for every finished evaluation, flagged or not.",
         "operationId": "evaluate_commissions",
         "requestBody": {
           "content": {
@@ -297,7 +297,7 @@
             }
           },
           "422": {
-            "description": "The request is unusable: broken JSON, not a JSON object, a blank or too-long text, an unexpected field, or a value that isn't one of a field's choices, such as an unknown `preset`. The response never repeats the rejected value.",
+            "description": "The request is unusable: broken JSON, not a JSON object, a blank or too-long text, an unexpected field, or a value that isn't one of a field's choices, such as an unknown `evaluator`. The response never repeats the rejected value.",
             "content": {
               "application/json": {
                 "schema": {
@@ -385,13 +385,13 @@
                   "unusable_reply": {
                     "summary": "Unusable reply",
                     "value": {
-                      "detail": "stage 'commissions_check' failed: The model\u2019s reply remained unusable after a request for correction: no JSON object in the reply (the reply was 8 characters). Recorded cost before stopping: $0.0002 \u00b7 2 calls \u00b7 1,600 input / 4 output tokens"
+                      "detail": "stage 'assess_support' failed: The model\u2019s reply remained unusable after a request for correction: no JSON object in the reply (the reply was 8 characters). Recorded cost before stopping: $0.0002 \u00b7 2 calls \u00b7 1,600 input / 4 output tokens"
                     }
                   },
                   "anthropic_error": {
                     "summary": "Anthropic API error",
                     "value": {
-                      "detail": "stage 'commissions_check' failed: the Anthropic API answered 529 (OverloadedError)"
+                      "detail": "stage 'assess_support' failed: the Anthropic API answered 529 (OverloadedError)"
                     }
                   }
                 }
@@ -399,7 +399,7 @@
             }
           },
           "503": {
-            "description": "Authentication is unavailable, or a setup error stops the check: the Anthropic API key is missing or rejected, it can't use the model, the model doesn't exist, or the settings can't be read. A setup error sends `X-Should-Retry: false`, because trying again won't help until the server's setup is fixed. Authentication timeouts return 503, including whole-check expiry during authentication.",
+            "description": "Authentication is unavailable, or a setup error stops the evaluation: the Anthropic API key is missing or rejected, it can't use the model, the model doesn't exist, or the settings can't be read. A setup error sends `X-Should-Retry: false`, because trying again won't help until the server's setup is fixed. Authentication timeouts return 503, including whole-evaluation expiry during authentication.",
             "headers": {
               "X-Should-Retry": {
                 "description": "`false` on a setup error; absent otherwise.",
@@ -423,7 +423,7 @@
                   "anthropic_key_missing": {
                     "summary": "Anthropic API key not set",
                     "value": {
-                      "detail": "ANTHROPIC_API_KEY is not set.\n  Needed by: commissions_check (claude-haiku-5-5)\n  Looked in: the environment, and .env\n  Fix: export ANTHROPIC_API_KEY=..., or copy .env.example to .env and add it there."
+                      "detail": "ANTHROPIC_API_KEY is not set.\n  Needed by: assess_support (claude-haiku-5-5)\n  Looked in: the environment, and .env\n  Fix: export ANTHROPIC_API_KEY=..., or copy .env.example to .env and add it there."
                     }
                   }
                 }
@@ -431,7 +431,7 @@
             }
           },
           "504": {
-            "description": "The check deadline expired after authentication, or a model attempt or outage retry allowance expired. Recorded usage may exclude charges for interrupted provider requests.",
+            "description": "The evaluation deadline expired after authentication, or a model attempt or outage retry allowance expired. Recorded usage may exclude charges for interrupted provider requests.",
             "content": {
               "application/json": {
                 "schema": {
@@ -582,10 +582,10 @@
       },
       "CommissionsMetadata": {
         "properties": {
-          "pipeline": {
+          "evaluator": {
             "type": "string",
-            "title": "Pipeline",
-            "description": "The pipeline that ran. It is a validated preset, whose measured results\napply to this run."
+            "title": "Evaluator",
+            "description": "The built-in evaluator that ran, whose measured results apply to this run."
           },
           "flagging": {
             "$ref": "#/components/schemas/CommissionsFlagging",
@@ -593,18 +593,18 @@
           },
           "usage": {
             "$ref": "#/components/schemas/Usage",
-            "description": "The model calls the check made, and what they cost."
+            "description": "The model calls the evaluation made, and what they cost."
           },
           "disclaimer": {
             "type": "string",
             "title": "Disclaimer",
-            "description": "What a person relying on this result should know: it helps them review\nthe summary, and a summary that isn't flagged can still leave out or misstate\nimportant facts. It includes the sentence the pipeline's domain profile adds,\nif any. Show it next to the result wherever people read it."
+            "description": "What a person relying on this result should know: it helps them review\nthe summary, and a summary that isn't flagged can still leave out or misstate\nimportant facts. It includes the sentence the evaluator's domain profile adds,\nif any. Show it next to the result wherever people read it."
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "pipeline",
+          "evaluator",
           "flagging",
           "usage",
           "disclaimer"
@@ -625,16 +625,16 @@
             "maxLength": 200000,
             "minLength": 1,
             "title": "Summary",
-            "description": "The AI-written summary to check, such as a clinical note."
+            "description": "The AI-written summary to evaluate, such as a clinical note."
           },
-          "preset": {
+          "evaluator": {
             "type": "string",
             "enum": [
               "commission_quick",
               "commission_reverse_lean"
             ],
-            "title": "Preset",
-            "description": "Which validated preset to run.\n\n`commission_quick` (the default): Quick commission check (one Haiku call that lists the unsupported or contradicted claims, refute off, flagging). Measured on 172 held-out commission pairs: 151 caught, 1/110 clean notes flagged, about $0.001 per note. It passed its pre-registered test.\n\n`commission_reverse_lean`: Lean commission check (Opus claims, one Opus support check, Opus refute, flagging). Measured on 172 commission pairs: 166 caught, 0/110 clean notes flagged, about $0.14 per note. It matched the exact preset's catches, but failed both of its pre-registered tests, a paired-score margin less than two pairs wide and a false-alarm limit, so it isn't confirmed to that standard."
+            "title": "Evaluator",
+            "description": "Which built-in evaluator to run.\n\n`commission_quick` (the default): Quick commission evaluator (one Haiku call that lists the unsupported or contradicted claims, refute off, flagging). Measured on 172 held-out commission pairs: 151 caught, 1/110 clean notes flagged, about $0.001 per note. It passed its pre-registered test.\n\n`commission_reverse_lean`: Lean commission evaluator (Opus claims, one Opus support assessment, Opus refute, flagging). Measured on 172 commission pairs: 166 caught, 0/110 clean notes flagged, about $0.14 per note. It matched the quick evaluator's catches, but failed both of its pre-registered tests, a paired-score margin less than two pairs wide and a false-alarm limit, so it isn't confirmed to that standard."
           }
         },
         "additionalProperties": false,
@@ -653,11 +653,11 @@
       },
       "CommissionsResponse": {
         "properties": {
-          "evaluation_type": {
+          "detects": {
             "type": "string",
             "const": "commissions",
-            "title": "Evaluation Type",
-            "description": "Which check made this response: `omissions` or `commissions`."
+            "title": "Detects",
+            "description": "Which kind of detection made this response: `omissions` or `commissions`."
           },
           "flagged": {
             "type": "boolean",
@@ -686,17 +686,17 @@
                 "type": "null"
               }
             ],
-            "description": "How many of the source's facts the summary records, fully, partly or not at\nall. Null for a check that doesn't count facts, such as the commission check."
+            "description": "How many of the source's facts the summary records, fully, partly or not at\nall. Null for an evaluator that doesn't count facts, such as the commission\nevaluator."
           },
           "metadata": {
             "$ref": "#/components/schemas/CommissionsMetadata",
-            "description": "How the check ran: the pipeline, the flagging, and the usage."
+            "description": "How the evaluation ran: the evaluator, the flagging, and the usage."
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "evaluation_type",
+          "detects",
           "flagged",
           "score",
           "findings",
@@ -707,7 +707,7 @@
         "examples": [
           {
             "counts": null,
-            "evaluation_type": "commissions",
+            "detects": "commissions",
             "findings": [
               {
                 "confidence": 0.97,
@@ -724,11 +724,11 @@
             "flagged": true,
             "metadata": {
               "disclaimer": "groundline's results help a person review a summary. They aren't medical advice or a clinical decision. A summary that isn't flagged can still leave out or misstate important facts, so check it before relying on it. You're responsible for any decision made using groundline's results. groundline is provided \"as is\", and its authors accept no liability for outcomes from its use (see sections 7 and 8 of the Apache License 2.0).",
+              "evaluator": "commission_quick",
               "flagging": {
                 "highest_critical_confidence": 0.97,
                 "threshold_for_flagging": 0.85
               },
-              "pipeline": "commission_quick",
               "usage": {
                 "calls": 1,
                 "cost_usd": 0.0001584,
@@ -815,7 +815,7 @@
               }
             ],
             "title": "Severity",
-            "description": "How much it would matter if the fact were left out, or the claim were wrong.\nNull when the check didn't grade it."
+            "description": "How much it would matter if the fact were left out, or the claim were wrong.\nNull when the evaluator didn't grade it."
           },
           "verdict": {
             "type": "string",
@@ -838,7 +838,7 @@
               }
             ],
             "title": "Confidence",
-            "description": "From 0 to 1: how sure the check is. For an omission, that the fact is\nmissing; for a commission, that the source doesn't support the claim. Null\nwhen the check gave none."
+            "description": "From 0 to 1: how sure the evaluator is. For an omission, that the fact is\nmissing; for a commission, that the source doesn't support the claim. Null\nwhen the evaluator gave none."
           },
           "statement": {
             "type": "string",
@@ -901,7 +901,7 @@
           "explanation"
         ],
         "title": "Finding",
-        "description": "One omission or one commission, as a check reports it. The same fields serve\nboth kinds, so a check that finds both can return them in one list."
+        "description": "One omission or one commission, as an evaluator reports it. The same fields serve\nboth kinds, so an evaluator that finds both can return them in one list."
       },
       "InvalidRequestBody": {
         "properties": {
@@ -944,10 +944,10 @@
       },
       "OmissionsMetadata": {
         "properties": {
-          "pipeline": {
+          "evaluator": {
             "type": "string",
-            "title": "Pipeline",
-            "description": "The pipeline that ran. It is a validated preset, whose measured results\napply to this run."
+            "title": "Evaluator",
+            "description": "The built-in evaluator that ran, whose measured results apply to this run."
           },
           "flagging": {
             "$ref": "#/components/schemas/OmissionsFlagging",
@@ -955,18 +955,18 @@
           },
           "usage": {
             "$ref": "#/components/schemas/Usage",
-            "description": "The model calls the check made, and what they cost."
+            "description": "The model calls the evaluation made, and what they cost."
           },
           "disclaimer": {
             "type": "string",
             "title": "Disclaimer",
-            "description": "What a person relying on this result should know: it helps them review\nthe summary, and a summary that isn't flagged can still leave out or misstate\nimportant facts. It includes the sentence the pipeline's domain profile adds,\nif any. Show it next to the result wherever people read it."
+            "description": "What a person relying on this result should know: it helps them review\nthe summary, and a summary that isn't flagged can still leave out or misstate\nimportant facts. It includes the sentence the evaluator's domain profile adds,\nif any. Show it next to the result wherever people read it."
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "pipeline",
+          "evaluator",
           "flagging",
           "usage",
           "disclaimer"
@@ -987,7 +987,7 @@
             "maxLength": 200000,
             "minLength": 1,
             "title": "Summary",
-            "description": "The AI-written summary to check, such as a clinical note."
+            "description": "The AI-written summary to evaluate, such as a clinical note."
           }
         },
         "additionalProperties": false,
@@ -1006,11 +1006,11 @@
       },
       "OmissionsResponse": {
         "properties": {
-          "evaluation_type": {
+          "detects": {
             "type": "string",
             "const": "omissions",
-            "title": "Evaluation Type",
-            "description": "Which check made this response: `omissions` or `commissions`."
+            "title": "Detects",
+            "description": "Which kind of detection made this response: `omissions` or `commissions`."
           },
           "flagged": {
             "type": "boolean",
@@ -1039,17 +1039,17 @@
                 "type": "null"
               }
             ],
-            "description": "How many of the source's facts the summary records, fully, partly or not at\nall. Null for a check that doesn't count facts, such as the commission check."
+            "description": "How many of the source's facts the summary records, fully, partly or not at\nall. Null for an evaluator that doesn't count facts, such as the commission\nevaluator."
           },
           "metadata": {
             "$ref": "#/components/schemas/OmissionsMetadata",
-            "description": "How the check ran: the pipeline, the flagging, and the usage."
+            "description": "How the evaluation ran: the evaluator, the flagging, and the usage."
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "evaluation_type",
+          "detects",
           "flagged",
           "score",
           "findings",
@@ -1065,7 +1065,7 @@
               "present": 2,
               "total": 4
             },
-            "evaluation_type": "omissions",
+            "detects": "omissions",
             "findings": [
               {
                 "confidence": 0.85,
@@ -1093,11 +1093,11 @@
             "flagged": false,
             "metadata": {
               "disclaimer": "groundline's results help a person review a summary. They aren't medical advice or a clinical decision. A summary that isn't flagged can still leave out or misstate important facts, so check it before relying on it. You're responsible for any decision made using groundline's results. groundline is provided \"as is\", and its authors accept no liability for outcomes from its use (see sections 7 and 8 of the Apache License 2.0).",
+              "evaluator": "omission_all_opus",
               "flagging": {
                 "highest_critical_confidence": 0.46,
                 "threshold_for_flagging": 0.9
               },
-              "pipeline": "omission_all_opus",
               "usage": {
                 "calls": 4,
                 "cost_usd": 0.036756,
@@ -1177,7 +1177,7 @@
           "cost_usd"
         ],
         "title": "Usage",
-        "description": "The model calls a check made, and what they cost."
+        "description": "The model calls an evaluation made, and what they cost."
       }
     },
     "securitySchemes": {
@@ -1190,7 +1190,7 @@
   "tags": [
     {
       "name": "v1",
-      "description": "The checks, version 1. Each needs an API key."
+      "description": "The evaluations, version 1. Each needs an API key."
     }
   ]
 }

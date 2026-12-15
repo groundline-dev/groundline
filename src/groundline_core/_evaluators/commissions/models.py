@@ -1,4 +1,4 @@
-"""The commission check's data: the commissions it finds, and each step's output."""
+"""Commission detection's data: the commissions it finds, and each step's output."""
 
 from typing import Literal
 
@@ -21,7 +21,7 @@ class Commission(Frozen):
     """The words in the summary that make the claim, word for word."""
     support_verdict: SupportVerdict
     unsupported_confidence: float
-    """From 0 to 1: how sure the check is that the source doesn't support it."""
+    """From 0 to 1: how sure the evaluator is that the source doesn't support it."""
     severity: Severity
     """How much it would matter if the claim were wrong."""
     evidence: str | None = None
@@ -58,7 +58,7 @@ class CommissionsClaimsOutput(Frozen):
     """Every claim the summary makes, in the order the model listed them."""
 
 
-class CommissionsCheckOutput(Frozen):
+class AssessSupportOutput(Frozen):
     commissions: list[Commission]
     """Every claim the source doesn't support, in the order the model listed
     them."""
@@ -66,7 +66,7 @@ class CommissionsCheckOutput(Frozen):
 
 class CommissionsRefuteOutput(Frozen):
     commissions: list[Commission]
-    """The check's commissions still flagged after refute; refute can only clear
+    """The assessment's commissions still flagged after refute; refute can only clear
     one."""
     cleared: list[ClearedCommission]
 

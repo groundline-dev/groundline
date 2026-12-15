@@ -22,12 +22,12 @@ from pydantic import BaseModel, ValidationError
 
 from groundline_core._core.cache import Cache, stable_hash
 from groundline_core._core.calls import CallRecord, Usage, summarize_usage
+from groundline_core._core.config import Pipeline, PipelineStage
 from groundline_core._core.deadline import raise_if_cancelling, remaining
 from groundline_core._core.errors import ModelFailureError, ModelTimeoutError
 from groundline_core._core.implementation import StageContext
 from groundline_core._core.inputs import Inputs
 from groundline_core._core.model_client import ModelClient
-from groundline_core._core.spec import Pipeline, PipelineStage
 
 
 @dataclass(frozen=True)

@@ -7,12 +7,12 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
-from groundline_core._core import APIKeyRejectedError, SpecError
-from groundline_core._evaluate import DEFAULT_PRESET
+from groundline_core._core import APIKeyRejectedError, EvaluatorConfigError
+from groundline_core._evaluate import DEFAULT_OMISSIONS_EVALUATOR
 from groundline_core.api import common
 
 # The route's module, imported as `api` because the tests patch the names it looks up
-# (evaluate, load_preset and the response models) there, not in `common`.
+# (evaluate, load_builtin_config and the response models) there, not in `common`.
 from groundline_core.api import omissions as api
 from groundline_core.app import app
 from tests.anthropic_helpers import (
@@ -43,25 +43,25 @@ SECRET = "patient is HIV positive and takes tenofovir"
 MAX_SOURCE_CHARS = common.LIMITS.max_source_chars
 
 
-def check(**body: object) -> dict[str, object]:
+def request_body(**body: object) -> dict[str, object]:
     return {"source": SOURCE, "summary": SUMMARY, **body}
 
 
 def test_a_summary_that_is_not_flagged():
     use_client(not_flagged_script())
 
-    response = http.post("/v1/omissions", json=check())
+    response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 200
     body = response.json()
-    assert body["evaluation_type"] == "omissions"
+    assert body["detects"] == "omissions"
     assert body["flagged"] is False
     assert body["score"] == 1.0
     assert body["counts"] == {"total": 3, "present": 1, "partial": 1, "absent": 1}
     metadata = body["metadata"]
     assert metadata.pop("usage")["calls"] == 4
     assert metadata == {
-        "pipeline": DEFAULT_PRESET,
+        "evaluator": DEFAULT_OMISSIONS_EVALUATOR,
         "flagging": {"highest_critical_confidence": 0.0, "threshold_for_flagging": 0.9},
         "disclaimer": clinical_disclaimer(),
     }
@@ -70,7 +70,7 @@ def test_a_summary_that_is_not_flagged():
 def test_a_flagged_summary_still_answers_200():
     use_client(flagged_script())
 
-    response = http.post("/v1/omissions", json=check())
+    response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 200
     body = response.json()
@@ -82,7 +82,7 @@ def test_a_flagged_summary_still_answers_200():
 def test_a_source_with_no_facts_answers_200_with_a_score_of_one():
     use_client(Script(extract='{"facts": []}'))
 
-    response = http.post("/v1/omissions", json=check())
+    response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 200
     body = response.json()
@@ -100,12 +100,12 @@ def test_a_source_with_no_facts_answers_200_with_a_score_of_one():
 @pytest.mark.parametrize(
     "body",
     [
-        check(threshold="strict"),
-        check(threshold="moderate"),
-        check(source=""),
-        check(summary="  \n "),
-        check(source="x" * (MAX_SOURCE_CHARS + 1)),
-        check(pipeline="custom.yaml"),
+        request_body(threshold="strict"),
+        request_body(threshold="moderate"),
+        request_body(source=""),
+        request_body(summary="  \n "),
+        request_body(source="x" * (MAX_SOURCE_CHARS + 1)),
+        request_body(pipeline="custom.yaml"),
         {"source": SOURCE},
     ],
     ids=[
@@ -131,12 +131,12 @@ def test_unusable_input_is_a_422_before_any_call(body: dict[str, object]):
     ("body", "loc"),
     [
         (
-            check(source=SECRET + "x" * MAX_SOURCE_CHARS),
+            request_body(source=SECRET + "x" * MAX_SOURCE_CHARS),
             ["body", "source"],
         ),
-        (check(source={"text": SECRET}), ["body", "source"]),
-        (check(notes=SECRET), ["body"]),
-        (check(**{SECRET: "x"}), ["body"]),
+        (request_body(source={"text": SECRET}), ["body", "source"]),
+        (request_body(notes=SECRET), ["body"]),
+        (request_body(**{SECRET: "x"}), ["body"]),
     ],
     ids=["too long", "not text", "extra value", "extra name"],
 )
@@ -158,7 +158,7 @@ def test_the_anthropic_key_comes_from_the_servers_dotenv(
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     Path(".env").write_text("ANTHROPIC_API_KEY=sk-dotenv\n")
 
-    response = http.post("/v1/omissions", json=check())
+    response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 200
     assert keys_sent(sent) == {"sk-dotenv"}
@@ -170,7 +170,7 @@ def test_a_missing_key_is_a_503_with_the_clis_message(
     use_client(None)  # the real Anthropic client
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
 
-    response = http.post("/v1/omissions", json=check())
+    response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 503
     detail = response.json()["detail"]
@@ -184,7 +184,7 @@ def test_a_rejected_key_is_a_503():
 
     use_client(rejected)
 
-    response = http.post("/v1/omissions", json=check())
+    response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 503
     assert response.json()["detail"] == "ANTHROPIC_API_KEY was rejected"
@@ -193,7 +193,7 @@ def test_a_rejected_key_is_a_503():
 def test_an_unusable_reply_is_a_502_naming_the_stage_and_cost():
     use_client(Script(extract="not json"))
 
-    response = http.post("/v1/omissions", json=check())
+    response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 502
     detail = response.json()["detail"]
@@ -232,7 +232,7 @@ def test_an_anthropic_api_error_is_a_502_without_its_message(
     use_real_anthropic(monkeypatch, reply)
 
     with caplog.at_level(logging.INFO):
-        response = http.post("/v1/omissions", json=check())
+        response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 502
     assert response.json() == {"detail": detail}
@@ -254,7 +254,7 @@ def test_an_anthropic_api_error_after_some_calls_says_what_they_cost(
     use_client(None)
     use_real_anthropic(monkeypatch, failing_at_rank)
 
-    response = http.post("/v1/omissions", json=check())
+    response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 502
     detail = response.json()["detail"]
@@ -275,7 +275,7 @@ def test_a_stage_failure_of_our_own_is_a_generic_500(
     use_client(broken)
 
     with caplog.at_level(logging.INFO):
-        response = http.post("/v1/omissions", json=check())
+        response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 500
     assert response.json() == {"detail": "unexpected error; see the server log"}
@@ -289,10 +289,10 @@ async def _evaluate_fails(*args: object, **kwargs: object) -> None:
 
 
 async def _spec_fails(*args: object, **kwargs: object) -> None:
-    raise SpecError([SECRET])
+    raise EvaluatorConfigError([SECRET])
 
 
-def _preset_fails(name: str) -> None:
+def _load_fails(name: str) -> None:
     raise ValueError(SECRET)
 
 
@@ -304,14 +304,14 @@ def _response_fails(*args: object, **fields: object) -> None:
     "target, broken, error",
     [
         ("evaluate", _evaluate_fails, "KeyError"),
-        ("evaluate", _spec_fails, "SpecError"),
-        ("load_preset", _preset_fails, "ValueError"),
-        ("build_check_response", _response_fails, "ValueError"),
+        ("evaluate", _spec_fails, "EvaluatorConfigError"),
+        ("load_builtin_config", _load_fails, "ValueError"),
+        ("build_evaluation_response", _response_fails, "ValueError"),
     ],
     ids=[
         "while checking",
-        "a built-in spec is broken",
-        "loading the preset",
+        "a built-in config is broken",
+        "loading the evaluator",
         "building the response",
     ],
 )
@@ -326,7 +326,7 @@ def test_an_unexpected_error_is_a_generic_500(
     monkeypatch.setattr(api, target, broken)
 
     with caplog.at_level(logging.INFO):
-        response = http.post("/v1/omissions", json=check())
+        response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 500
     assert response.json() == {"detail": "unexpected error; see the server log"}
@@ -344,7 +344,7 @@ def test_startup_warns_when_the_key_is_missing(
     with caplog.at_level(logging.WARNING), TestClient(app):
         pass
 
-    assert "ANTHROPIC_API_KEY is not set, so checks will answer 503" in caplog.text
+    assert "ANTHROPIC_API_KEY is not set, so evaluations will answer 503" in caplog.text
 
 
 def test_startup_is_quiet_when_the_key_is_set(
@@ -367,7 +367,7 @@ def test_startup_warns_when_the_settings_cant_be_read(
         pass
 
     assert "can't read the settings (UnicodeDecodeError)." in caplog.text
-    assert "Checks will answer 503 until it's fixed." in caplog.text
+    assert "Evaluations will answer 503 until it's fixed." in caplog.text
     assert "tenofovir" not in caplog.text
 
 
@@ -375,7 +375,7 @@ def test_unreadable_settings_are_a_503_without_their_text(tmp_path: Path):
     (tmp_path / ".env").write_bytes(b"ANTHROPIC_API_KEY=\xff\xfe" + SECRET.encode())
     use_client(None)  # the real Anthropic client, which needs the settings
 
-    response = http.post("/v1/omissions", json=check())
+    response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 503
     detail = response.json()["detail"]
@@ -384,17 +384,17 @@ def test_unreadable_settings_are_a_503_without_their_text(tmp_path: Path):
     assert str(tmp_path) not in detail  # no path of the server's
 
 
-def test_a_finished_check_is_logged_without_its_input(
+def test_a_finished_evaluation_is_logged_without_its_input(
     caplog: pytest.LogCaptureFixture,
 ):
     use_client(flagged_script())
 
     with caplog.at_level(logging.DEBUG):
-        http.post("/v1/omissions", json=check(source=SOURCE + "\n" + SECRET))
+        http.post("/v1/omissions", json=request_body(source=SOURCE + "\n" + SECRET))
 
-    (line,) = [r.getMessage() for r in caplog.records if "checked" in r.getMessage()]
+    (line,) = [r.getMessage() for r in caplog.records if "evaluated" in r.getMessage()]
     assert line.startswith(
-        "checked a summary: FLAGGED (highest critical confidence 0.95 ≥ "
+        "evaluated a summary: FLAGGED (highest critical confidence 0.95 ≥ "
         "threshold for flagging 0.90)"
     )
     assert "· 3 omissions · $0." in line and "4 calls" in line

@@ -103,7 +103,7 @@ def test_only_the_first_failed_write_is_logged(
 ):
     cache = FileCache(unwritable_folder(tmp_path))
 
-    for step in ("extract", "rank", "check"):
+    for step in ("extract", "rank", "assess_coverage"):
         cache.put(step, "abc", {"output": {}, "calls": []})
 
     assert caplog.text.count("couldn't write to the stage cache") == 1

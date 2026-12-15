@@ -10,13 +10,13 @@ from typing import Any
 
 from groundline_core._core import (
     Effort,
+    EvaluatorConfig,
     FileCache,
     Inputs,
     ModelReply,
-    PipelineSpec,
     Registry,
     RunResult,
-    StageSpec,
+    StageConfig,
     build_pipeline,
     run_pipeline,
 )
@@ -98,10 +98,10 @@ def run_stages(
     profile and `script`'s replies."""
     registry = Registry()
     register(registry)
-    spec = PipelineSpec(
-        name="test", profile="clinical", stages=[StageSpec(**s) for s in stages]
+    config = EvaluatorConfig(
+        name="test", profile="clinical", stages=[StageConfig(**s) for s in stages]
     )
-    pipeline = build_pipeline(spec, registry, profile=CLINICAL)
+    pipeline = build_pipeline(config, registry, profile=CLINICAL)
     client = FakeClient(script)
     result = asyncio.run(
         run_pipeline(

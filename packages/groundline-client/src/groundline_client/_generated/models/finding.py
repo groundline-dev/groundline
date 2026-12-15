@@ -14,8 +14,8 @@ T = TypeVar("T", bound="Finding")
 
 @_attrs_define
 class Finding:
-    """One omission or one commission, as a check reports it. The same fields serve
-    both kinds, so a check that finds both can return them in one list.
+    """One omission or one commission, as an evaluator reports it. The same fields serve
+    both kinds, so an evaluator that finds both can return them in one list.
 
         Attributes:
             type_ (FindingType): `omission`: a fact from the source that the summary leaves out or only
@@ -23,13 +23,13 @@ class Finding:
                 support.
             severity (FindingSeverityType0 | None): How much it would matter if the fact were left out, or the claim were
                 wrong.
-                Null when the check didn't grade it.
+                Null when the evaluator didn't grade it.
             verdict (FindingVerdict): For an omission, `partial` (the summary records only part of the fact) or
                 `absent`. For a commission, `unsupported` (the source doesn't mention the
                 claim) or `contradicted` (the source says otherwise).
-            confidence (float | None): From 0 to 1: how sure the check is. For an omission, that the fact is
+            confidence (float | None): From 0 to 1: how sure the evaluator is. For an omission, that the fact is
                 missing; for a commission, that the source doesn't support the claim. Null
-                when the check gave none.
+                when the evaluator gave none.
             statement (str): The fact from the source that the summary leaves out, or the words in the
                 summary that make the claim, word for word.
             source_evidence (None | str): The passage of the source behind the finding. For an omission, the passage

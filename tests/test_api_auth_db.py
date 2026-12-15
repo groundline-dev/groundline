@@ -36,7 +36,7 @@ def model(
     return client
 
 
-def test_cli_revocation_stops_the_next_check(
+def test_cli_revocation_stops_the_next_evaluation(
     endpoint: Endpoint,
     db_engine: Engine,
     model: FakeClient,
@@ -75,7 +75,7 @@ def test_cli_revocation_stops_the_next_check(
 
 
 @pytest.mark.parametrize("state", ["unknown", "expired"])
-def test_unknown_and_expired_api_keys_cannot_run_a_check(
+def test_unknown_and_expired_api_keys_cannot_run_an_evaluation(
     endpoint: Endpoint,
     state: str,
     db_engine: Engine,

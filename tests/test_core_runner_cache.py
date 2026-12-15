@@ -6,11 +6,11 @@ from typing import Any
 import pytest
 
 from groundline_core._core import (
+    EvaluatorConfig,
     FileCache,
     Inputs,
-    PipelineSpec,
     RunResult,
-    StageSpec,
+    StageConfig,
     build_pipeline,
     run_pipeline,
 )
@@ -32,8 +32,8 @@ def run(
     cache: FileCache | None = None,
     inputs: Inputs = INPUTS,
 ) -> RunResult:
-    spec = PipelineSpec(name="test", stages=[StageSpec(**s) for s in stages])
-    pipeline = build_pipeline(spec, make_registry())
+    config = EvaluatorConfig(name="test", stages=[StageConfig(**s) for s in stages])
+    pipeline = build_pipeline(config, make_registry())
     return asyncio.run(run_pipeline(pipeline, inputs, cache=cache))
 
 

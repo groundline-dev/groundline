@@ -77,7 +77,7 @@ async def check_connection(
     goes down or comes back.
 
     A supplied engine stays open. Both owned and borrowed engines share a
-    readiness allowance, optionally shortened by `timeout` and the check deadline.
+    readiness allowance, optionally shortened by `timeout` and the evaluation deadline.
     An owned engine also bounds connection establishment and queries.
     """
     try:

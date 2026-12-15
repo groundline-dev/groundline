@@ -1,4 +1,4 @@
-"""The pipeline framework: steps, implementations, specs and the runner."""
+"""The pipeline framework: steps, implementations, configs and the runner."""
 
 from groundline_core._core.cache import Cache, FileCache, stable_hash
 from groundline_core._core.calls import (
@@ -7,6 +7,17 @@ from groundline_core._core.calls import (
     Price,
     Usage,
     summarize_usage,
+)
+from groundline_core._core.config import (
+    EvaluatorConfig,
+    EvaluatorConfigError,
+    Pipeline,
+    PipelineStage,
+    StageConfig,
+    build_pipeline,
+    load_evaluator_config,
+    pipeline_fingerprint,
+    with_settings,
 )
 from groundline_core._core.errors import (
     APIKeyRejectedError,
@@ -52,17 +63,6 @@ from groundline_core._core.prompt_stage import (
 )
 from groundline_core._core.registry import Registry
 from groundline_core._core.runner import RunResult, StageRun, run_pipeline
-from groundline_core._core.spec import (
-    Pipeline,
-    PipelineSpec,
-    PipelineStage,
-    SpecError,
-    StageSpec,
-    build_pipeline,
-    load_spec,
-    pipeline_fingerprint,
-    with_settings,
-)
 from groundline_core._core.templates import fill
 
 __all__ = [
@@ -73,11 +73,13 @@ __all__ = [
     "CallRecord",
     "DomainProfile",
     "Effort",
+    "EvaluatorConfig",
+    "EvaluatorConfigError",
     "FileCache",
+    "GroundlineError",
     "Implementation",
     "InputName",
     "Inputs",
-    "GroundlineError",
     "InvalidInputError",
     "ModelClient",
     "ModelFailureError",
@@ -86,7 +88,6 @@ __all__ = [
     "ModelTimeoutError",
     "ParseError",
     "Pipeline",
-    "PipelineSpec",
     "PipelineStage",
     "Placeholders",
     "Price",
@@ -96,25 +97,24 @@ __all__ = [
     "ReplyError",
     "RunResult",
     "SetupError",
-    "file_line",
-    "redact_keys",
-    "SpecError",
+    "StageConfig",
     "StageContext",
     "StageRun",
-    "StageSpec",
     "UnusableReplyError",
     "Usage",
     "as_object",
     "build_pipeline",
     "choice",
     "evidence_in",
+    "file_line",
     "fill",
     "get_list",
+    "load_evaluator_config",
     "load_profile",
-    "load_spec",
     "parse_json_object",
     "percent",
     "pipeline_fingerprint",
+    "redact_keys",
     "reply_list",
     "run_pipeline",
     "stable_hash",

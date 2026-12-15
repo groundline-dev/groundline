@@ -17,23 +17,22 @@ T = TypeVar("T", bound="CommissionsMetadata")
 class CommissionsMetadata:
     """
     Attributes:
-        pipeline (str): The pipeline that ran. It is a validated preset, whose measured results
-            apply to this run.
+        evaluator (str): The built-in evaluator that ran, whose measured results apply to this run.
         flagging (CommissionsFlagging):
-        usage (Usage): The model calls a check made, and what they cost.
+        usage (Usage): The model calls an evaluation made, and what they cost.
         disclaimer (str): What a person relying on this result should know: it helps them review
             the summary, and a summary that isn't flagged can still leave out or misstate
-            important facts. It includes the sentence the pipeline's domain profile adds,
+            important facts. It includes the sentence the evaluator's domain profile adds,
             if any. Show it next to the result wherever people read it.
     """
 
-    pipeline: str
+    evaluator: str
     flagging: CommissionsFlagging
     usage: Usage
     disclaimer: str
 
     def to_dict(self) -> dict[str, Any]:
-        pipeline = self.pipeline
+        evaluator = self.evaluator
 
         flagging = self.flagging.to_dict()
 
@@ -45,7 +44,7 @@ class CommissionsMetadata:
 
         field_dict.update(
             {
-                "pipeline": pipeline,
+                "evaluator": evaluator,
                 "flagging": flagging,
                 "usage": usage,
                 "disclaimer": disclaimer,
@@ -60,7 +59,7 @@ class CommissionsMetadata:
         from ..models.usage import Usage  # noqa: PLC0415
 
         d = dict(src_dict)
-        pipeline = d.pop("pipeline")
+        evaluator = d.pop("evaluator")
 
         flagging = CommissionsFlagging.from_dict(d.pop("flagging"))
 
@@ -69,7 +68,7 @@ class CommissionsMetadata:
         disclaimer = d.pop("disclaimer")
 
         commissions_metadata = cls(
-            pipeline=pipeline,
+            evaluator=evaluator,
             flagging=flagging,
             usage=usage,
             disclaimer=disclaimer,

@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from groundline_core._core import SpecError
+from groundline_core._core import EvaluatorConfigError
 from groundline_core._evaluators.commissions.models import Commission
 from groundline_core._evaluators.commissions.stages.flagging import (
     highest_critical_confidence,
@@ -37,7 +37,7 @@ def found(id: str, severity: str, confidence: float) -> Commission:
 
 
 def flag(check: str) -> FlaggingOutput:
-    result, _ = run(ALL_STAGES, Script(commissions_check=check))
+    result, _ = run(ALL_STAGES, Script(assess_support=check))
     return result.output("flagging", FlaggingOutput)
 
 
@@ -76,7 +76,7 @@ def test_a_contradicted_claim_counts_the_same_as_an_unsupported_one():
 # --- the threshold -------------------------------------------------------------------
 
 
-def test_the_preset_flags_at_0_85():
+def test_the_evaluator_flags_at_0_85():
     out = flag(ISSUES)
 
     assert (
@@ -111,7 +111,7 @@ def test_the_summary_is_flagged_at_the_threshold_and_above(
 
 def test_a_cleared_critical_commission_no_longer_flags_the_summary():
     script = Script(
-        commissions_check=ISSUES,
+        assess_support=ISSUES,
         commissions_refute=support_reply(
             ("q1", True, "take motrin 600 mg every 6 hours")
         ),
@@ -124,7 +124,7 @@ def test_a_cleared_critical_commission_no_longer_flags_the_summary():
 
 def test_a_flag_refute_cannot_clear_still_flags_the_summary():
     script = Script(
-        commissions_check=ISSUES,
+        assess_support=ISSUES,
         commissions_refute=support_reply(("q1", False, None)),
     )
     result, _ = run([CHECK, REFUTE, FLAGGING], script)
@@ -136,7 +136,7 @@ def test_the_threshold_for_flagging_can_be_changed():
     settings = {"threshold_for_flagging": 0.99}
     result, _ = run(
         ALL_STAGES[:-1] + [{**FLAGGING, "settings": settings}],
-        Script(commissions_check=ISSUES),
+        Script(assess_support=ISSUES),
     )
 
     out = result.output("flagging", FlaggingOutput)
@@ -146,13 +146,13 @@ def test_the_threshold_for_flagging_can_be_changed():
 def test_the_old_alarm_step_name_is_rejected_before_any_call():
     old = {"step": "alarm", "implementation": "alarm.critical_unsupported_max"}
 
-    with pytest.raises(SpecError, match="alarm"):
+    with pytest.raises(EvaluatorConfigError, match="alarm"):
         run(ALL_STAGES[:-1] + [old], Script())
 
 
 def test_the_flagging_step_needs_the_refute_step_before_it():
-    with pytest.raises(SpecError, match="reads 'commissions_refute'"):
-        run([CHECK, FLAGGING], Script(commissions_check=ISSUES))
+    with pytest.raises(EvaluatorConfigError, match="reads 'commissions_refute'"):
+        run([CHECK, FLAGGING], Script(assess_support=ISSUES))
 
 
 def test_the_flagging_output_survives_json():

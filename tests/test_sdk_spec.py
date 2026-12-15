@@ -22,10 +22,10 @@ GENERATED = PACKAGE / "src" / "groundline_client" / "_generated"
 
 def load_export_script():
     path = ROOT / "scripts" / "export_openapi.py"
-    spec = importlib.util.spec_from_file_location("export_openapi", path)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    config = importlib.util.spec_from_file_location("export_openapi", path)
+    assert config and config.loader
+    module = importlib.util.module_from_spec(config)
+    config.loader.exec_module(module)
     return module
 
 
@@ -54,21 +54,23 @@ def differences(raw: Any, stripped: Any, path: str = "") -> list[str]:
     return [] if raw == stripped else [path]
 
 
-def test_the_sdk_spec_differs_from_the_apps_only_by_the_request_defaults():
+def test_the_sdk_config_differs_from_the_apps_only_by_the_request_defaults():
     script = load_export_script()
     changed = differences(script.default_spec(), script.sdk_spec())
-    assert changed, "the preset default should be left out of the SDK's copy"
+    assert changed, "the evaluator default should be left out of the SDK's copy"
     assert all(
         re.fullmatch(r"/components/schemas/\w+/properties/\w+/default", path)
         for path in changed
     ), changed
-    assert "/components/schemas/CommissionsRequest/properties/preset/default" in changed
+    assert (
+        "/components/schemas/CommissionsRequest/properties/evaluator/default" in changed
+    )
     assert not any("Response" in path for path in changed)
 
 
-def reachable_defaults(spec: dict[str, Any]) -> list[str]:
+def reachable_defaults(config: dict[str, Any]) -> list[str]:
     """Where a `default` sits in a schema that a request body reaches."""
-    schemas = spec["components"]["schemas"]
+    schemas = config["components"]["schemas"]
     found: list[str] = []
     seen: set[str] = set()
 
@@ -88,7 +90,7 @@ def reachable_defaults(spec: dict[str, Any]) -> list[str]:
             for index, value in enumerate(cast(list[Any], node)):
                 walk(value, f"{where}/{index}")
 
-    for path, item in spec["paths"].items():
+    for path, item in config["paths"].items():
         for method in load_export_script().HTTP_METHODS:
             if method not in item:
                 continue
@@ -122,7 +124,7 @@ def test_nested_defaults_go_and_a_path_item_may_hold_more_than_operations():
             "application/json": {"schema": {"$ref": "#/components/schemas/Outer"}}
         }
     }
-    spec: dict[str, Any] = {
+    config: dict[str, Any] = {
         "paths": {
             "/a": {
                 "summary": "not an operation",
@@ -134,18 +136,18 @@ def test_nested_defaults_go_and_a_path_item_may_hold_more_than_operations():
             "schemas": {"Outer": outer, "Inner": inner, "RepliesOnly": replies_only}
         },
     }
-    result = load_export_script().without_request_defaults(spec)
+    result = load_export_script().without_request_defaults(config)
     assert reachable_defaults(result) == []
     # What no request reaches, and the input itself, are left alone.
     assert result["components"]["schemas"]["RepliesOnly"] == replies_only
     assert inner["properties"]["mode"]["default"] == "x"
 
 
-def test_the_generated_request_leaves_the_preset_to_the_server():
+def test_the_generated_request_leaves_the_evaluator_to_the_server():
     from groundline_client._generated.models import CommissionsRequest
 
     body = CommissionsRequest.from_dict({"source": "a", "summary": "b"})
-    assert "preset" not in body.to_dict()
+    assert "evaluator" not in body.to_dict()
 
 
 def test_the_generated_folder_says_not_to_edit_it_by_hand():
@@ -164,12 +166,12 @@ def test_git_treats_the_generated_folder_and_file_as_generated():
 def test_local_limits_do_not_change_the_exported_description(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
-    # All three limits that can reach the spec: one in .env, one in the shell, one
+    # All three limits that can reach the config: one in .env, one in the shell, one
     # in the shell in lowercase (the settings ignore case).
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text("GROUNDLINE_MAX_SUMMARY_CHARS=4321\n")
     monkeypatch.setenv("GROUNDLINE_MAX_SOURCE_CHARS", "1234")
     monkeypatch.setenv("groundline_max_body_bytes", "5678")
-    spec = json.dumps(load_export_script().default_spec())
+    config = json.dumps(load_export_script().default_spec())
     for value in ("1234", "4321", "5678"):
-        assert value not in spec
+        assert value not in config

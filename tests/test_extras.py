@@ -49,7 +49,7 @@ def run_without(hidden: list[str], code: str) -> subprocess.CompletedProcess[str
 def test_the_library_loads_without_either_extra():
     finished = run_without(
         SERVER_ONLY + CLI_ONLY + DATABASE,
-        "from groundline_core import evaluate, evaluate_sync, load_preset",
+        "from groundline_core import evaluate, evaluate_sync, load_builtin_config",
     )
     assert finished.returncode == 0, finished.stderr
 

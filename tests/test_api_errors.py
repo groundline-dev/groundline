@@ -241,7 +241,7 @@ def test_final_model_stopping_reason_controls_http_status(
 
     monkeypatch.chdir(tmp_path)
     for name, value in {
-        "GROUNDLINE_CHECK_TIMEOUT_SECONDS": "0.5"
+        "GROUNDLINE_EVALUATION_TIMEOUT_SECONDS": "0.5"
         if outcome in ("retry-after-check-too-short", "jitter-too-long")
         else "3",
         "model_timeout_seconds": "0.3",
@@ -331,10 +331,10 @@ def test_final_model_stopping_reason_controls_http_status(
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("reason", ["check", "attempt", "retry"])
+@pytest.mark.parametrize("reason", ["evaluation", "attempt", "retry"])
 @pytest.mark.parametrize("in_a_stage", [False, True])
 def test_timeout_logging_names_reason_and_recorded_usage(
-    reason: Literal["check", "attempt", "retry"],
+    reason: Literal["evaluation", "attempt", "retry"],
     in_a_stage: bool,
     caplog: pytest.LogCaptureFixture,
 ):
@@ -355,7 +355,7 @@ def test_timeout_logging_names_reason_and_recorded_usage(
 
     with caplog.at_level(logging.WARNING, logger="groundline.api"):
         with pytest.raises(HTTPException) as response:
-            with common.check_failures():
+            with common.evaluation_failures():
                 raise timeout
     assert response.value.status_code == 504
     records = [r for r in caplog.records if r.name == "groundline.api"]
@@ -366,6 +366,8 @@ def test_timeout_logging_names_reason_and_recorded_usage(
     assert "12,345 input / 300 output tokens" in logged
     if in_a_stage:
         assert "stage 'extract'" in logged
+    else:
+        assert logged.startswith("evaluation timed out")
     for secret in (SECRET, API_KEY, PRIVATE):
         assert secret not in logged + str(response.value.detail)
     assert records[0].exc_info is None

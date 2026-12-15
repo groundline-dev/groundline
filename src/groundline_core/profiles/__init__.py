@@ -22,7 +22,7 @@ def builtin_profiles() -> list[str]:
 
 def load_builtin_profile(name: str) -> DomainProfile:
     # The path comes from the shipped folders, never from `name`, which can come
-    # from a spec.
+    # from a config.
     folder = _builtin_folders().get(name)
     if folder is None:
         raise ProfileError(

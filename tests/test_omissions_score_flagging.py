@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from groundline_core._core import SpecError
+from groundline_core._core import EvaluatorConfigError
 from groundline_core._evaluators.models import FlaggingOutput, Severity
 from groundline_core._evaluators.omissions.models import (
     RankedFact,
@@ -19,7 +19,7 @@ from tests.omission_helpers import (
     FLAGGING,
     RANKED,
     Script,
-    check_reply,
+    assess_coverage_reply,
     refute_reply,
     run,
 )
@@ -142,7 +142,7 @@ def run_all(
     script = Script(
         extract=EXTRACTED,
         rank=RANKED,
-        check=check,
+        assess_coverage=check,
         refute=refute or refute_reply(("f1", "no", None), ("f2", "no", None)),
     )
     result, _ = run(ALL_STAGES, script)
@@ -154,7 +154,7 @@ def run_all(
 def test_pipeline_flags_a_confidently_missing_critical_fact():
     # f3 is the critical fact. The check says it's absent at 95% confidence and
     # refute doesn't find it, so it reaches the omission check's threshold of 0.90.
-    check = json.loads(check_reply({"f3": 95}))
+    check = json.loads(assess_coverage_reply({"f3": 95}))
     check["facts"][0].update(verdict="absent", quote=None)
     refute = refute_reply(("f3", "no", None), ("f1", "no", None), ("f2", "no", None))
 
@@ -173,7 +173,7 @@ def test_pipeline_flags_a_confidently_missing_critical_fact():
 
 
 def test_pipeline_does_not_flag_when_critical_facts_are_present():
-    _, flagging = run_all(check_reply())
+    _, flagging = run_all(assess_coverage_reply())
 
     assert (flagging.highest_critical_confidence, flagging.flagged) == (0.0, False)
 
@@ -196,5 +196,5 @@ def test_a_source_with_no_facts_finishes_without_further_model_calls():
 def test_the_old_threshold_level_settings_are_rejected(setting: dict[str, object]):
     stages = ALL_STAGES[:-1] + [{**FLAGGING, "settings": setting}]
 
-    with pytest.raises(SpecError, match=next(iter(setting))):
+    with pytest.raises(EvaluatorConfigError, match=next(iter(setting))):
         run(stages, Script())

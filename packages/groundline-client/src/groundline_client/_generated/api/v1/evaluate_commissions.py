@@ -106,14 +106,14 @@ def sync_detailed(
      Find the claims a summary makes that its source doesn't support, and
     whether to flag it.
 
-    Runs a validated commission check (often called hallucination detection),
-    chosen with `preset`: `commission_quick` by default, or
-    `commission_reverse_lean`. The `preset` field says what each runs, how it was
+    Runs a built-in commission evaluator (often called hallucination detection),
+    chosen with `evaluator`: `commission_quick` by default, or
+    `commission_reverse_lean`. The `evaluator` field says what each runs, how it was
     measured, what it costs and whether it is confirmed to its pre-registered
     standard.
-    Each preset flags at its own threshold, and both answer in the same shape. A
+    Each evaluator flags at its own threshold, and both answer in the same shape. A
     claim is a commission if the source contradicts it or never mentions it.
-    Answers 200 for every finished check, flagged or not.
+    Answers 200 for every finished evaluation, flagged or not.
 
     Args:
         body (CommissionsRequest):
@@ -147,14 +147,14 @@ def sync(
      Find the claims a summary makes that its source doesn't support, and
     whether to flag it.
 
-    Runs a validated commission check (often called hallucination detection),
-    chosen with `preset`: `commission_quick` by default, or
-    `commission_reverse_lean`. The `preset` field says what each runs, how it was
+    Runs a built-in commission evaluator (often called hallucination detection),
+    chosen with `evaluator`: `commission_quick` by default, or
+    `commission_reverse_lean`. The `evaluator` field says what each runs, how it was
     measured, what it costs and whether it is confirmed to its pre-registered
     standard.
-    Each preset flags at its own threshold, and both answer in the same shape. A
+    Each evaluator flags at its own threshold, and both answer in the same shape. A
     claim is a commission if the source contradicts it or never mentions it.
-    Answers 200 for every finished check, flagged or not.
+    Answers 200 for every finished evaluation, flagged or not.
 
     Args:
         body (CommissionsRequest):
@@ -183,14 +183,14 @@ async def asyncio_detailed(
      Find the claims a summary makes that its source doesn't support, and
     whether to flag it.
 
-    Runs a validated commission check (often called hallucination detection),
-    chosen with `preset`: `commission_quick` by default, or
-    `commission_reverse_lean`. The `preset` field says what each runs, how it was
+    Runs a built-in commission evaluator (often called hallucination detection),
+    chosen with `evaluator`: `commission_quick` by default, or
+    `commission_reverse_lean`. The `evaluator` field says what each runs, how it was
     measured, what it costs and whether it is confirmed to its pre-registered
     standard.
-    Each preset flags at its own threshold, and both answer in the same shape. A
+    Each evaluator flags at its own threshold, and both answer in the same shape. A
     claim is a commission if the source contradicts it or never mentions it.
-    Answers 200 for every finished check, flagged or not.
+    Answers 200 for every finished evaluation, flagged or not.
 
     Args:
         body (CommissionsRequest):
@@ -222,14 +222,14 @@ async def asyncio(
      Find the claims a summary makes that its source doesn't support, and
     whether to flag it.
 
-    Runs a validated commission check (often called hallucination detection),
-    chosen with `preset`: `commission_quick` by default, or
-    `commission_reverse_lean`. The `preset` field says what each runs, how it was
+    Runs a built-in commission evaluator (often called hallucination detection),
+    chosen with `evaluator`: `commission_quick` by default, or
+    `commission_reverse_lean`. The `evaluator` field says what each runs, how it was
     measured, what it costs and whether it is confirmed to its pre-registered
     standard.
-    Each preset flags at its own threshold, and both answer in the same shape. A
+    Each evaluator flags at its own threshold, and both answer in the same shape. A
     claim is a commission if the source contradicts it or never mentions it.
-    Answers 200 for every finished check, flagged or not.
+    Answers 200 for every finished evaluation, flagged or not.
 
     Args:
         body (CommissionsRequest):

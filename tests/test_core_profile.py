@@ -7,18 +7,18 @@ from pydantic import BaseModel
 
 from groundline_core._core import (
     DomainProfile,
+    EvaluatorConfig,
+    EvaluatorConfigError,
     FileCache,
     Implementation,
     InputName,
     Inputs,
-    PipelineSpec,
     Placeholders,
     ProfileError,
     Registry,
     RunResult,
-    SpecError,
+    StageConfig,
     StageContext,
-    StageSpec,
     build_pipeline,
     load_profile,
     run_pipeline,
@@ -73,8 +73,8 @@ def run(
     registry.define_step("greet", Text)
     registry.register(Greet)
     registry.register(Snoop)
-    spec = PipelineSpec(name="t", stages=[StageSpec(**stage)])
-    pipeline = build_pipeline(spec, registry, profile=domain)
+    config = EvaluatorConfig(name="t", stages=[StageConfig(**stage)])
+    pipeline = build_pipeline(config, registry, profile=domain)
     inputs = Inputs(source="world", summary="secret")
     return asyncio.run(run_pipeline(pipeline, inputs, cache=cache))
 
@@ -93,12 +93,12 @@ def test_fills_the_profile_placeholders_for_declared_inputs_only():
 
 
 def test_a_stage_using_texts_needs_a_profile():
-    with pytest.raises(SpecError, match="needs a domain profile"):
+    with pytest.raises(EvaluatorConfigError, match="needs a domain profile"):
         run(GREET, None)
 
 
 def test_a_missing_text_is_caught_before_running():
-    with pytest.raises(SpecError) as error:
+    with pytest.raises(EvaluatorConfigError) as error:
         run({**GREET, "settings": {"prompt": "greet_v2"}}, profile())
 
     assert error.value.problems == [
@@ -219,7 +219,7 @@ def test_an_unknown_built_in_profile_is_an_error():
         load_builtin_profile("finance")
 
 
-@pytest.mark.parametrize("name", ["../presets", "/etc", "clinical/"])
+@pytest.mark.parametrize("name", ["../builtin_configs", "/etc", "clinical/"])
 def test_a_profile_name_is_never_used_as_a_path(name: str):
     with pytest.raises(ProfileError, match="no built-in profile"):
         load_builtin_profile(name)
