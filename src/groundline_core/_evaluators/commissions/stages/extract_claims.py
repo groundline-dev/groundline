@@ -31,7 +31,7 @@ class ExtractClaimsStandard(PromptTechnique):
     step: ClassVar[str] = "extract_claims"
     uses: ClassVar[tuple[InputName, ...]] = ("summary",)
 
-    prompt: str = "note_claims_v1"
+    prompt: str = "extract_claims_v1"
     """The profile prompt to use."""
 
     def profile_texts(self) -> tuple[str, ...]:

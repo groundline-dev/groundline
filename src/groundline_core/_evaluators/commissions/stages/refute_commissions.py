@@ -46,7 +46,7 @@ class RefuteCommissionsCriticalOnly(PromptTechnique):
     """The model to call."""
     effort: Effort = "medium"
     """How much effort the model spends: low, medium, high, xhigh or max."""
-    prompt: str = "support_refute_v1"
+    prompt: str = "refute_commissions_v1"
     """The profile prompt to use."""
 
     def profile_texts(self) -> tuple[str, ...]:

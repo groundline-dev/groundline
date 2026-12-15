@@ -7,7 +7,7 @@ domain (finance, say) needs a new profile folder but no code changes.
     name: clinical
     placeholders: {source: transcript, summary: note}
     texts:
-      extract_coarse_v1: prompts/extract_coarse_v1.txt
+      extract_facts_coarse_v1: prompts/extract_facts_coarse_v1.txt
 """
 
 from pathlib import Path

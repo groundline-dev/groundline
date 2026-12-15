@@ -175,7 +175,7 @@ class Technique(BaseModel, ABC):
 
     def profile_texts(self) -> tuple[str, ...]:
         """Names of the domain-profile texts this stage uses, usually chosen by
-        its settings (e.g. `prompt: extract_coarse_v1`). A pipeline is checked
+        its settings (e.g. `prompt: extract_facts_coarse_v1`). A pipeline is checked
         for them before it runs, and their contents are part of the cache key."""
         return ()
 

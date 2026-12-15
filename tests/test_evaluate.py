@@ -392,7 +392,7 @@ def test_with_settings_changes_one_stage_and_keeps_the_rest():
     changed = with_settings(CONFIG, "assess_coverage", effort="high")
 
     assert changed.stages[2].settings["effort"] == "high"
-    assert changed.stages[2].settings["prompt"] == "check_batch_v1"
+    assert changed.stages[2].settings["prompt"] == "assess_coverage_v1"
     assert CONFIG.stages[2].settings["effort"] == "medium"  # original unchanged
 
 

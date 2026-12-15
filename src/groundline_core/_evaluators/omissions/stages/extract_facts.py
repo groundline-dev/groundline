@@ -19,7 +19,7 @@ class ExtractFactsStandard(PromptTechnique):
     step: ClassVar[str] = "extract_facts"
     uses: ClassVar[tuple[InputName, ...]] = ("source",)
 
-    prompt: str = "extract_coarse_v1"
+    prompt: str = "extract_facts_coarse_v1"
     """The profile prompt to use."""
 
     def profile_texts(self) -> tuple[str, ...]:

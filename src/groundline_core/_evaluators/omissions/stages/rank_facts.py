@@ -32,7 +32,7 @@ class RankFactsStandard(PromptTechnique):
     uses: ClassVar[tuple[InputName, ...]] = ("source",)
     can_disable: ClassVar[bool] = True
 
-    prompt: str = "rank_v1"
+    prompt: str = "rank_facts_v1"
     """The profile prompt to use."""
     rubric: str = "severity_v1"
     """The profile's severity rubric to grade with."""

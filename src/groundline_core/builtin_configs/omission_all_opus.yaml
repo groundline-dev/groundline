@@ -23,20 +23,20 @@ description: >-
 stages:
   - step: extract_facts
     technique: extract_facts.standard
-    settings: {model: claude-opus-5-5, effort: high, max_tokens: 16000, prompt: extract_coarse_v1}
+    settings: {model: claude-opus-5-5, effort: high, max_tokens: 16000, prompt: extract_facts_coarse_v1}
 
   - step: rank_facts
     technique: rank_facts.standard
     settings:
-      {model: claude-opus-5-5, effort: high, max_tokens: 16000, prompt: rank_v1, rubric: severity_v1}
+      {model: claude-opus-5-5, effort: high, max_tokens: 16000, prompt: rank_facts_v1, rubric: severity_v1}
 
   - step: assess_coverage
     technique: assess_coverage.standard
-    settings: {model: claude-opus-5-5, effort: medium, max_tokens: 16000, prompt: check_batch_v1}
+    settings: {model: claude-opus-5-5, effort: medium, max_tokens: 16000, prompt: assess_coverage_v1}
 
   - step: refute_omissions
     technique: refute_omissions.standard
-    settings: {model: claude-opus-5-5, effort: high, max_tokens: 16000, prompt: refute_v1}
+    settings: {model: claude-opus-5-5, effort: high, max_tokens: 16000, prompt: refute_omissions_v1}
 
   - step: aggregate_coverage
     technique: aggregate_coverage.standard

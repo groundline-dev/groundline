@@ -19,12 +19,12 @@ placeholders:
 
 # Texts the pipeline stages can use, by name.
 texts:
-  extract_coarse_v1: prompts/extract_coarse_v1.txt
-  rank_v1: prompts/rank_v1.txt
-  check_batch_v1: prompts/check_batch_v1.txt
-  refute_v1: prompts/refute_v1.txt
-  quick_check_v1: prompts/quick_check_v1.txt
-  support_refute_v1: prompts/support_refute_v1.txt
-  note_claims_v1: prompts/note_claims_v1.txt
-  support_check_lean_v1: prompts/support_check_lean_v1.txt
+  extract_facts_coarse_v1: prompts/extract_facts_coarse_v1.txt
+  rank_facts_v1: prompts/rank_facts_v1.txt
+  assess_coverage_v1: prompts/assess_coverage_v1.txt
+  refute_omissions_v1: prompts/refute_omissions_v1.txt
+  assess_support_list_unsupported_v1: prompts/assess_support_list_unsupported_v1.txt
+  refute_commissions_v1: prompts/refute_commissions_v1.txt
+  extract_claims_v1: prompts/extract_claims_v1.txt
+  assess_support_judge_each_claim_v1: prompts/assess_support_judge_each_claim_v1.txt
   severity_v1: rubrics/severity_v1.md

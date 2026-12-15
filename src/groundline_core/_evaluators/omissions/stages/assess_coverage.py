@@ -37,7 +37,7 @@ class AssessCoverageStandard(PromptTechnique):
     reads: ClassVar[tuple[str, ...]] = ("rank_facts",)
     uses: ClassVar[tuple[InputName, ...]] = ("summary",)
 
-    prompt: str = "check_batch_v1"
+    prompt: str = "assess_coverage_v1"
     """The profile prompt to use."""
     effort: Effort = "medium"
     """How much effort the model spends: low, medium, high, xhigh or max."""

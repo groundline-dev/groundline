@@ -411,7 +411,7 @@
           "type": "integer"
         },
         "prompt": {
-          "default": "check_batch_v1",
+          "default": "assess_coverage_v1",
           "description": "The profile prompt to use.",
           "title": "Prompt",
           "type": "string"
@@ -449,7 +449,7 @@
           "type": "integer"
         },
         "prompt": {
-          "default": "support_check_lean_v1",
+          "default": "assess_support_judge_each_claim_v1",
           "description": "The profile prompt to use.",
           "title": "Prompt",
           "type": "string"
@@ -487,7 +487,7 @@
           "type": "integer"
         },
         "prompt": {
-          "default": "quick_check_v1",
+          "default": "assess_support_list_unsupported_v1",
           "description": "The profile prompt to use.",
           "title": "Prompt",
           "type": "string"
@@ -551,7 +551,7 @@
           "type": "integer"
         },
         "prompt": {
-          "default": "note_claims_v1",
+          "default": "extract_claims_v1",
           "description": "The profile prompt to use.",
           "title": "Prompt",
           "type": "string"
@@ -589,7 +589,7 @@
           "type": "integer"
         },
         "prompt": {
-          "default": "extract_coarse_v1",
+          "default": "extract_facts_coarse_v1",
           "description": "The profile prompt to use.",
           "title": "Prompt",
           "type": "string"
@@ -627,7 +627,7 @@
           "type": "integer"
         },
         "prompt": {
-          "default": "rank_v1",
+          "default": "rank_facts_v1",
           "description": "The profile prompt to use.",
           "title": "Prompt",
           "type": "string"
@@ -672,7 +672,7 @@
           "type": "integer"
         },
         "prompt": {
-          "default": "support_refute_v1",
+          "default": "refute_commissions_v1",
           "description": "The profile prompt to use.",
           "title": "Prompt",
           "type": "string"
@@ -710,7 +710,7 @@
           "type": "integer"
         },
         "prompt": {
-          "default": "support_refute_v1",
+          "default": "refute_commissions_v1",
           "description": "The profile prompt to use.",
           "title": "Prompt",
           "type": "string"
@@ -748,7 +748,7 @@
           "type": "integer"
         },
         "prompt": {
-          "default": "refute_v1",
+          "default": "refute_omissions_v1",
           "description": "The profile prompt to use.",
           "title": "Prompt",
           "type": "string"

@@ -197,18 +197,18 @@ def test_the_clinical_profile_is_built_in():
     assert "clinical" in builtin_profiles()
     assert clinical.placeholders == Placeholders(source="transcript", summary="note")
     assert set(clinical.texts) == {
-        "extract_coarse_v1",
-        "rank_v1",
-        "check_batch_v1",
-        "refute_v1",
+        "extract_facts_coarse_v1",
+        "rank_facts_v1",
+        "assess_coverage_v1",
+        "refute_omissions_v1",
         "severity_v1",
-        "quick_check_v1",
-        "support_refute_v1",
-        "note_claims_v1",
-        "support_check_lean_v1",
+        "assess_support_list_unsupported_v1",
+        "refute_commissions_v1",
+        "extract_claims_v1",
+        "assess_support_judge_each_claim_v1",
     }
-    assert "{transcript}" in clinical.texts["extract_coarse_v1"]
-    assert "{note}" in clinical.texts["check_batch_v1"]
+    assert "{transcript}" in clinical.texts["extract_facts_coarse_v1"]
+    assert "{note}" in clinical.texts["assess_coverage_v1"]
     assert clinical.disclaimer_sentence == (
         "They aren't medical advice or a clinical decision."
     )

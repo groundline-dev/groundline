@@ -58,13 +58,15 @@ def test_mock_rejects_unexpected_requests_instead_of_returning_success(
     model_service: smoke.MockAnthropic, failure: str
 ):
     headers = {"Authorization": f"Bearer {smoke.ANTHROPIC_KEY}"}
-    prompt = smoke.PROMPTS["extract_coarse_v1"].replace("{transcript}", smoke.SOURCE)
+    prompt = smoke.PROMPTS["extract_facts_coarse_v1"].replace(
+        "{transcript}", smoke.SOURCE
+    )
     if failure == "credential":
         headers = {}
     elif failure == "prompt":
         prompt = "unknown stage"
     else:
-        model_service.calls["extract_coarse_v1"] = 1
+        model_service.calls["extract_facts_coarse_v1"] = 1
     status, body = smoke.request(
         "POST",
         f"http://127.0.0.1:{model_service.server_port}/v1/messages",
@@ -84,7 +86,7 @@ def test_mock_rejects_unexpected_requests_instead_of_returning_success(
     expected = {
         "credential": "unexpected mock credential",
         "prompt": "unrecognized stage prompt",
-        "extra-call": "unexpected extra call to extract_coarse_v1",
+        "extra-call": "unexpected extra call to extract_facts_coarse_v1",
     }[failure]
     assert model_service.errors == [expected]
 

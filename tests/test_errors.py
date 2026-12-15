@@ -164,7 +164,7 @@ def test_a_key_pasted_as_a_name_in_a_config_is_redacted():
 
 
 @pytest.mark.parametrize(
-    "name", ["extract_coarse_v1", "gl_short", "sk-ant", "my-stage_2"]
+    "name", ["extract_facts_coarse_v1", "gl_short", "sk-ant", "my-stage_2"]
 )
 def test_names_that_are_not_key_shaped_are_kept(name: str):
     assert str(gl.SetupError(f"unknown step '{name}'")) == f"unknown step '{name}'"

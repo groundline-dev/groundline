@@ -52,15 +52,19 @@ MODELS = {
     for settings in stages.values()
 }
 REPLIES: dict[str, dict[str, Any]] = {
-    "extract_coarse_v1": {"facts": [{"id": "f1", "fact": SOURCE, "evidence": SOURCE}]},
-    "rank_v1": {"facts": [{"id": "f1", "severity": "critical", "why": "Frequency"}]},
-    "check_batch_v1": {
+    "extract_facts_coarse_v1": {
+        "facts": [{"id": "f1", "fact": SOURCE, "evidence": SOURCE}]
+    },
+    "rank_facts_v1": {
+        "facts": [{"id": "f1", "severity": "critical", "why": "Frequency"}]
+    },
+    "assess_coverage_v1": {
         "facts": [
             {"id": "f1", "verdict": "absent", "missing_confidence": 100, "quote": None}
         ]
     },
-    "refute_v1": {"facts": [{"id": "f1", "found": "no", "quote": None}]},
-    "quick_check_v1": {
+    "refute_omissions_v1": {"facts": [{"id": "f1", "found": "no", "quote": None}]},
+    "assess_support_list_unsupported_v1": {
         "issues": [
             {
                 "quote": SUMMARY,
@@ -71,8 +75,8 @@ REPLIES: dict[str, dict[str, Any]] = {
             }
         ]
     },
-    "note_claims_v1": {"claims": [{"claim": SUMMARY, "quote": SUMMARY}]},
-    "support_check_lean_v1": {
+    "extract_claims_v1": {"claims": [{"claim": SUMMARY, "quote": SUMMARY}]},
+    "assess_support_judge_each_claim_v1": {
         "claims": [
             {
                 "id": "c1",
@@ -83,7 +87,7 @@ REPLIES: dict[str, dict[str, Any]] = {
             }
         ]
     },
-    "support_refute_v1": {
+    "refute_commissions_v1": {
         "claims": [{"id": "c1", "supported": False, "evidence": None}]
     },
 }

@@ -123,4 +123,4 @@ def test_cached_on_rerun(tmp_path: Path):
 
 
 def test_shipped_prompt_has_one_source_placeholder():
-    assert CLINICAL.texts["extract_coarse_v1"].count("{transcript}") == 1
+    assert CLINICAL.texts["extract_facts_coarse_v1"].count("{transcript}") == 1

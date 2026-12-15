@@ -48,7 +48,7 @@ class RefuteOmissionsStandard(PromptTechnique):
     uses: ClassVar[tuple[InputName, ...]] = ("summary",)
     can_disable: ClassVar[bool] = True
 
-    prompt: str = "refute_v1"
+    prompt: str = "refute_omissions_v1"
     """The profile prompt to use."""
 
     def profile_texts(self) -> tuple[str, ...]:

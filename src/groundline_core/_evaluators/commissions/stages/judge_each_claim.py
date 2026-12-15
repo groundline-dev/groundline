@@ -53,7 +53,7 @@ class AssessSupportJudgeEachClaim(PromptTechnique):
 
     effort: Effort = "low"
     """How much effort the model spends: low, medium, high, xhigh or max."""
-    prompt: str = "support_check_lean_v1"
+    prompt: str = "assess_support_judge_each_claim_v1"
     """The profile prompt to use."""
 
     def profile_texts(self) -> tuple[str, ...]:

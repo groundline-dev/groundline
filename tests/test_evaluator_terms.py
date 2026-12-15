@@ -18,6 +18,7 @@ from groundline_core._core import (
 )
 from groundline_core._evaluators.builtin import default_registry
 from groundline_core._settings import read_evaluation_settings
+from groundline_core.profiles import load_builtin_profile
 from tests.fakes import FakeClient
 from tests.omission_helpers import SOURCE, SUMMARY, not_flagged_script
 
@@ -189,3 +190,19 @@ def test_a_configuration_file_using_the_old_implementation_key_is_rejected(
     problems = "\n".join(error.value.problems)
     assert "implementation" in problems
     assert "Extra inputs are not permitted" in problems
+
+
+@pytest.mark.parametrize(("step", "technique", "old_prompt"), OLD_PROMPTS)
+def test_a_configuration_asking_for_an_old_prompt_name_is_rejected(
+    step: str, technique: str, old_prompt: str
+):
+    stage = StageConfig(step=step, technique=technique, settings={"prompt": old_prompt})
+    config = EvaluatorConfig(name="old", stages=[stage])
+
+    with pytest.raises(EvaluatorConfigError) as error:
+        build_pipeline(config, default_registry(), load_builtin_profile("clinical"))
+
+    assert (
+        f"uses text '{old_prompt}', which profile 'clinical' doesn't have"
+        in "\n".join(error.value.problems)
+    )

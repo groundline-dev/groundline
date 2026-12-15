@@ -290,8 +290,10 @@ def test_a_custom_config_is_not_the_matching_builtin_evaluator(
         config_text()
         .replace("name: commission_quick", "name: mine")
         .replace(
-            "effort: medium, max_tokens: 16000, prompt: quick_check_v1",
-            "effort: high, max_tokens: 16000, prompt: quick_check_v1",
+            "effort: medium, max_tokens: 16000, "
+            "prompt: assess_support_list_unsupported_v1",
+            "effort: high, max_tokens: 16000, "
+            "prompt: assess_support_list_unsupported_v1",
         )
     )
 
@@ -509,7 +511,7 @@ def test_a_chosen_evaluator_with_a_changed_profile_matches_no_built_in_evaluator
     use_client(monkeypatch, lean_script())
     profile = files[0].parent / "clinical"
     shutil.copytree(Path(cli.__file__).parent / "profiles" / "clinical", profile)
-    prompt = profile / "prompts" / "support_check_lean_v1.txt"
+    prompt = profile / "prompts" / "assess_support_judge_each_claim_v1.txt"
     prompt.write_text(prompt.read_text() + "\nBe brief.\n")
 
     result = commissions(files, "--evaluator", LEAN, "--profile", str(profile))

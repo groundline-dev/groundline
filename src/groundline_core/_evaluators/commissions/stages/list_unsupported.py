@@ -45,7 +45,7 @@ class AssessSupportListUnsupported(PromptTechnique):
     """The model to call."""
     effort: Effort = "medium"
     """How much effort the model spends: low, medium, high, xhigh or max."""
-    prompt: str = "quick_check_v1"
+    prompt: str = "assess_support_list_unsupported_v1"
     """The profile prompt to use."""
 
     def profile_texts(self) -> tuple[str, ...]:
