@@ -7,12 +7,12 @@ from groundline_core._core import FileCache, RunResult
 from groundline_core._evaluators.omissions import register_omissions
 from tests.fakes import FakeClient, ScriptedReplies, run_stages
 
-EXTRACT = {"step": "extract", "implementation": "extract.llm"}
-RANK = {"step": "rank", "implementation": "rank.llm"}
-CHECK = {"step": "assess_coverage", "implementation": "assess_coverage.llm_batch"}
-REFUTE = {"step": "refute", "implementation": "refute.llm"}
-SCORE = {"step": "score", "implementation": "score.basic"}
-FLAGGING = {"step": "flagging", "implementation": "flagging.critical_max"}
+EXTRACT = {"step": "extract_facts", "technique": "extract_facts.standard"}
+RANK = {"step": "rank_facts", "technique": "rank_facts.standard"}
+CHECK = {"step": "assess_coverage", "technique": "assess_coverage.standard"}
+REFUTE = {"step": "refute_omissions", "technique": "refute_omissions.standard"}
+SCORE = {"step": "aggregate_coverage", "technique": "aggregate_coverage.standard"}
+FLAGGING = {"step": "decide_flag", "technique": "decide_flag.omissions"}
 ALL_STAGES = [EXTRACT, RANK, CHECK, REFUTE, SCORE, FLAGGING]
 
 SOURCE = (
@@ -32,12 +32,12 @@ CLEAR_SUMMARY = SUMMARY + "\nPain is worse with movement."
 def step_of(prompt: str) -> str:
     """Which step a clinical prompt belongs to, from its section tags."""
     if "<flagged_facts>" in prompt:
-        return "refute"
+        return "refute_omissions"
     if "<rubric>" in prompt:
-        return "rank"
+        return "rank_facts"
     if "<note>" in prompt:
         return "assess_coverage"
-    return "extract"
+    return "extract_facts"
 
 
 class Script(ScriptedReplies):
@@ -164,10 +164,10 @@ MISSING_DOSE = {
 def not_flagged_script() -> Script:
     """A full run that doesn't flag the summary: the critical fact (f3) is present."""
     return Script(
-        extract=EXTRACTED,
-        rank=RANKED,
+        extract_facts=EXTRACTED,
+        rank_facts=RANKED,
         assess_coverage=assess_coverage_reply(),
-        refute=refute_reply(("f1", "no", None), ("f2", "no", None)),
+        refute_omissions=refute_reply(("f1", "no", None), ("f2", "no", None)),
     )
 
 
@@ -176,10 +176,12 @@ def flagged_script() -> Script:
     check = json.loads(assess_coverage_reply({"f3": 95}))
     check["facts"][0].update(verdict="absent", quote=None)
     return Script(
-        extract=EXTRACTED,
-        rank=RANKED,
+        extract_facts=EXTRACTED,
+        rank_facts=RANKED,
         assess_coverage=json.dumps(check),
-        refute=refute_reply(("f3", "no", None), ("f1", "no", None), ("f2", "no", None)),
+        refute_omissions=refute_reply(
+            ("f3", "no", None), ("f1", "no", None), ("f2", "no", None)
+        ),
     )
 
 

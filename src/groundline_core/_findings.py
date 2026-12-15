@@ -13,24 +13,24 @@ reply that strays from that is not passed on.
 from groundline_core._core import EvaluatorConfig, EvaluatorConfigError, RunResult
 from groundline_core._evaluators.commissions.models import (
     Commission,
-    CommissionsRefuteOutput,
+    RefuteCommissionsOutput,
     ranked,
 )
-from groundline_core._evaluators.models import FLAGGING_STEP
+from groundline_core._evaluators.models import DECIDE_FLAG_STEP
 from groundline_core._evaluators.omissions.models import (
+    AggregateCoverageOutput,
     MissingFact,
     RankedFact,
-    RankOutput,
-    ScoreOutput,
+    RankFactsOutput,
 )
 from groundline_core._result import Counts, ErrorType, Finding
 
 DETECTION_STEPS: dict[ErrorType, tuple[str, ...]] = {
-    "omissions": ("score", "rank"),
-    "commissions": ("commissions_refute",),
+    "omissions": ("aggregate_coverage", "rank_facts"),
+    "commissions": ("refute_commissions",),
 }
 """The steps each kind of detection reads its findings from. Every detection also
-needs the flagging step, which decides the flag."""
+needs the decide_flag step, which decides the flag."""
 
 DETECTION_NAMES: dict[ErrorType, str] = {
     "omissions": "omission detection",
@@ -93,8 +93,8 @@ def detects_of(config: EvaluatorConfig) -> ErrorType:
         kind for kind, needed in DETECTION_STEPS.items() if steps.issuperset(needed)
     ]
     missing: list[str] = []
-    if FLAGGING_STEP not in steps:
-        missing.append(f"the {FLAGGING_STEP} step")
+    if DECIDE_FLAG_STEP not in steps:
+        missing.append(f"the {DECIDE_FLAG_STEP} step")
     partial_detections: dict[ErrorType, list[str]] = {
         kind: [step for step in needed if step not in steps]
         for kind, needed in DETECTION_STEPS.items()
@@ -108,8 +108,8 @@ def detects_of(config: EvaluatorConfig) -> ErrorType:
         )
     elif not kinds:
         missing.append(
-            "the steps of a detection: score and rank (omissions), "
-            "or commissions_refute (commissions)"
+            "the steps of a detection: aggregate_coverage and rank_facts (omissions), "
+            "or refute_commissions (commissions)"
         )
     if missing:
         raise EvaluatorConfigError(
@@ -136,16 +136,16 @@ def findings_and_counts(
     """What the evaluation found, most important first, and for omission detection how
     many of the source's facts the summary records."""
     if detects == "omissions":
-        scored = run.output("score", ScoreOutput)
-        facts = {f.id: f for f in run.output("rank", RankOutput).facts}
-        findings = [omission_finding(m, facts[m.id]) for m in scored.missing_facts]
+        coverage = run.output("aggregate_coverage", AggregateCoverageOutput)
+        facts = {f.id: f for f in run.output("rank_facts", RankFactsOutput).facts}
+        findings = [omission_finding(m, facts[m.id]) for m in coverage.missing_facts]
         counts = Counts(
-            total=scored.total,
-            present=scored.present,
-            partial=scored.partial,
-            absent=scored.absent,
+            total=coverage.total,
+            present=coverage.present,
+            partial=coverage.partial,
+            absent=coverage.absent,
         )
         return findings, counts
     # The commissions still flagged after refute; quick switches refute off.
-    found = run.output("commissions_refute", CommissionsRefuteOutput)
+    found = run.output("refute_commissions", RefuteCommissionsOutput)
     return [commission_finding(c) for c in ranked(found.commissions)], None

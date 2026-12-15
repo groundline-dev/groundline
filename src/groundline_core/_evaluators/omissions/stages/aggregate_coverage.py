@@ -1,4 +1,4 @@
-"""Score: turn the final verdicts into counts and ratios. No model calls.
+"""Aggregate coverage: turn the final verdicts into counts and ratios. No model calls.
 
 The headline ratio is absent facts over all facts; partials are counted
 separately. The weighted ratio weighs each fact by its severity (facts without a
@@ -7,41 +7,41 @@ severity, when ranking is off, weigh 1).
 
 from typing import ClassVar
 
-from groundline_core._core import Implementation, StageContext
+from groundline_core._core import StageContext, Technique
 from groundline_core._evaluators.models import Severity
 from groundline_core._evaluators.omissions.models import (
+    AggregateCoverageOutput,
     MissingFact,
     RankedFact,
-    RankOutput,
-    RefuteOutput,
-    ScoreOutput,
+    RankFactsOutput,
+    RefuteOmissionsOutput,
     Verdict,
 )
 
 
-class ScoreBasic(Implementation):
-    name: ClassVar[str] = "score.basic"
-    step: ClassVar[str] = "score"
-    reads: ClassVar[tuple[str, ...]] = ("rank", "refute")
+class AggregateCoverageStandard(Technique):
+    name: ClassVar[str] = "aggregate_coverage.standard"
+    step: ClassVar[str] = "aggregate_coverage"
+    reads: ClassVar[tuple[str, ...]] = ("rank_facts", "refute_omissions")
 
     weighted: bool = True
     """Whether to also report the severity-weighted missing ratio."""
     weights: dict[Severity, int] = {"critical": 3, "supporting": 2, "peripheral": 1}
     """How much a fact of each severity counts in the weighted ratio."""
 
-    async def run(self, ctx: StageContext) -> ScoreOutput:
-        return score_verdicts(
-            ctx.output("rank", RankOutput).facts,
-            ctx.output("refute", RefuteOutput).verdicts,
+    async def run(self, ctx: StageContext) -> AggregateCoverageOutput:
+        return aggregate_coverage(
+            ctx.output("rank_facts", RankFactsOutput).facts,
+            ctx.output("refute_omissions", RefuteOmissionsOutput).verdicts,
             self.weights if self.weighted else None,
         )
 
 
-def score_verdicts(
+def aggregate_coverage(
     facts: list[RankedFact],
     verdicts: list[Verdict],
     weights: dict[Severity, int] | None,
-) -> ScoreOutput:
+) -> AggregateCoverageOutput:
     by_id = {v.fact_id: v for v in verdicts}
     unchecked = [f.id for f in facts if f.id not in by_id]
     if unchecked:
@@ -57,7 +57,7 @@ def score_verdicts(
         )
         weighted_ratio = _ratio(absent_weight, sum(weight.values()))
 
-    return ScoreOutput(
+    return AggregateCoverageOutput(
         total=total,
         present=labels.count("present"),
         partial=labels.count("partial"),

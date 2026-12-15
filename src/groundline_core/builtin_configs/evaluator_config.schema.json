@@ -5,38 +5,38 @@
       "additionalProperties": false,
       "properties": {
         "step": {
-          "description": "The step this stage fills, such as `extract` or `assess_coverage`.",
+          "description": "The step this stage fills, such as `extract_facts` or `assess_coverage`.",
           "title": "Step",
           "type": "string",
           "enum": [
-            "flagging",
-            "extract",
-            "rank",
+            "decide_flag",
+            "extract_facts",
+            "rank_facts",
             "assess_coverage",
-            "refute",
-            "score",
-            "commissions_claims",
+            "refute_omissions",
+            "aggregate_coverage",
+            "extract_claims",
             "assess_support",
-            "commissions_refute"
+            "refute_commissions"
           ]
         },
-        "implementation": {
-          "description": "How to do the step, such as `assess_coverage.llm_batch`.",
-          "title": "Implementation",
+        "technique": {
+          "description": "How to do the step, such as `assess_coverage.standard`.",
+          "title": "Technique",
           "type": "string",
           "enum": [
-            "extract.llm",
-            "rank.llm",
-            "assess_coverage.llm_batch",
-            "refute.llm",
-            "score.basic",
-            "flagging.critical_max",
-            "commissions_claims.llm",
-            "assess_support.llm_quick",
-            "assess_support.llm_support",
-            "commissions_refute.llm",
-            "commissions_refute.llm_flagged",
-            "flagging.critical_unsupported_max"
+            "extract_facts.standard",
+            "rank_facts.standard",
+            "assess_coverage.standard",
+            "refute_omissions.standard",
+            "aggregate_coverage.standard",
+            "decide_flag.omissions",
+            "extract_claims.standard",
+            "assess_support.list_unsupported",
+            "assess_support.judge_each_claim",
+            "refute_commissions.critical_only",
+            "refute_commissions.all_flagged",
+            "decide_flag.commissions"
           ]
         },
         "enabled": {
@@ -47,14 +47,14 @@
         },
         "settings": {
           "additionalProperties": true,
-          "description": "The implementation's settings, such as its model and prompt.",
+          "description": "The technique's settings, such as its model and prompt.",
           "title": "Settings",
           "type": "object"
         }
       },
       "required": [
         "step",
-        "implementation"
+        "technique"
       ],
       "title": "StageConfig",
       "type": "object",
@@ -62,21 +62,21 @@
         {
           "if": {
             "properties": {
-              "implementation": {
-                "const": "extract.llm"
+              "technique": {
+                "const": "extract_facts.standard"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
             "properties": {
               "step": {
-                "const": "extract"
+                "const": "extract_facts"
               },
               "settings": {
-                "$ref": "#/$defs/ExtractLLM"
+                "$ref": "#/$defs/ExtractFactsStandard"
               },
               "enabled": {
                 "const": true
@@ -87,21 +87,21 @@
         {
           "if": {
             "properties": {
-              "implementation": {
-                "const": "rank.llm"
+              "technique": {
+                "const": "rank_facts.standard"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
             "properties": {
               "step": {
-                "const": "rank"
+                "const": "rank_facts"
               },
               "settings": {
-                "$ref": "#/$defs/RankLLM"
+                "$ref": "#/$defs/RankFactsStandard"
               }
             }
           }
@@ -109,12 +109,12 @@
         {
           "if": {
             "properties": {
-              "implementation": {
-                "const": "assess_coverage.llm_batch"
+              "technique": {
+                "const": "assess_coverage.standard"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
@@ -123,7 +123,7 @@
                 "const": "assess_coverage"
               },
               "settings": {
-                "$ref": "#/$defs/AssessCoverageLLMBatch"
+                "$ref": "#/$defs/AssessCoverageStandard"
               },
               "enabled": {
                 "const": true
@@ -134,21 +134,21 @@
         {
           "if": {
             "properties": {
-              "implementation": {
-                "const": "refute.llm"
+              "technique": {
+                "const": "refute_omissions.standard"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
             "properties": {
               "step": {
-                "const": "refute"
+                "const": "refute_omissions"
               },
               "settings": {
-                "$ref": "#/$defs/RefuteLLM"
+                "$ref": "#/$defs/RefuteOmissionsStandard"
               }
             }
           }
@@ -156,21 +156,21 @@
         {
           "if": {
             "properties": {
-              "implementation": {
-                "const": "score.basic"
+              "technique": {
+                "const": "aggregate_coverage.standard"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
             "properties": {
               "step": {
-                "const": "score"
+                "const": "aggregate_coverage"
               },
               "settings": {
-                "$ref": "#/$defs/ScoreBasic"
+                "$ref": "#/$defs/AggregateCoverageStandard"
               },
               "enabled": {
                 "const": true
@@ -181,21 +181,21 @@
         {
           "if": {
             "properties": {
-              "implementation": {
-                "const": "flagging.critical_max"
+              "technique": {
+                "const": "decide_flag.omissions"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
             "properties": {
               "step": {
-                "const": "flagging"
+                "const": "decide_flag"
               },
               "settings": {
-                "$ref": "#/$defs/FlaggingCriticalMax"
+                "$ref": "#/$defs/DecideFlagOmissions"
               },
               "enabled": {
                 "const": true
@@ -206,21 +206,21 @@
         {
           "if": {
             "properties": {
-              "implementation": {
-                "const": "commissions_claims.llm"
+              "technique": {
+                "const": "extract_claims.standard"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
             "properties": {
               "step": {
-                "const": "commissions_claims"
+                "const": "extract_claims"
               },
               "settings": {
-                "$ref": "#/$defs/CommissionsClaimsLLM"
+                "$ref": "#/$defs/ExtractClaimsStandard"
               },
               "enabled": {
                 "const": true
@@ -231,12 +231,12 @@
         {
           "if": {
             "properties": {
-              "implementation": {
-                "const": "assess_support.llm_quick"
+              "technique": {
+                "const": "assess_support.list_unsupported"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
@@ -245,7 +245,7 @@
                 "const": "assess_support"
               },
               "settings": {
-                "$ref": "#/$defs/AssessSupportLLMQuick"
+                "$ref": "#/$defs/AssessSupportListUnsupported"
               },
               "enabled": {
                 "const": true
@@ -256,12 +256,12 @@
         {
           "if": {
             "properties": {
-              "implementation": {
-                "const": "assess_support.llm_support"
+              "technique": {
+                "const": "assess_support.judge_each_claim"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
@@ -270,7 +270,7 @@
                 "const": "assess_support"
               },
               "settings": {
-                "$ref": "#/$defs/AssessSupportLLMSupport"
+                "$ref": "#/$defs/AssessSupportJudgeEachClaim"
               },
               "enabled": {
                 "const": true
@@ -281,21 +281,21 @@
         {
           "if": {
             "properties": {
-              "implementation": {
-                "const": "commissions_refute.llm"
+              "technique": {
+                "const": "refute_commissions.critical_only"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
             "properties": {
               "step": {
-                "const": "commissions_refute"
+                "const": "refute_commissions"
               },
               "settings": {
-                "$ref": "#/$defs/CommissionsRefuteLLM"
+                "$ref": "#/$defs/RefuteCommissionsCriticalOnly"
               }
             }
           }
@@ -303,21 +303,21 @@
         {
           "if": {
             "properties": {
-              "implementation": {
-                "const": "commissions_refute.llm_flagged"
+              "technique": {
+                "const": "refute_commissions.all_flagged"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
             "properties": {
               "step": {
-                "const": "commissions_refute"
+                "const": "refute_commissions"
               },
               "settings": {
-                "$ref": "#/$defs/CommissionsRefuteLLMFlagged"
+                "$ref": "#/$defs/RefuteCommissionsAllFlagged"
               }
             }
           }
@@ -325,21 +325,21 @@
         {
           "if": {
             "properties": {
-              "implementation": {
-                "const": "flagging.critical_unsupported_max"
+              "technique": {
+                "const": "decide_flag.commissions"
               }
             },
             "required": [
-              "implementation"
+              "technique"
             ]
           },
           "then": {
             "properties": {
               "step": {
-                "const": "flagging"
+                "const": "decide_flag"
               },
               "settings": {
-                "$ref": "#/$defs/FlaggingCriticalUnsupportedMax"
+                "$ref": "#/$defs/DecideFlagCommissions"
               },
               "enabled": {
                 "const": true
@@ -349,382 +349,7 @@
         }
       ]
     },
-    "AssessCoverageLLMBatch": {
-      "additionalProperties": false,
-      "properties": {
-        "model": {
-          "default": "claude-opus-5-5",
-          "description": "The model to call.",
-          "title": "Model",
-          "type": "string"
-        },
-        "effort": {
-          "default": "medium",
-          "description": "How much effort the model spends: low, medium, high, xhigh or max.",
-          "enum": [
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max"
-          ],
-          "title": "Effort",
-          "type": "string"
-        },
-        "max_tokens": {
-          "default": 16000,
-          "description": "The longest reply allowed, in tokens. A reply cut off here is an error.",
-          "title": "Max Tokens",
-          "type": "integer"
-        },
-        "prompt": {
-          "default": "check_batch_v1",
-          "description": "The profile prompt to use.",
-          "title": "Prompt",
-          "type": "string"
-        }
-      },
-      "title": "AssessCoverageLLMBatch",
-      "type": "object"
-    },
-    "AssessSupportLLMQuick": {
-      "additionalProperties": false,
-      "properties": {
-        "model": {
-          "default": "claude-haiku-5-5",
-          "description": "The model to call.",
-          "title": "Model",
-          "type": "string"
-        },
-        "effort": {
-          "default": "medium",
-          "description": "How much effort the model spends: low, medium, high, xhigh or max.",
-          "enum": [
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max"
-          ],
-          "title": "Effort",
-          "type": "string"
-        },
-        "max_tokens": {
-          "default": 16000,
-          "description": "The longest reply allowed, in tokens. A reply cut off here is an error.",
-          "title": "Max Tokens",
-          "type": "integer"
-        },
-        "prompt": {
-          "default": "quick_check_v1",
-          "description": "The profile prompt to use.",
-          "title": "Prompt",
-          "type": "string"
-        }
-      },
-      "title": "AssessSupportLLMQuick",
-      "type": "object"
-    },
-    "AssessSupportLLMSupport": {
-      "additionalProperties": false,
-      "properties": {
-        "model": {
-          "default": "claude-opus-5-5",
-          "description": "The model to call.",
-          "title": "Model",
-          "type": "string"
-        },
-        "effort": {
-          "default": "low",
-          "description": "How much effort the model spends: low, medium, high, xhigh or max.",
-          "enum": [
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max"
-          ],
-          "title": "Effort",
-          "type": "string"
-        },
-        "max_tokens": {
-          "default": 16000,
-          "description": "The longest reply allowed, in tokens. A reply cut off here is an error.",
-          "title": "Max Tokens",
-          "type": "integer"
-        },
-        "prompt": {
-          "default": "support_check_lean_v1",
-          "description": "The profile prompt to use.",
-          "title": "Prompt",
-          "type": "string"
-        }
-      },
-      "title": "AssessSupportLLMSupport",
-      "type": "object"
-    },
-    "CommissionsClaimsLLM": {
-      "additionalProperties": false,
-      "properties": {
-        "model": {
-          "default": "claude-opus-5-5",
-          "description": "The model to call.",
-          "title": "Model",
-          "type": "string"
-        },
-        "effort": {
-          "default": "high",
-          "description": "How much effort the model spends: low, medium, high, xhigh or max.",
-          "enum": [
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max"
-          ],
-          "title": "Effort",
-          "type": "string"
-        },
-        "max_tokens": {
-          "default": 16000,
-          "description": "The longest reply allowed, in tokens. A reply cut off here is an error.",
-          "title": "Max Tokens",
-          "type": "integer"
-        },
-        "prompt": {
-          "default": "note_claims_v1",
-          "description": "The profile prompt to use.",
-          "title": "Prompt",
-          "type": "string"
-        }
-      },
-      "title": "CommissionsClaimsLLM",
-      "type": "object"
-    },
-    "CommissionsRefuteLLM": {
-      "additionalProperties": false,
-      "properties": {
-        "model": {
-          "default": "claude-haiku-5-5",
-          "description": "The model to call.",
-          "title": "Model",
-          "type": "string"
-        },
-        "effort": {
-          "default": "medium",
-          "description": "How much effort the model spends: low, medium, high, xhigh or max.",
-          "enum": [
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max"
-          ],
-          "title": "Effort",
-          "type": "string"
-        },
-        "max_tokens": {
-          "default": 16000,
-          "description": "The longest reply allowed, in tokens. A reply cut off here is an error.",
-          "title": "Max Tokens",
-          "type": "integer"
-        },
-        "prompt": {
-          "default": "support_refute_v1",
-          "description": "The profile prompt to use.",
-          "title": "Prompt",
-          "type": "string"
-        }
-      },
-      "title": "CommissionsRefuteLLM",
-      "type": "object"
-    },
-    "CommissionsRefuteLLMFlagged": {
-      "additionalProperties": false,
-      "description": "Refute as the lean evaluator measured it: every commission the assessment found,\nwhatever its severity, goes to the model under the id and plain statement the\nclaims step gave it, so it reads that step too. Clearing works as above.",
-      "properties": {
-        "model": {
-          "default": "claude-opus-5-5",
-          "description": "The model to call.",
-          "title": "Model",
-          "type": "string"
-        },
-        "effort": {
-          "default": "high",
-          "description": "How much effort the model spends: low, medium, high, xhigh or max.",
-          "enum": [
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max"
-          ],
-          "title": "Effort",
-          "type": "string"
-        },
-        "max_tokens": {
-          "default": 16000,
-          "description": "The longest reply allowed, in tokens. A reply cut off here is an error.",
-          "title": "Max Tokens",
-          "type": "integer"
-        },
-        "prompt": {
-          "default": "support_refute_v1",
-          "description": "The profile prompt to use.",
-          "title": "Prompt",
-          "type": "string"
-        }
-      },
-      "title": "CommissionsRefuteLLMFlagged",
-      "type": "object"
-    },
-    "ExtractLLM": {
-      "additionalProperties": false,
-      "properties": {
-        "model": {
-          "default": "claude-opus-5-5",
-          "description": "The model to call.",
-          "title": "Model",
-          "type": "string"
-        },
-        "effort": {
-          "default": "high",
-          "description": "How much effort the model spends: low, medium, high, xhigh or max.",
-          "enum": [
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max"
-          ],
-          "title": "Effort",
-          "type": "string"
-        },
-        "max_tokens": {
-          "default": 16000,
-          "description": "The longest reply allowed, in tokens. A reply cut off here is an error.",
-          "title": "Max Tokens",
-          "type": "integer"
-        },
-        "prompt": {
-          "default": "extract_coarse_v1",
-          "description": "The profile prompt to use.",
-          "title": "Prompt",
-          "type": "string"
-        }
-      },
-      "title": "ExtractLLM",
-      "type": "object"
-    },
-    "FlaggingCriticalMax": {
-      "additionalProperties": false,
-      "properties": {
-        "threshold_for_flagging": {
-          "default": 0.9,
-          "description": "The highest critical confidence at or above which the summary is flagged.\nOnly meaningful for the evaluator configuration it was calibrated on.",
-          "title": "Threshold For Flagging",
-          "type": "number"
-        }
-      },
-      "title": "FlaggingCriticalMax",
-      "type": "object"
-    },
-    "FlaggingCriticalUnsupportedMax": {
-      "additionalProperties": false,
-      "properties": {
-        "threshold_for_flagging": {
-          "default": 0.85,
-          "description": "The highest critical confidence at or above which the summary is flagged.\nOnly meaningful for the evaluator configuration it was calibrated on.",
-          "title": "Threshold For Flagging",
-          "type": "number"
-        }
-      },
-      "title": "FlaggingCriticalUnsupportedMax",
-      "type": "object"
-    },
-    "RankLLM": {
-      "additionalProperties": false,
-      "properties": {
-        "model": {
-          "default": "claude-opus-5-5",
-          "description": "The model to call.",
-          "title": "Model",
-          "type": "string"
-        },
-        "effort": {
-          "default": "high",
-          "description": "How much effort the model spends: low, medium, high, xhigh or max.",
-          "enum": [
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max"
-          ],
-          "title": "Effort",
-          "type": "string"
-        },
-        "max_tokens": {
-          "default": 16000,
-          "description": "The longest reply allowed, in tokens. A reply cut off here is an error.",
-          "title": "Max Tokens",
-          "type": "integer"
-        },
-        "prompt": {
-          "default": "rank_v1",
-          "description": "The profile prompt to use.",
-          "title": "Prompt",
-          "type": "string"
-        },
-        "rubric": {
-          "default": "severity_v1",
-          "description": "The profile's severity rubric to grade with.",
-          "title": "Rubric",
-          "type": "string"
-        }
-      },
-      "title": "RankLLM",
-      "type": "object"
-    },
-    "RefuteLLM": {
-      "additionalProperties": false,
-      "properties": {
-        "model": {
-          "default": "claude-opus-5-5",
-          "description": "The model to call.",
-          "title": "Model",
-          "type": "string"
-        },
-        "effort": {
-          "default": "high",
-          "description": "How much effort the model spends: low, medium, high, xhigh or max.",
-          "enum": [
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max"
-          ],
-          "title": "Effort",
-          "type": "string"
-        },
-        "max_tokens": {
-          "default": 16000,
-          "description": "The longest reply allowed, in tokens. A reply cut off here is an error.",
-          "title": "Max Tokens",
-          "type": "integer"
-        },
-        "prompt": {
-          "default": "refute_v1",
-          "description": "The profile prompt to use.",
-          "title": "Prompt",
-          "type": "string"
-        }
-      },
-      "title": "RefuteLLM",
-      "type": "object"
-    },
-    "ScoreBasic": {
+    "AggregateCoverageStandard": {
       "additionalProperties": false,
       "properties": {
         "weighted": {
@@ -754,7 +379,382 @@
           "type": "object"
         }
       },
-      "title": "ScoreBasic",
+      "title": "AggregateCoverageStandard",
+      "type": "object"
+    },
+    "AssessCoverageStandard": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "default": "claude-opus-5-5",
+          "description": "The model to call.",
+          "title": "Model",
+          "type": "string"
+        },
+        "effort": {
+          "default": "medium",
+          "description": "How much effort the model spends: low, medium, high, xhigh or max.",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "title": "Effort",
+          "type": "string"
+        },
+        "max_tokens": {
+          "default": 16000,
+          "description": "The longest reply allowed, in tokens. A reply cut off here is an error.",
+          "title": "Max Tokens",
+          "type": "integer"
+        },
+        "prompt": {
+          "default": "assess_coverage_v1",
+          "description": "The profile prompt to use.",
+          "title": "Prompt",
+          "type": "string"
+        }
+      },
+      "title": "AssessCoverageStandard",
+      "type": "object"
+    },
+    "AssessSupportJudgeEachClaim": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "default": "claude-opus-5-5",
+          "description": "The model to call.",
+          "title": "Model",
+          "type": "string"
+        },
+        "effort": {
+          "default": "low",
+          "description": "How much effort the model spends: low, medium, high, xhigh or max.",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "title": "Effort",
+          "type": "string"
+        },
+        "max_tokens": {
+          "default": 16000,
+          "description": "The longest reply allowed, in tokens. A reply cut off here is an error.",
+          "title": "Max Tokens",
+          "type": "integer"
+        },
+        "prompt": {
+          "default": "assess_support_judge_each_claim_v1",
+          "description": "The profile prompt to use.",
+          "title": "Prompt",
+          "type": "string"
+        }
+      },
+      "title": "AssessSupportJudgeEachClaim",
+      "type": "object"
+    },
+    "AssessSupportListUnsupported": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "default": "claude-haiku-5-5",
+          "description": "The model to call.",
+          "title": "Model",
+          "type": "string"
+        },
+        "effort": {
+          "default": "medium",
+          "description": "How much effort the model spends: low, medium, high, xhigh or max.",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "title": "Effort",
+          "type": "string"
+        },
+        "max_tokens": {
+          "default": 16000,
+          "description": "The longest reply allowed, in tokens. A reply cut off here is an error.",
+          "title": "Max Tokens",
+          "type": "integer"
+        },
+        "prompt": {
+          "default": "assess_support_list_unsupported_v1",
+          "description": "The profile prompt to use.",
+          "title": "Prompt",
+          "type": "string"
+        }
+      },
+      "title": "AssessSupportListUnsupported",
+      "type": "object"
+    },
+    "DecideFlagCommissions": {
+      "additionalProperties": false,
+      "properties": {
+        "threshold_for_flagging": {
+          "default": 0.85,
+          "description": "The highest critical confidence at or above which the summary is flagged.\nOnly meaningful for the evaluator configuration it was calibrated on.",
+          "title": "Threshold For Flagging",
+          "type": "number"
+        }
+      },
+      "title": "DecideFlagCommissions",
+      "type": "object"
+    },
+    "DecideFlagOmissions": {
+      "additionalProperties": false,
+      "properties": {
+        "threshold_for_flagging": {
+          "default": 0.9,
+          "description": "The highest critical confidence at or above which the summary is flagged.\nOnly meaningful for the evaluator configuration it was calibrated on.",
+          "title": "Threshold For Flagging",
+          "type": "number"
+        }
+      },
+      "title": "DecideFlagOmissions",
+      "type": "object"
+    },
+    "ExtractClaimsStandard": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "default": "claude-opus-5-5",
+          "description": "The model to call.",
+          "title": "Model",
+          "type": "string"
+        },
+        "effort": {
+          "default": "high",
+          "description": "How much effort the model spends: low, medium, high, xhigh or max.",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "title": "Effort",
+          "type": "string"
+        },
+        "max_tokens": {
+          "default": 16000,
+          "description": "The longest reply allowed, in tokens. A reply cut off here is an error.",
+          "title": "Max Tokens",
+          "type": "integer"
+        },
+        "prompt": {
+          "default": "extract_claims_v1",
+          "description": "The profile prompt to use.",
+          "title": "Prompt",
+          "type": "string"
+        }
+      },
+      "title": "ExtractClaimsStandard",
+      "type": "object"
+    },
+    "ExtractFactsStandard": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "default": "claude-opus-5-5",
+          "description": "The model to call.",
+          "title": "Model",
+          "type": "string"
+        },
+        "effort": {
+          "default": "high",
+          "description": "How much effort the model spends: low, medium, high, xhigh or max.",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "title": "Effort",
+          "type": "string"
+        },
+        "max_tokens": {
+          "default": 16000,
+          "description": "The longest reply allowed, in tokens. A reply cut off here is an error.",
+          "title": "Max Tokens",
+          "type": "integer"
+        },
+        "prompt": {
+          "default": "extract_facts_coarse_v1",
+          "description": "The profile prompt to use.",
+          "title": "Prompt",
+          "type": "string"
+        }
+      },
+      "title": "ExtractFactsStandard",
+      "type": "object"
+    },
+    "RankFactsStandard": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "default": "claude-opus-5-5",
+          "description": "The model to call.",
+          "title": "Model",
+          "type": "string"
+        },
+        "effort": {
+          "default": "high",
+          "description": "How much effort the model spends: low, medium, high, xhigh or max.",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "title": "Effort",
+          "type": "string"
+        },
+        "max_tokens": {
+          "default": 16000,
+          "description": "The longest reply allowed, in tokens. A reply cut off here is an error.",
+          "title": "Max Tokens",
+          "type": "integer"
+        },
+        "prompt": {
+          "default": "rank_facts_v1",
+          "description": "The profile prompt to use.",
+          "title": "Prompt",
+          "type": "string"
+        },
+        "rubric": {
+          "default": "severity_v1",
+          "description": "The profile's severity rubric to grade with.",
+          "title": "Rubric",
+          "type": "string"
+        }
+      },
+      "title": "RankFactsStandard",
+      "type": "object"
+    },
+    "RefuteCommissionsAllFlagged": {
+      "additionalProperties": false,
+      "description": "Refute as the lean evaluator measured it: every commission the assessment found,\nwhatever its severity, goes to the model under the id and plain statement the\nclaims step gave it, so it reads that step too. Clearing works as above.",
+      "properties": {
+        "model": {
+          "default": "claude-opus-5-5",
+          "description": "The model to call.",
+          "title": "Model",
+          "type": "string"
+        },
+        "effort": {
+          "default": "high",
+          "description": "How much effort the model spends: low, medium, high, xhigh or max.",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "title": "Effort",
+          "type": "string"
+        },
+        "max_tokens": {
+          "default": 16000,
+          "description": "The longest reply allowed, in tokens. A reply cut off here is an error.",
+          "title": "Max Tokens",
+          "type": "integer"
+        },
+        "prompt": {
+          "default": "refute_commissions_v1",
+          "description": "The profile prompt to use.",
+          "title": "Prompt",
+          "type": "string"
+        }
+      },
+      "title": "RefuteCommissionsAllFlagged",
+      "type": "object"
+    },
+    "RefuteCommissionsCriticalOnly": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "default": "claude-haiku-5-5",
+          "description": "The model to call.",
+          "title": "Model",
+          "type": "string"
+        },
+        "effort": {
+          "default": "medium",
+          "description": "How much effort the model spends: low, medium, high, xhigh or max.",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "title": "Effort",
+          "type": "string"
+        },
+        "max_tokens": {
+          "default": 16000,
+          "description": "The longest reply allowed, in tokens. A reply cut off here is an error.",
+          "title": "Max Tokens",
+          "type": "integer"
+        },
+        "prompt": {
+          "default": "refute_commissions_v1",
+          "description": "The profile prompt to use.",
+          "title": "Prompt",
+          "type": "string"
+        }
+      },
+      "title": "RefuteCommissionsCriticalOnly",
+      "type": "object"
+    },
+    "RefuteOmissionsStandard": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "default": "claude-opus-5-5",
+          "description": "The model to call.",
+          "title": "Model",
+          "type": "string"
+        },
+        "effort": {
+          "default": "high",
+          "description": "How much effort the model spends: low, medium, high, xhigh or max.",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "title": "Effort",
+          "type": "string"
+        },
+        "max_tokens": {
+          "default": 16000,
+          "description": "The longest reply allowed, in tokens. A reply cut off here is an error.",
+          "title": "Max Tokens",
+          "type": "integer"
+        },
+        "prompt": {
+          "default": "refute_omissions_v1",
+          "description": "The profile prompt to use.",
+          "title": "Prompt",
+          "type": "string"
+        }
+      },
+      "title": "RefuteOmissionsStandard",
       "type": "object"
     }
   },

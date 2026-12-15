@@ -21,8 +21,8 @@ from groundline_core._core import (
 )
 from groundline_core._core.deadline import evaluation_deadline
 from groundline_core._disclaimer import full_disclaimer
-from groundline_core._evaluators.models import FlaggingOutput
-from groundline_core._evaluators.omissions.models import ScoreOutput
+from groundline_core._evaluators.models import DecideFlagOutput
+from groundline_core._evaluators.omissions.models import AggregateCoverageOutput
 from groundline_core._settings import MissingAPIKeyError, SettingsError
 from groundline_core.profiles import load_builtin_profile
 from tests.core_fakes import make_registry
@@ -43,10 +43,10 @@ CONFIG = load_builtin_config("omission_all_opus")
 
 def script() -> Script:
     return Script(
-        extract=EXTRACTED,
-        rank=RANKED,
+        extract_facts=EXTRACTED,
+        rank_facts=RANKED,
         assess_coverage=assess_coverage_reply(),
-        refute=refute_reply(("f1", "no", None), ("f2", "no", None)),
+        refute_omissions=refute_reply(("f1", "no", None), ("f2", "no", None)),
     )
 
 
@@ -67,12 +67,12 @@ def test_the_all_opus_evaluator_is_built_in():
     assert "omission_all_opus" in builtin_evaluators()
     assert CONFIG.profile == "clinical"
     assert [s.step for s in CONFIG.stages] == [
-        "extract",
-        "rank",
+        "extract_facts",
+        "rank_facts",
         "assess_coverage",
-        "refute",
-        "score",
-        "flagging",
+        "refute_omissions",
+        "aggregate_coverage",
+        "decide_flag",
     ]
 
 
@@ -97,13 +97,13 @@ def test_runs_the_evaluator_by_default():
 
     assert result.evaluator == "omission_all_opus"
     assert result.profile == "clinical"
-    assert result.run.output("score", ScoreOutput).total == 3
-    assert result.run.output("flagging", FlaggingOutput).flagged is False
+    assert result.run.output("aggregate_coverage", AggregateCoverageOutput).total == 3
+    assert result.run.output("decide_flag", DecideFlagOutput).flagged is False
     assert [c.step for c in result.run.calls] == [
-        "extract",
-        "rank",
+        "extract_facts",
+        "rank_facts",
         "assess_coverage",
-        "refute",
+        "refute_omissions",
     ]
 
 
@@ -141,10 +141,13 @@ def test_the_result_reports_the_omission_evaluation_without_stage_outputs():
 @pytest.mark.parametrize(
     "case, expected",
     [
-        ("without its flagging step", "flagging"),
-        ("without one of its detection's steps", "the omission detection's rank step"),
+        ("without its decide_flag step", "decide_flag"),
+        (
+            "without one of its detection's steps",
+            "the omission detection's rank_facts step",
+        ),
         ("with the steps of both kinds", "both kinds of detection"),
-        ("with no detection's steps", "flagging"),
+        ("with no detection's steps", "decide_flag"),
     ],
 )
 def test_a_config_that_is_not_one_complete_detection_fails_before_the_key_lookup(
@@ -154,22 +157,22 @@ def test_a_config_that_is_not_one_complete_detection_fails_before_the_key_lookup
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     registry = None
-    if case == "without its flagging step":
+    if case == "without its decide_flag step":
         config = CONFIG.model_copy(
-            update={"stages": [s for s in CONFIG.stages if s.step != "flagging"]}
+            update={"stages": [s for s in CONFIG.stages if s.step != "decide_flag"]}
         )
     elif case == "without one of its detection's steps":
         config = CONFIG.model_copy(
-            update={"stages": [s for s in CONFIG.stages if s.step != "rank"]}
+            update={"stages": [s for s in CONFIG.stages if s.step != "rank_facts"]}
         )
     elif case == "with the steps of both kinds":
-        omissions = [s for s in CONFIG.stages if s.step != "flagging"]
+        omissions = [s for s in CONFIG.stages if s.step != "decide_flag"]
         commissions = load_builtin_config("commission_quick").stages
         config = CONFIG.model_copy(update={"stages": [*omissions, *commissions]})
     else:
         config = EvaluatorConfig(
             name="no-models",
-            stages=[StageConfig(step="upper", implementation="upper.basic")],
+            stages=[StageConfig(step="upper", technique="upper.basic")],
         )
         registry = make_registry()
 
@@ -189,13 +192,13 @@ def test_the_unchanged_evaluator_is_recognized_as_a_built_in_evaluator():
 
 
 def test_the_evaluator_flags_at_ninety_percent():
-    flagging = next(stage for stage in CONFIG.stages if stage.step == "flagging")
+    flagging = next(stage for stage in CONFIG.stages if stage.step == "decide_flag")
 
     assert flagging.settings == {"threshold_for_flagging": 0.90}
 
 
 def test_changing_the_threshold_for_flagging_is_not_the_matching_builtin_evaluator():
-    result = run(with_settings(CONFIG, "flagging", threshold_for_flagging=0.8))
+    result = run(with_settings(CONFIG, "decide_flag", threshold_for_flagging=0.8))
 
     assert result.matching_builtin_evaluator is None
     assert result.warnings == []
@@ -206,7 +209,7 @@ def test_changing_a_setting_matches_no_built_in_evaluator_and_warns_on_the_thres
 
     assert result.matching_builtin_evaluator is None
     assert result.warnings == [
-        "the flagging step's threshold_for_flagging was calibrated for "
+        "the decide_flag step's threshold_for_flagging was calibrated for "
         "omission_all_opus, "
         "and this pipeline differs from it, so it hasn't been calibrated for it"
     ]
@@ -214,7 +217,7 @@ def test_changing_a_setting_matches_no_built_in_evaluator_and_warns_on_the_thres
 
 def test_a_new_threshold_on_a_changed_config_does_not_warn():
     config = with_settings(CONFIG, "assess_coverage", effort="high")
-    config = with_settings(config, "flagging", threshold_for_flagging=0.8)
+    config = with_settings(config, "decide_flag", threshold_for_flagging=0.8)
 
     assert run(config).warnings == []
 
@@ -267,7 +270,7 @@ def test_a_changed_disclaimer_is_still_the_matching_builtin_evaluator():
 
 
 def test_an_invalid_config_fails_before_any_call():
-    bad = with_settings(CONFIG, "flagging", threshold_for_flagging="high")
+    bad = with_settings(CONFIG, "decide_flag", threshold_for_flagging="high")
     client = FakeClient(script())
 
     with pytest.raises(EvaluatorConfigError):
@@ -310,8 +313,9 @@ def test_the_missing_key_message_names_the_stages_and_model(
     with pytest.raises(MissingAPIKeyError) as error:
         asyncio.run(evaluate(SOURCE, SUMMARY))
 
-    assert "Needed by: extract, rank, assess_coverage, refute (claude-opus-5-5)" in str(
-        error.value
+    assert (
+        "Needed by: extract_facts, rank_facts, assess_coverage, "
+        "refute_omissions (claude-opus-5-5)" in str(error.value)
     )
 
 
@@ -324,7 +328,7 @@ def test_a_pipeline_that_calls_no_model_needs_no_key():
 
     config = EvaluatorConfig(
         name="no-models",
-        stages=[StageConfig(step="upper", implementation="upper.basic")],
+        stages=[StageConfig(step="upper", technique="upper.basic")],
     )
 
     assert model_users(build_pipeline(config, make_registry(), None)) == ""
@@ -378,7 +382,7 @@ def test_inherited_deadline_does_not_reload_environment_configuration(
 def test_evaluate_sync_blocks_until_done():
     result = evaluate_sync(SOURCE, SUMMARY, client=FakeClient(script()))
 
-    assert result.run.output("flagging", FlaggingOutput).flagged is False
+    assert result.run.output("decide_flag", DecideFlagOutput).flagged is False
 
 
 # --- config helpers -------------------------------------------------------------
@@ -388,7 +392,7 @@ def test_with_settings_changes_one_stage_and_keeps_the_rest():
     changed = with_settings(CONFIG, "assess_coverage", effort="high")
 
     assert changed.stages[2].settings["effort"] == "high"
-    assert changed.stages[2].settings["prompt"] == "check_batch_v1"
+    assert changed.stages[2].settings["prompt"] == "assess_coverage_v1"
     assert CONFIG.stages[2].settings["effort"] == "medium"  # original unchanged
 
 
@@ -401,17 +405,20 @@ def test_loads_a_config_file(tmp_path: Path):
     path = tmp_path / "mine.yaml"
     path.write_text(
         "name: mine\nprofile: clinical\nstages:\n"
-        "  - {step: extract, implementation: extract.llm}\n"
+        "  - {step: extract_facts, technique: extract_facts.standard}\n"
     )
 
     config = load_evaluator_config(path)
 
-    assert (config.name, config.stages[0].implementation) == ("mine", "extract.llm")
+    assert (config.name, config.stages[0].technique) == (
+        "mine",
+        "extract_facts.standard",
+    )
 
 
 def test_a_malformed_config_file_is_an_error(tmp_path: Path):
     path = tmp_path / "mine.yaml"
-    path.write_text("name: mine\nstages: [{step: extract}]\n")
+    path.write_text("name: mine\nstages: [{step: extract_facts}]\n")
 
     with pytest.raises(ValueError, match="mine.yaml"):
         load_evaluator_config(path)

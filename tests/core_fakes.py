@@ -6,12 +6,12 @@ from typing import ClassVar
 from pydantic import BaseModel
 
 from groundline_core._core import (
-    Implementation,
     InputName,
     ModelFailureError,
     Registry,
     SetupError,
     StageContext,
+    Technique,
 )
 
 EXECUTED: list[str] = []
@@ -22,7 +22,7 @@ class Text(BaseModel):
     value: str
 
 
-class Upper(Implementation):
+class Upper(Technique):
     """Step `upper`: the source in capitals."""
 
     name: ClassVar[str] = "upper.basic"
@@ -35,7 +35,7 @@ class Upper(Implementation):
         return Text(value=ctx.source.upper())
 
 
-class Join(Implementation):
+class Join(Technique):
     """Step `join`: the `upper` output and the summary, joined by `sep`."""
 
     name: ClassVar[str] = "join.basic"
@@ -51,7 +51,7 @@ class Join(Implementation):
         return Text(value=f"{upper.value}{self.sep}{ctx.summary}")
 
 
-class Polish(Implementation):
+class Polish(Technique):
     """Step `polish`: optional; adds "!". Switched off, it passes `join` through."""
 
     name: ClassVar[str] = "polish.basic"
@@ -74,7 +74,7 @@ class PolishBasicOnly(Polish):
     works_with: ClassVar[dict[str, tuple[str, ...]]] = {"join": ("join.basic",)}
 
 
-class SlowLeft(Implementation):
+class SlowLeft(Technique):
     name: ClassVar[str] = "left.slow"
     step: ClassVar[str] = "left"
 
@@ -85,7 +85,7 @@ class SlowLeft(Implementation):
         return Text(value="left")
 
 
-class SlowRight(Implementation):
+class SlowRight(Technique):
     name: ClassVar[str] = "right.slow"
     step: ClassVar[str] = "right"
 
@@ -96,7 +96,7 @@ class SlowRight(Implementation):
         return Text(value="right")
 
 
-class Both(Implementation):
+class Both(Technique):
     name: ClassVar[str] = "both.basic"
     step: ClassVar[str] = "both"
     reads: ClassVar[tuple[str, ...]] = ("left", "right")
@@ -106,7 +106,7 @@ class Both(Implementation):
         return Text(value=f"{left.value}+{right.value}")
 
 
-class Boom(Implementation):
+class Boom(Technique):
     """Step `left`, failing at once."""
 
     name: ClassVar[str] = "left.boom"
@@ -116,7 +116,7 @@ class Boom(Implementation):
         raise ModelFailureError("model unavailable")
 
 
-class PaidBoom(Implementation):
+class PaidBoom(Technique):
     """Step `left`, after `upper`: makes a model call, then fails."""
 
     name: ClassVar[str] = "left.paid_boom"
@@ -128,7 +128,7 @@ class PaidBoom(Implementation):
         raise ModelFailureError("reply unusable")
 
 
-class SetupProblem(Implementation):
+class SetupProblem(Technique):
     """Step `left`, failing because of the environment, not the stage."""
 
     name: ClassVar[str] = "left.setup"
@@ -138,7 +138,7 @@ class SetupProblem(Implementation):
         raise SetupError("key was rejected")
 
 
-class Peeker(Implementation):
+class Peeker(Technique):
     """Step `upper`, reading the summary without declaring it."""
 
     name: ClassVar[str] = "upper.peeker"
@@ -148,7 +148,7 @@ class Peeker(Implementation):
         return Text(value=ctx.summary)
 
 
-class Sneaky(Implementation):
+class Sneaky(Technique):
     """Step `join`, reading `upper` without declaring it."""
 
     name: ClassVar[str] = "join.sneaky"
@@ -162,7 +162,7 @@ class WrongOutput(BaseModel):
     number: int
 
 
-class WrongType(Implementation):
+class WrongType(Technique):
     """Step `upper`, returning the wrong output type."""
 
     name: ClassVar[str] = "upper.wrong"
@@ -176,7 +176,7 @@ def make_registry() -> Registry:
     registry = Registry()
     for step in ("upper", "join", "polish", "left", "right", "both"):
         registry.define_step(step, Text)
-    for impl in (
+    for technique in (
         Upper,
         Join,
         Polish,
@@ -190,5 +190,5 @@ def make_registry() -> Registry:
         Peeker,
         SetupProblem,
     ):
-        registry.register(impl)
+        registry.register(technique)
     return registry

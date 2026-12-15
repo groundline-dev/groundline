@@ -60,30 +60,40 @@ def test_a_misspelled_setting_is_caught():
     assert any("'efort'" in p for p in problems(config))
 
 
-def test_a_setting_value_is_checked_against_the_implementation():
+def test_a_setting_value_is_checked_against_the_technique():
     config = with_stage("assess_coverage", settings={"effort": "extreme"})
 
     assert any("'extreme'" in p for p in problems(config))
 
 
-def test_an_unknown_implementation_is_caught():
+def test_an_unknown_technique_is_caught():
     assert any(
         "'check.nope'" in p
-        for p in problems(with_stage("assess_coverage", implementation="check.nope"))
+        for p in problems(with_stage("assess_coverage", technique="check.nope"))
     )
 
 
-def test_an_implementation_must_match_its_step():
-    config = with_stage("assess_coverage", implementation="refute.llm")
+def test_a_technique_must_match_its_step():
+    config = with_stage("assess_coverage", technique="refute_omissions.standard")
 
-    assert any("'refute'" in p for p in problems(config))
+    assert any("'refute_omissions'" in p for p in problems(config))
 
 
 def test_only_stages_that_can_be_switched_off_may_be():
-    assert problems(with_stage("refute", enabled=False)) == []
+    assert problems(with_stage("refute_omissions", enabled=False)) == []
     assert problems(with_stage("assess_coverage", enabled=False)) != []
 
 
 def test_unknown_fields_are_caught():
     assert problems({**evaluator(), "stagez": []}) != []
     assert problems(with_stage("assess_coverage", setings={})) != []
+
+
+def test_the_old_implementation_key_is_caught():
+    config = evaluator()
+    config["stages"][0] = {
+        ("implementation" if key == "technique" else key): value
+        for key, value in config["stages"][0].items()
+    }
+
+    assert any("implementation" in problem for problem in problems(config))

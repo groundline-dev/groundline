@@ -1,5 +1,5 @@
-"""Assess support, quick: one model call lists the summary's claims that the source
-doesn't support.
+"""Assess support, list unsupported: one model call lists the summary's claims that
+the source doesn't support.
 
 The model is asked to list only the problems. For each it gives the words in the
 summary that make the claim (verified here), whether the source contradicts it
@@ -19,7 +19,7 @@ from groundline_core._core import (
     Effort,
     InputName,
     ParseError,
-    PromptImplementation,
+    PromptTechnique,
     StageContext,
     as_object,
     choice,
@@ -36,8 +36,8 @@ from groundline_core._evaluators.commissions.models import (
 from groundline_core._evaluators.models import SEVERITIES
 
 
-class AssessSupportLLMQuick(PromptImplementation):
-    name: ClassVar[str] = "assess_support.llm_quick"
+class AssessSupportListUnsupported(PromptTechnique):
+    name: ClassVar[str] = "assess_support.list_unsupported"
     step: ClassVar[str] = "assess_support"
     uses: ClassVar[tuple[InputName, ...]] = ("source", "summary")
 
@@ -45,7 +45,7 @@ class AssessSupportLLMQuick(PromptImplementation):
     """The model to call."""
     effort: Effort = "medium"
     """How much effort the model spends: low, medium, high, xhigh or max."""
-    prompt: str = "quick_check_v1"
+    prompt: str = "assess_support_list_unsupported_v1"
     """The profile prompt to use."""
 
     def profile_texts(self) -> tuple[str, ...]:

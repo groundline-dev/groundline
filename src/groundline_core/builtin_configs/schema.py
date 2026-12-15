@@ -5,7 +5,7 @@ Each built-in configuration's first line points editors at it:
     # yaml-language-server: $schema=evaluator_config.schema.json
 
 A configuration elsewhere can point at the copy on GitHub. The schema is generated from
-the built-in implementations' settings models. After adding an implementation
+the built-in techniques' settings models. After adding a technique
 or changing its settings, regenerate it with:
 
     uv run python -m groundline_core.builtin_configs.schema

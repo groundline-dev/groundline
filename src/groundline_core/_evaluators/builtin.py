@@ -6,7 +6,7 @@ from groundline_core._evaluators.omissions import register_omissions
 
 
 def default_registry() -> Registry:
-    """A registry with every built-in step and implementation."""
+    """A registry with every built-in step and technique."""
     registry = Registry()
     register_omissions(registry)
     register_commissions(registry)

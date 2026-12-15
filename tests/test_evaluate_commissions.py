@@ -10,7 +10,7 @@ from groundline_core import (
 )
 from groundline_core._core import EvaluatorConfig, EvaluatorConfigError, with_settings
 from groundline_core._evaluate import default_registry
-from groundline_core._evaluators.models import FlaggingOutput
+from groundline_core._evaluators.models import DecideFlagOutput
 from tests.commissions_helpers import (
     DOSE,
     EXAM,
@@ -42,33 +42,33 @@ def test_the_quick_evaluator_is_built_in():
     assert CONFIG.profile == "clinical"
     assert [s.step for s in CONFIG.stages] == [
         "assess_support",
-        "commissions_refute",
-        "flagging",
+        "refute_commissions",
+        "decide_flag",
     ]
 
 
 def test_the_evaluator_switches_refute_off():
-    refute = next(s for s in CONFIG.stages if s.step == "commissions_refute")
+    refute = next(s for s in CONFIG.stages if s.step == "refute_commissions")
 
     assert refute.enabled is False
 
 
-def test_the_registry_has_both_evaluators_and_one_shared_flagging_step():
+def test_the_registry_has_both_evaluators_and_one_shared_decide_flag_step():
     registry = default_registry()
 
-    assert registry.steps().count("flagging") == 1
-    assert registry.implementations("flagging") == [
-        "flagging.critical_max",
-        "flagging.critical_unsupported_max",
+    assert registry.steps().count("decide_flag") == 1
+    assert registry.techniques("decide_flag") == [
+        "decide_flag.omissions",
+        "decide_flag.commissions",
     ]
-    assert registry.implementations("commissions_claims") == ["commissions_claims.llm"]
-    assert registry.implementations("assess_support") == [
-        "assess_support.llm_quick",
-        "assess_support.llm_support",
+    assert registry.techniques("extract_claims") == ["extract_claims.standard"]
+    assert registry.techniques("assess_support") == [
+        "assess_support.list_unsupported",
+        "assess_support.judge_each_claim",
     ]
-    assert registry.implementations("commissions_refute") == [
-        "commissions_refute.llm",
-        "commissions_refute.llm_flagged",
+    assert registry.techniques("refute_commissions") == [
+        "refute_commissions.critical_only",
+        "refute_commissions.all_flagged",
     ]
 
 
@@ -79,7 +79,7 @@ def test_an_unchanged_run_is_the_matching_builtin_evaluator():
     assert result.warnings == []
     assert result.evaluator == "commission_quick"
     assert result.profile == "clinical"
-    assert result.run.output("flagging", FlaggingOutput).flagged is True
+    assert result.run.output("decide_flag", DecideFlagOutput).flagged is True
 
 
 def test_the_result_reports_the_commission_evaluation_without_stage_outputs():
@@ -101,7 +101,7 @@ def test_the_result_reports_the_commission_evaluation_without_stage_outputs():
 
 
 def test_changing_the_threshold_for_flagging_is_not_the_matching_builtin_evaluator():
-    config = with_settings(CONFIG, "flagging", threshold_for_flagging=0.9)
+    config = with_settings(CONFIG, "decide_flag", threshold_for_flagging=0.9)
 
     assert evaluate_with(config).matching_builtin_evaluator is None
 
@@ -113,8 +113,8 @@ def test_changing_the_model_is_not_the_matching_builtin_evaluator():
 
     assert result.matching_builtin_evaluator is None
     assert any(
-        "the flagging step's threshold_for_flagging was calibrated for commission_quick"
-        in w
+        "the decide_flag step's threshold_for_flagging "
+        "was calibrated for commission_quick" in w
         for w in result.warnings
     )
 
@@ -151,8 +151,8 @@ def test_evaluators_can_be_registered_in_any_order_or_alone(order: str):
     for register in registries:
         register(registry)
 
-    assert registry.steps().count("flagging") == 1
-    assert "flagging.critical_unsupported_max" in registry.implementations("flagging")
+    assert registry.steps().count("decide_flag") == 1
+    assert "decide_flag.commissions" in registry.techniques("decide_flag")
 
 
 # --- the lean evaluator -------------------------------------------------------------
@@ -168,11 +168,11 @@ def evaluate_lean(config: EvaluatorConfig = LEAN_PRESET):
 def test_the_lean_evaluator_is_built_in_with_its_three_stages_and_flagging():
     assert "commission_reverse_lean" in builtin_evaluators()
     assert LEAN_PRESET.profile == "clinical"
-    assert [(s.step, s.implementation, s.enabled) for s in LEAN_PRESET.stages] == [
-        ("commissions_claims", "commissions_claims.llm", True),
-        ("assess_support", "assess_support.llm_support", True),
-        ("commissions_refute", "commissions_refute.llm_flagged", True),
-        ("flagging", "flagging.critical_unsupported_max", True),
+    assert [(s.step, s.technique, s.enabled) for s in LEAN_PRESET.stages] == [
+        ("extract_claims", "extract_claims.standard", True),
+        ("assess_support", "assess_support.judge_each_claim", True),
+        ("refute_commissions", "refute_commissions.all_flagged", True),
+        ("decide_flag", "decide_flag.commissions", True),
     ]
 
 
@@ -183,7 +183,7 @@ def test_the_lean_evaluator_uses_only_opus():
 
 
 def test_the_lean_evaluator_has_its_own_threshold_not_quicks():
-    flagging = next(s for s in LEAN_PRESET.stages if s.step == "flagging")
+    flagging = next(s for s in LEAN_PRESET.stages if s.step == "decide_flag")
 
     assert flagging.settings == {"threshold_for_flagging": 0.80}
 
@@ -193,7 +193,7 @@ def test_an_unchanged_lean_run_is_its_matching_builtin_evaluator():
 
     assert result.matching_builtin_evaluator == "commission_reverse_lean"
     assert result.warnings == []
-    flagging = result.run.output("flagging", FlaggingOutput)
+    flagging = result.run.output("decide_flag", DecideFlagOutput)
     assert (
         flagging.highest_critical_confidence,
         flagging.threshold_for_flagging,
@@ -202,9 +202,12 @@ def test_an_unchanged_lean_run_is_its_matching_builtin_evaluator():
 
 
 def test_lean_refute_after_the_quick_evaluator_is_rejected_before_any_call():
-    quick_check = next(s for s in CONFIG.stages if s.step == "assess_support")
+    list_unsupported_stage = next(
+        s for s in CONFIG.stages if s.step == "assess_support"
+    )
     stages = [
-        quick_check if s.step == "assess_support" else s for s in LEAN_PRESET.stages
+        list_unsupported_stage if s.step == "assess_support" else s
+        for s in LEAN_PRESET.stages
     ]
     config = LEAN_PRESET.model_copy(update={"name": "my_lean", "stages": stages})
 
@@ -212,9 +215,9 @@ def test_lean_refute_after_the_quick_evaluator_is_rejected_before_any_call():
         asyncio.run(evaluate(SOURCE, SUMMARY, config=config, client=FakeClient([])))
 
     assert error.value.problems == [
-        "stage 3 (commissions_refute): 'commissions_refute.llm_flagged' needs "
-        "assess_support to be 'assess_support.llm_support', not "
-        "'assess_support.llm_quick'"
+        "stage 3 (refute_commissions): 'refute_commissions.all_flagged' needs "
+        "assess_support to be 'assess_support.judge_each_claim', not "
+        "'assess_support.list_unsupported'"
     ]
 
 

@@ -16,8 +16,8 @@ def config(*stages: dict[str, Any]) -> EvaluatorConfig:
     return EvaluatorConfig(name="test", stages=[StageConfig(**s) for s in stages])
 
 
-UPPER = {"step": "upper", "implementation": "upper.basic"}
-JOIN = {"step": "join", "implementation": "join.basic"}
+UPPER = {"step": "upper", "technique": "upper.basic"}
+JOIN = {"step": "join", "technique": "join.basic"}
 
 
 def problems(evaluator_config: EvaluatorConfig) -> list[str]:
@@ -32,7 +32,7 @@ def test_builds_a_valid_pipeline_with_its_settings():
     )
 
     assert [s.step for s in pipeline.stages] == ["upper", "join"]
-    join = pipeline.stages[1].implementation
+    join = pipeline.stages[1].technique
     assert isinstance(join, Join)
     assert join.sep == " / "
 
@@ -40,20 +40,20 @@ def test_builds_a_valid_pipeline_with_its_settings():
 def test_settings_default_when_not_given():
     pipeline = build_pipeline(config(UPPER, JOIN), make_registry())
 
-    join = pipeline.stages[1].implementation
+    join = pipeline.stages[1].technique
     assert isinstance(join, Join)
     assert join.sep == "+"
 
 
-def test_rejects_an_unknown_implementation():
-    assert problems(config({"step": "upper", "implementation": "upper.nope"})) == [
-        "stage 1 (upper): unknown implementation 'upper.nope'"
+def test_rejects_an_unknown_technique():
+    assert problems(config({"step": "upper", "technique": "upper.nope"})) == [
+        "stage 1 (upper): unknown technique 'upper.nope'"
     ]
 
 
-def test_rejects_an_implementation_of_a_different_step():
-    assert problems(config({"step": "upper", "implementation": "join.basic"})) == [
-        "stage 1 (upper): 'join.basic' implements step 'join', not 'upper'"
+def test_rejects_an_technique_of_a_different_step():
+    assert problems(config({"step": "upper", "technique": "join.basic"})) == [
+        "stage 1 (upper): 'join.basic' is a technique of step 'join', not 'upper'"
     ]
 
 
@@ -81,9 +81,9 @@ def test_rejects_reading_a_step_that_is_missing_or_comes_later():
     ]
 
 
-def test_rejects_a_stage_after_an_implementation_it_does_not_work_with():
-    polish = {"step": "polish", "implementation": "polish.basic_only"}
-    sneaky_join = {"step": "join", "implementation": "join.sneaky"}
+def test_rejects_a_stage_after_an_technique_it_does_not_work_with():
+    polish = {"step": "polish", "technique": "polish.basic_only"}
+    sneaky_join = {"step": "join", "technique": "join.sneaky"}
 
     assert problems(config(UPPER, sneaky_join, polish)) == [
         "stage 3 (polish): 'polish.basic_only' needs join to be 'join.basic', "
@@ -99,12 +99,10 @@ def test_rejects_switching_off_a_stage_that_cannot_be_switched_off():
 
 
 def test_reports_every_problem_at_once():
-    found = problems(
-        config({"step": "upper", "implementation": "upper.nope"}, JOIN, JOIN)
-    )
+    found = problems(config({"step": "upper", "technique": "upper.nope"}, JOIN, JOIN))
 
     assert len(found) == 2
-    assert "unknown implementation" in found[0]
+    assert "unknown technique" in found[0]
     assert "appears more than once" in found[1]
 
 

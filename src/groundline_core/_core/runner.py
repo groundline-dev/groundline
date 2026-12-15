@@ -7,7 +7,7 @@ stage raised, unchanged (ADR 0020).
 
 With a cache, a stage whose cache key matches a stored entry isn't run: its
 output and call records come from the cache. A stage's key covers its
-implementation, version and settings, the inputs it uses, and the keys of the
+technique, version and settings, the inputs it uses, and the keys of the
 stages it reads. So changing a stage re-runs it and everything after it, never
 anything before it.
 """
@@ -25,9 +25,9 @@ from groundline_core._core.calls import CallRecord, Usage, summarize_usage
 from groundline_core._core.config import Pipeline, PipelineStage
 from groundline_core._core.deadline import raise_if_cancelling, remaining
 from groundline_core._core.errors import ModelFailureError, ModelTimeoutError
-from groundline_core._core.implementation import StageContext
 from groundline_core._core.inputs import Inputs
 from groundline_core._core.model_client import ModelClient
+from groundline_core._core.technique import StageContext
 
 
 @dataclass(frozen=True)
@@ -76,8 +76,8 @@ async def run_pipeline(
     contexts: dict[str, StageContext] = {}
 
     async def run_stage(stage: PipelineStage) -> None:
-        impl = stage.implementation
-        for needed in impl.reads:
+        technique = stage.technique
+        for needed in technique.reads:
             await tasks[needed]  # validation guarantees it was created earlier
 
         if remaining() <= 0:
@@ -86,23 +86,23 @@ async def run_pipeline(
         ctx = StageContext(
             inputs=inputs,
             step=stage.step,
-            uses=impl.uses,
-            outputs={needed: outputs[needed] for needed in impl.reads},
+            uses=technique.uses,
+            outputs={needed: outputs[needed] for needed in technique.reads},
             texts=stage.texts,
             placeholders=pipeline.placeholders,
             client=client,
         )
         contexts[stage.step] = ctx
-        upstream = {needed: keys[needed] for needed in impl.reads}
+        upstream = {needed: keys[needed] for needed in technique.reads}
         started = time.perf_counter()
         try:
             if not stage.enabled:
                 # Switched off: cheap, so never cached, but it gets its own key
                 # so that stages after it notice the difference.
                 keys[stage.step] = stable_hash(
-                    {"disabled": impl.name, "upstream": upstream}
+                    {"disabled": technique.name, "upstream": upstream}
                 )
-                output = _checked(stage, impl.passthrough(ctx))
+                output = _checked(stage, technique.passthrough(ctx))
                 stage_calls, status = [], "disabled"
             else:
                 key = keys[stage.step] = _cache_key(pipeline, stage, inputs, upstream)
@@ -111,7 +111,7 @@ async def run_pipeline(
                     output, stage_calls = hit
                     status = "cached"
                 else:
-                    output = _checked(stage, await impl.run(ctx))
+                    output = _checked(stage, await technique.run(ctx))
                     stage_calls, status = ctx.calls, "ran"
                     if cache:
                         cache.put(
@@ -172,10 +172,10 @@ async def run_pipeline(
 
 
 def _checked(stage: PipelineStage, output: BaseModel) -> BaseModel:
-    """Every implementation of a step must return that step's output type."""
+    """Every technique of a step must return that step's output type."""
     if not isinstance(output, stage.output_type):
         raise TypeError(
-            f"stage '{stage.step}': {stage.implementation.name} returned "
+            f"stage '{stage.step}': {stage.technique.name} returned "
             f"{type(output).__name__}, expected {stage.output_type.__name__}"
         )
     return output
@@ -184,12 +184,12 @@ def _checked(stage: PipelineStage, output: BaseModel) -> BaseModel:
 def _cache_key(
     pipeline: Pipeline, stage: PipelineStage, inputs: Inputs, upstream: dict[str, str]
 ) -> str:
-    impl = stage.implementation
+    technique = stage.technique
     key: dict[str, object] = {
-        "implementation": impl.name,
-        "version": impl.version,
-        "settings": impl.model_dump(mode="json"),
-        "inputs": {name: inputs.sha256(name) for name in impl.uses},
+        "technique": technique.name,
+        "version": technique.version,
+        "settings": technique.model_dump(mode="json"),
+        "inputs": {name: inputs.sha256(name) for name in technique.uses},
         "upstream": upstream,
     }
     if stage.texts:

@@ -150,12 +150,14 @@ def test_the_chosen_key_is_hidden_when_printed():
 def test_missing_key_message_says_what_needs_it_and_where_it_looked():
     with pytest.raises(MissingAPIKeyError) as error:
         anthropic_key(
-            None, env_file=ENV_FILE, needed_by="extract, rank (claude-opus-5-5)"
+            None,
+            env_file=ENV_FILE,
+            needed_by="extract_facts, rank_facts (claude-opus-5-5)",
         )
 
     message = str(error.value)
     assert message.startswith("ANTHROPIC_API_KEY is not set.")
-    assert "Needed by: extract, rank (claude-opus-5-5)" in message
+    assert "Needed by: extract_facts, rank_facts (claude-opus-5-5)" in message
     assert "Looked in: the environment, and .env\n" in message
     assert "copy .env.example to .env" in message
     assert str(Path.cwd()) not in message

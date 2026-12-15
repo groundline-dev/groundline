@@ -1,15 +1,15 @@
-"""Commissions refute: a second look at the flags, which can only clear one.
+"""Refute commissions: a second look at the flags, which can only clear one.
 
 The commissions go, in one call, to a model asked to find support for each in the
 source. A commission is cleared only when the model says the source supports the
 claim and quotes a passage that really is in the source. Nothing is ever made
 worse. With nothing to send there is no call.
 
-`commissions_refute.llm` (the quick evaluator's, switched off there) sends only the
-critical commissions, renumbered q1, q2, ...: the others are left alone, since only
-critical ones affect flagging. `commissions_refute.llm_flagged` (the lean evaluator's)
-sends every commission under the id and statement the claims step gave it, as
-omission-pipeline's reverse pipeline does.
+`refute_commissions.critical_only` (the quick evaluator's, switched off there) sends
+only the critical commissions, renumbered q1, q2, ...: the others are left alone,
+since only critical ones affect flagging. `refute_commissions.all_flagged` (the
+lean evaluator's) sends every commission under the id and statement the
+extract_claims step gave it, as omission-pipeline's reverse pipeline does.
 """
 
 import json
@@ -19,7 +19,7 @@ from groundline_core._core import (
     Effort,
     InputName,
     ParseError,
-    PromptImplementation,
+    PromptTechnique,
     StageContext,
     as_object,
     evidence_in,
@@ -30,14 +30,14 @@ from groundline_core._evaluators.commissions.models import (
     AssessSupportOutput,
     ClearedCommission,
     Commission,
-    CommissionsClaimsOutput,
-    CommissionsRefuteOutput,
+    ExtractClaimsOutput,
+    RefuteCommissionsOutput,
 )
 
 
-class CommissionsRefuteLLM(PromptImplementation):
-    name: ClassVar[str] = "commissions_refute.llm"
-    step: ClassVar[str] = "commissions_refute"
+class RefuteCommissionsCriticalOnly(PromptTechnique):
+    name: ClassVar[str] = "refute_commissions.critical_only"
+    step: ClassVar[str] = "refute_commissions"
     reads: ClassVar[tuple[str, ...]] = ("assess_support",)
     uses: ClassVar[tuple[InputName, ...]] = ("source",)
     can_disable: ClassVar[bool] = True
@@ -46,17 +46,17 @@ class CommissionsRefuteLLM(PromptImplementation):
     """The model to call."""
     effort: Effort = "medium"
     """How much effort the model spends: low, medium, high, xhigh or max."""
-    prompt: str = "support_refute_v1"
+    prompt: str = "refute_commissions_v1"
     """The profile prompt to use."""
 
     def profile_texts(self) -> tuple[str, ...]:
         return (self.prompt,)
 
-    async def run(self, ctx: StageContext) -> CommissionsRefuteOutput:
+    async def run(self, ctx: StageContext) -> RefuteCommissionsOutput:
         found = ctx.output("assess_support", AssessSupportOutput).commissions
         critical = [c for c in found if c.severity == "critical"]
         if not critical:
-            return CommissionsRefuteOutput(commissions=found, cleared=[])
+            return RefuteCommissionsOutput(commissions=found, cleared=[])
 
         # The model sees its own numbering, q1, q2, ... over the critical commissions.
         sent = {f"q{n}": c for n, c in enumerate(critical, 1)}
@@ -70,7 +70,7 @@ class CommissionsRefuteLLM(PromptImplementation):
         found: list[Commission],
         sent: dict[str, Commission],
         claim_texts: dict[str, str],
-    ) -> CommissionsRefuteOutput:
+    ) -> RefuteCommissionsOutput:
         """Send the commissions in `sent`, under the ids the model sees, with the
         claim text to show for each, in one call; clear the ones the model finds
         support for."""
@@ -93,22 +93,22 @@ class CommissionsRefuteLLM(PromptImplementation):
         )
         return apply_support(found, sent, support)
 
-    def passthrough(self, ctx: StageContext) -> CommissionsRefuteOutput:
+    def passthrough(self, ctx: StageContext) -> RefuteCommissionsOutput:
         found = ctx.output("assess_support", AssessSupportOutput).commissions
-        return CommissionsRefuteOutput(commissions=found, cleared=[])
+        return RefuteCommissionsOutput(commissions=found, cleared=[])
 
 
-class CommissionsRefuteLLMFlagged(CommissionsRefuteLLM):
+class RefuteCommissionsAllFlagged(RefuteCommissionsCriticalOnly):
     """Refute as the lean evaluator measured it: every commission the assessment found,
     whatever its severity, goes to the model under the id and plain statement the
     claims step gave it, so it reads that step too. Clearing works as above."""
 
-    name: ClassVar[str] = "commissions_refute.llm_flagged"
-    reads: ClassVar[tuple[str, ...]] = ("commissions_claims", "assess_support")
-    # Only the support assessment keeps the claims step's ids; the quick assessment
-    # numbers its own.
+    name: ClassVar[str] = "refute_commissions.all_flagged"
+    reads: ClassVar[tuple[str, ...]] = ("extract_claims", "assess_support")
+    # Only the support assessment keeps the extract_claims step's ids; the quick
+    # assessment numbers its own.
     works_with: ClassVar[dict[str, tuple[str, ...]]] = {
-        "assess_support": ("assess_support.llm_support",)
+        "assess_support": ("assess_support.judge_each_claim",)
     }
 
     model: str = "claude-opus-5-5"
@@ -116,14 +116,14 @@ class CommissionsRefuteLLMFlagged(CommissionsRefuteLLM):
     effort: Effort = "high"
     """How much effort the model spends: low, medium, high, xhigh or max."""
 
-    async def run(self, ctx: StageContext) -> CommissionsRefuteOutput:
+    async def run(self, ctx: StageContext) -> RefuteCommissionsOutput:
         found = ctx.output("assess_support", AssessSupportOutput).commissions
         if not found:
             return self.passthrough(ctx)
 
         claim_texts = {
             c.id: c.text
-            for c in ctx.output("commissions_claims", CommissionsClaimsOutput).claims
+            for c in ctx.output("extract_claims", ExtractClaimsOutput).claims
         }
         return await self.refute(ctx, found, {c.id: c for c in found}, claim_texts)
 
@@ -165,7 +165,7 @@ def apply_support(
     found: list[Commission],
     ids: dict[str, Commission],
     support: dict[str, str | None],
-) -> CommissionsRefuteOutput:
+) -> RefuteCommissionsOutput:
     """Remove the commissions refute found support for, keeping the support."""
     cleared = [
         ClearedCommission(commission=ids[qid], evidence=evidence)
@@ -173,6 +173,6 @@ def apply_support(
         if evidence is not None
     ]
     gone = {c.commission.id for c in cleared}
-    return CommissionsRefuteOutput(
+    return RefuteCommissionsOutput(
         commissions=[c for c in found if c.id not in gone], cleared=cleared
     )

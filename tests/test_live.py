@@ -19,11 +19,11 @@ from groundline_core import (
     load_builtin_config,
 )
 from groundline_core._evaluators.commissions.models import AssessSupportOutput
-from groundline_core._evaluators.models import FlaggingOutput
+from groundline_core._evaluators.models import DecideFlagOutput
 from groundline_core._evaluators.omissions.models import (
+    AggregateCoverageOutput,
     AssessCoverageOutput,
-    RankOutput,
-    ScoreOutput,
+    RankFactsOutput,
 )
 from groundline_core._settings import ENV_FILE
 from groundline_core.app import app
@@ -45,22 +45,26 @@ def test_the_all_opus_evaluator_runs_end_to_end():
 
     assert result.matching_builtin_evaluator == "omission_all_opus"
     assert {step: s.status for step, s in result.run.stages.items()} == {
-        "extract": "ran",
-        "rank": "ran",
+        "extract_facts": "ran",
+        "rank_facts": "ran",
         "assess_coverage": "ran",
-        "refute": "ran",
-        "score": "ran",
-        "flagging": "ran",
+        "refute_omissions": "ran",
+        "aggregate_coverage": "ran",
+        "decide_flag": "ran",
     }
-    facts = result.run.output("rank", RankOutput).facts
+    facts = result.run.output("rank_facts", RankFactsOutput).facts
     assert facts, "extract found no facts"
     assert all(f.severity is not None for f in facts)
     verdicts = result.run.output("assess_coverage", AssessCoverageOutput).verdicts
     assert [v.fact_id for v in verdicts] == [f.id for f in facts]
-    assert result.run.output("score", ScoreOutput).total == len(facts)
+    assert result.run.output(
+        "aggregate_coverage", AggregateCoverageOutput
+    ).total == len(facts)
     assert (
         0.0
-        <= result.run.output("flagging", FlaggingOutput).highest_critical_confidence
+        <= result.run.output(
+            "decide_flag", DecideFlagOutput
+        ).highest_critical_confidence
         <= 1.0
     )
 
@@ -83,14 +87,16 @@ def test_the_quick_commission_evaluator_runs_end_to_end():
     assert result.matching_builtin_evaluator == "commission_quick"
     assert {step: s.status for step, s in result.run.stages.items()} == {
         "assess_support": "ran",
-        "commissions_refute": "disabled",
-        "flagging": "ran",
+        "refute_commissions": "disabled",
+        "decide_flag": "ran",
     }
     found = result.run.output("assess_support", AssessSupportOutput).commissions
     assert all(0.0 <= c.unsupported_confidence <= 1.0 for c in found)
     assert (
         0.0
-        <= result.run.output("flagging", FlaggingOutput).highest_critical_confidence
+        <= result.run.output(
+            "decide_flag", DecideFlagOutput
+        ).highest_critical_confidence
         <= 1.0
     )
 

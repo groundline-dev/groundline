@@ -1,36 +1,37 @@
-"""Extract: list the facts the source establishes, each with a supporting quote."""
+"""Extract facts: list the facts the source establishes, each with a supporting
+quote."""
 
 from typing import ClassVar
 
 from groundline_core._core import (
     InputName,
     ParseError,
-    PromptImplementation,
+    PromptTechnique,
     StageContext,
     as_object,
     evidence_in,
     reply_list,
 )
-from groundline_core._evaluators.omissions.models import ExtractOutput, Fact
+from groundline_core._evaluators.omissions.models import ExtractFactsOutput, Fact
 
 
-class ExtractLLM(PromptImplementation):
-    name: ClassVar[str] = "extract.llm"
-    step: ClassVar[str] = "extract"
+class ExtractFactsStandard(PromptTechnique):
+    name: ClassVar[str] = "extract_facts.standard"
+    step: ClassVar[str] = "extract_facts"
     uses: ClassVar[tuple[InputName, ...]] = ("source",)
 
-    prompt: str = "extract_coarse_v1"
+    prompt: str = "extract_facts_coarse_v1"
     """The profile prompt to use."""
 
     def profile_texts(self) -> tuple[str, ...]:
         return (self.prompt,)
 
-    async def run(self, ctx: StageContext) -> ExtractOutput:
+    async def run(self, ctx: StageContext) -> ExtractFactsOutput:
         prompt = ctx.fill(ctx.text(self.prompt))
         return await self.ask(ctx, prompt, lambda reply: parse_facts(reply, ctx.source))
 
 
-def parse_facts(reply: str, source: str) -> ExtractOutput:
+def parse_facts(reply: str, source: str) -> ExtractFactsOutput:
     """Facts from a reply. Ids are reassigned f1..fN in reply order, and each
     evidence quote is checked against the source."""
     facts: list[Fact] = []
@@ -54,4 +55,4 @@ def parse_facts(reply: str, source: str) -> ExtractOutput:
                 evidence_found=evidence_in(evidence, source),
             )
         )
-    return ExtractOutput(facts=facts)
+    return ExtractFactsOutput(facts=facts)

@@ -13,8 +13,8 @@ from groundline_core._evaluate import (
     DEFAULT_COMMISSIONS_EVALUATOR,
     DEFAULT_OMISSIONS_EVALUATOR,
 )
-from groundline_core._evaluators.flagging import calculate_score
-from groundline_core._evaluators.omissions.stages.flagging import PARTIAL_WEIGHT
+from groundline_core._evaluators.decide_flag import calculate_score
+from groundline_core._evaluators.omissions.stages.decide_flag import PARTIAL_WEIGHT
 from groundline_core.api.commissions import CommissionsRequest, CommissionsResponse
 from groundline_core.api.common import ApiModel, ErrorBody, InvalidRequestBody
 from groundline_core.api.errors import DATABASE_UNAVAILABLE

@@ -80,7 +80,7 @@ def test_a_flagged_summary_still_answers_200():
 
 
 def test_a_source_with_no_facts_answers_200_with_a_score_of_one():
-    use_client(Script(extract='{"facts": []}'))
+    use_client(Script(extract_facts='{"facts": []}'))
 
     response = http.post("/v1/omissions", json=request_body())
 
@@ -191,14 +191,14 @@ def test_a_rejected_key_is_a_503():
 
 
 def test_an_unusable_reply_is_a_502_naming_the_stage_and_cost():
-    use_client(Script(extract="not json"))
+    use_client(Script(extract_facts="not json"))
 
     response = http.post("/v1/omissions", json=request_body())
 
     assert response.status_code == 502
     detail = response.json()["detail"]
     assert detail.startswith(
-        "stage 'extract' failed: The model’s reply remained unusable "
+        "stage 'extract_facts' failed: The model’s reply remained unusable "
         "after a request for correction"
     )
     assert "Recorded cost before stopping: $0." in detail and "· 2 calls" in detail
@@ -209,12 +209,14 @@ def test_an_unusable_reply_is_a_502_naming_the_stage_and_cost():
     [
         (
             bad_request(SECRET),
-            "stage 'extract' failed: the Anthropic API answered 400 (BadRequestError)",
+            "stage 'extract_facts' failed: "
+            "the Anthropic API answered 400 (BadRequestError)",
             "BadRequestError",
         ),
         (
             unreachable(SECRET),
-            "stage 'extract' failed: the Anthropic API failed (APIConnectionError)",
+            "stage 'extract_facts' failed: "
+            "the Anthropic API failed (APIConnectionError)",
             "APIConnectionError",
         ),
     ],
@@ -244,10 +246,10 @@ def test_an_anthropic_api_error_after_some_calls_says_what_they_cost(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """The real Anthropic client, on a fake transport."""
-    script = Script(extract=EXTRACTED)
+    script = Script(extract_facts=EXTRACTED)
 
     def failing_at_rank(prompt: str) -> str | httpx2.Response:
-        if step_of(prompt) == "rank":
+        if step_of(prompt) == "rank_facts":
             return httpx2.Response(500, text=SECRET)
         return script(prompt)
 
@@ -259,7 +261,8 @@ def test_an_anthropic_api_error_after_some_calls_says_what_they_cost(
     assert response.status_code == 502
     detail = response.json()["detail"]
     assert detail.startswith(
-        "stage 'rank' failed: the Anthropic API answered 500 (InternalServerError)"
+        "stage 'rank_facts' failed: "
+        "the Anthropic API answered 500 (InternalServerError)"
         ". Recorded cost before stopping: $0."
     )
     assert re.search(r"· 1 calls · [\d,]+ input / [\d,]+ output tokens$", detail)

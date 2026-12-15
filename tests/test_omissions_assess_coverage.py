@@ -22,14 +22,17 @@ STAGES = [EXTRACT, RANK, CHECK]
 
 def verdicts(check: str | list[str]) -> list[Verdict]:
     result, _ = run(
-        STAGES, Script(extract=EXTRACTED, rank=RANKED, assess_coverage=check)
+        STAGES,
+        Script(extract_facts=EXTRACTED, rank_facts=RANKED, assess_coverage=check),
     )
     return result.output("assess_coverage", AssessCoverageOutput).verdicts
 
 
 def test_makes_one_call_and_keeps_rank_order():
     script = Script(
-        extract=EXTRACTED, rank=RANKED, assess_coverage=assess_coverage_reply()
+        extract_facts=EXTRACTED,
+        rank_facts=RANKED,
+        assess_coverage=assess_coverage_reply(),
     )
     result, _ = run(STAGES, script)
 
@@ -41,7 +44,9 @@ def test_makes_one_call_and_keeps_rank_order():
 
 def test_prompt_has_the_summary_and_every_fact_in_rank_order():
     script = Script(
-        extract=EXTRACTED, rank=RANKED, assess_coverage=assess_coverage_reply()
+        extract_facts=EXTRACTED,
+        rank_facts=RANKED,
+        assess_coverage=assess_coverage_reply(),
     )
     run(STAGES, script)
 
@@ -57,7 +62,11 @@ def test_prompt_has_the_summary_and_every_fact_in_rank_order():
 def test_uses_medium_effort_by_default():
     _, client = run(
         STAGES,
-        Script(extract=EXTRACTED, rank=RANKED, assess_coverage=assess_coverage_reply()),
+        Script(
+            extract_facts=EXTRACTED,
+            rank_facts=RANKED,
+            assess_coverage=assess_coverage_reply(),
+        ),
     )
 
     assert client.requests[-1].effort == "medium"

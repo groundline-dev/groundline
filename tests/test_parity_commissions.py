@@ -29,8 +29,8 @@ from groundline_core import (
     evaluate,
     load_builtin_config,
 )
-from groundline_core._evaluators.commissions.models import CommissionsRefuteOutput
-from groundline_core._evaluators.models import FlaggingOutput
+from groundline_core._evaluators.commissions.models import RefuteCommissionsOutput
+from groundline_core._evaluators.models import DecideFlagOutput
 from tests.fakes import FakeClient
 
 FIXTURE = (
@@ -80,7 +80,7 @@ def test_uses_the_same_model_effort_and_token_limit(
 def test_reaches_the_same_issues(replay: tuple[EvaluationResult, FakeClient]):
     result, _ = replay
 
-    refute = result.run.output("commissions_refute", CommissionsRefuteOutput)
+    refute = result.run.output("refute_commissions", RefuteCommissionsOutput)
     assert [i.model_dump() for i in refute.commissions] == EXPECTED["commissions"]
     assert refute.cleared == []
 
@@ -90,7 +90,7 @@ def test_flags_the_note_at_0_85(
 ):
     result, _ = replay
 
-    flagging = result.run.output("flagging", FlaggingOutput)
+    flagging = result.run.output("decide_flag", DecideFlagOutput)
     # The recorded run predates the score, which has its own tests.
     assert flagging.model_dump(exclude={"score"}) == EXPECTED["flagging"]
     assert result.matching_builtin_evaluator == "commission_quick"

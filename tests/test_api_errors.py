@@ -342,7 +342,7 @@ def test_timeout_logging_names_reason_and_recorded_usage(
     timeout = ModelTimeoutError(reason)
     calls = (
         CallRecord(
-            step="extract",
+            step="extract_facts",
             model="claude-opus-5-5",
             input_tokens=12345,
             output_tokens=300,
@@ -351,7 +351,7 @@ def test_timeout_logging_names_reason_and_recorded_usage(
     )
     timeout.calls = calls
     if in_a_stage:
-        timeout.step = "extract"
+        timeout.step = "extract_facts"
 
     with caplog.at_level(logging.WARNING, logger="groundline.api"):
         with pytest.raises(HTTPException) as response:
@@ -365,7 +365,7 @@ def test_timeout_logging_names_reason_and_recorded_usage(
     assert "Recorded cost before stopping:" in logged
     assert "12,345 input / 300 output tokens" in logged
     if in_a_stage:
-        assert "stage 'extract'" in logged
+        assert "stage 'extract_facts'" in logged
     else:
         assert logged.startswith("evaluation timed out")
     for secret in (SECRET, API_KEY, PRIVATE):

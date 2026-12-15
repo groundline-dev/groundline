@@ -2,9 +2,11 @@
 
 The parity tests replay the prompts each evaluator sends, but the quick evaluator's
 refute is off, so these hashes also hold every prompt still to the files
-omission-pipeline measured. quick_check_v1 and support_refute_v1 are hashed from
-omission-pipeline commit 567908c; note_claims_v1 and support_check_lean_v1 from
-commit e8a4008, the last to change them.
+omission-pipeline measured. assess_support_list_unsupported_v1 and
+refute_commissions_v1 are hashed from omission-pipeline commit 567908c;
+extract_claims_v1 and assess_support_judge_each_claim_v1 from commit e8a4008, the
+last to change them. The prompts were renamed after the step they belong to
+(ALL-203); the hashes did not change.
 
 If you change a prompt on purpose, the measured results no longer apply to the
 evaluator that uses it, `commission_quick` or `commission_reverse_lean` (see ADR 0002
@@ -19,16 +21,16 @@ import pytest
 from groundline_core.profiles import load_builtin_profile
 
 PROMPT_HASHES = {
-    "quick_check_v1": (
+    "assess_support_list_unsupported_v1": (
         "1e6362227b84c641997441937ee1f6514f400ed83d8045678a867b9eb69e1f2e"
     ),
-    "support_refute_v1": (
+    "refute_commissions_v1": (
         "02954f2ac0e5f646cbb1149f908d7347aaee0a2906ccbbc450f0d9fdadfed0bf"
     ),
-    "note_claims_v1": (
+    "extract_claims_v1": (
         "1ca35d07a22d9112a63da47a63a05c628e7e4631cbf564ad77086db92149d2b4"
     ),
-    "support_check_lean_v1": (
+    "assess_support_judge_each_claim_v1": (
         "b17264afe344752d0bf8741fb5171f52d5d03e793242709a02762a7c614bb2bc"
     ),
 }

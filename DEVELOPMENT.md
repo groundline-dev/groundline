@@ -313,7 +313,7 @@ uv run pre-commit run secrets-history --hook-stage manual --all-files
 
 ## Editor schemas
 
-The YAML profiles and evaluator configurations are checked against generated JSON schemas. After changing the profile model or a stage implementation's settings, regenerate them (a test fails until you do):
+The YAML profiles and evaluator configurations are checked against generated JSON schemas. After changing the profile model or a stage technique's settings, regenerate them (a test fails until you do):
 
 ```sh
 uv run python -m groundline_core.profiles.schema

@@ -13,7 +13,7 @@ from groundline_core._core import (
     Effort,
     InputName,
     ParseError,
-    PromptImplementation,
+    PromptTechnique,
     StageContext,
     as_object,
     choice,
@@ -26,18 +26,18 @@ from groundline_core._evaluators.omissions.models import (
     VERDICT_LABELS,
     AssessCoverageOutput,
     RankedFact,
-    RankOutput,
+    RankFactsOutput,
     Verdict,
 )
 
 
-class AssessCoverageLLMBatch(PromptImplementation):
-    name: ClassVar[str] = "assess_coverage.llm_batch"
+class AssessCoverageStandard(PromptTechnique):
+    name: ClassVar[str] = "assess_coverage.standard"
     step: ClassVar[str] = "assess_coverage"
-    reads: ClassVar[tuple[str, ...]] = ("rank",)
+    reads: ClassVar[tuple[str, ...]] = ("rank_facts",)
     uses: ClassVar[tuple[InputName, ...]] = ("summary",)
 
-    prompt: str = "check_batch_v1"
+    prompt: str = "assess_coverage_v1"
     """The profile prompt to use."""
     effort: Effort = "medium"
     """How much effort the model spends: low, medium, high, xhigh or max."""
@@ -46,7 +46,7 @@ class AssessCoverageLLMBatch(PromptImplementation):
         return (self.prompt,)
 
     async def run(self, ctx: StageContext) -> AssessCoverageOutput:
-        facts = ctx.output("rank", RankOutput).facts
+        facts = ctx.output("rank_facts", RankFactsOutput).facts
         if not facts:
             return AssessCoverageOutput(verdicts=[])
         block = "\n".join(f"{f.id}: {f.fact}" for f in facts)

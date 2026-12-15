@@ -1,4 +1,4 @@
-"""Data shared by every evaluator: severity, and the flagging step's output.
+"""Data shared by every evaluator: severity, and the decide_flag step's output.
 
 Each evaluator keeps its own data in its own package, such as
 `evaluators/omissions/models.py`. What it shares with the others lives here, so
@@ -19,9 +19,9 @@ SEVERITIES: dict[str, Severity] = {
 up and come back typed."""
 
 
-FLAGGING_STEP = "flagging"
+DECIDE_FLAG_STEP = "decide_flag"
 """The step every evaluator ends with. It decides whether to flag the summary,
-and its output is a `FlaggingOutput`."""
+and its output is a `DecideFlagOutput`."""
 
 
 class Frozen(BaseModel):
@@ -30,7 +30,7 @@ class Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
-class FlaggingOutput(Frozen):
+class DecideFlagOutput(Frozen):
     """Whether to flag the summary: the highest critical confidence, and the
     threshold for flagging it met or missed."""
 

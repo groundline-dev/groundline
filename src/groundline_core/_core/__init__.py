@@ -1,4 +1,4 @@
-"""The pipeline framework: steps, implementations, configs and the runner."""
+"""The pipeline framework: steps, techniques, configs and the runner."""
 
 from groundline_core._core.cache import Cache, FileCache, stable_hash
 from groundline_core._core.calls import (
@@ -29,7 +29,6 @@ from groundline_core._core.errors import (
     file_line,
     redact_keys,
 )
-from groundline_core._core.implementation import Implementation, StageContext
 from groundline_core._core.inputs import InputName, Inputs
 from groundline_core._core.model_client import (
     Effort,
@@ -58,11 +57,12 @@ from groundline_core._core.profile import (
 )
 from groundline_core._core.prompt_stage import (
     RETRY_NOTE,
-    PromptImplementation,
+    PromptTechnique,
     ReplyError,
 )
 from groundline_core._core.registry import Registry
 from groundline_core._core.runner import RunResult, StageRun, run_pipeline
+from groundline_core._core.technique import StageContext, Technique
 from groundline_core._core.templates import fill
 
 __all__ = [
@@ -77,7 +77,7 @@ __all__ = [
     "EvaluatorConfigError",
     "FileCache",
     "GroundlineError",
-    "Implementation",
+    "Technique",
     "InputName",
     "Inputs",
     "InvalidInputError",
@@ -92,7 +92,7 @@ __all__ = [
     "Placeholders",
     "Price",
     "ProfileError",
-    "PromptImplementation",
+    "PromptTechnique",
     "Registry",
     "ReplyError",
     "RunResult",

@@ -10,7 +10,6 @@ from groundline_core._core import (
     EvaluatorConfig,
     EvaluatorConfigError,
     FileCache,
-    Implementation,
     InputName,
     Inputs,
     Placeholders,
@@ -19,6 +18,7 @@ from groundline_core._core import (
     RunResult,
     StageConfig,
     StageContext,
+    Technique,
     build_pipeline,
     load_profile,
     run_pipeline,
@@ -30,7 +30,7 @@ class Text(BaseModel):
     value: str
 
 
-class Greet(Implementation):
+class Greet(Technique):
     """Fills its prompt with the source, using the profile's placeholder name."""
 
     name: ClassVar[str] = "greet.basic"
@@ -46,7 +46,7 @@ class Greet(Implementation):
         return Text(value=ctx.fill(ctx.text(self.prompt), extra="!"))
 
 
-class Snoop(Implementation):
+class Snoop(Technique):
     """Reads a text it didn't declare."""
 
     name: ClassVar[str] = "greet.snoop"
@@ -79,7 +79,7 @@ def run(
     return asyncio.run(run_pipeline(pipeline, inputs, cache=cache))
 
 
-GREET = {"step": "greet", "implementation": "greet.basic"}
+GREET = {"step": "greet", "technique": "greet.basic"}
 
 
 # --- using a profile ----------------------------------------------------------
@@ -108,7 +108,7 @@ def test_a_missing_text_is_caught_before_running():
 
 def test_a_stage_cannot_read_a_text_it_did_not_declare():
     with pytest.raises(LookupError, match="didn't declare it in `profile_texts`"):
-        run({"step": "greet", "implementation": "greet.snoop"}, profile())
+        run({"step": "greet", "technique": "greet.snoop"}, profile())
 
 
 def test_editing_a_text_reruns_the_stages_that_use_it(tmp_path: Path):
@@ -197,18 +197,18 @@ def test_the_clinical_profile_is_built_in():
     assert "clinical" in builtin_profiles()
     assert clinical.placeholders == Placeholders(source="transcript", summary="note")
     assert set(clinical.texts) == {
-        "extract_coarse_v1",
-        "rank_v1",
-        "check_batch_v1",
-        "refute_v1",
+        "extract_facts_coarse_v1",
+        "rank_facts_v1",
+        "assess_coverage_v1",
+        "refute_omissions_v1",
         "severity_v1",
-        "quick_check_v1",
-        "support_refute_v1",
-        "note_claims_v1",
-        "support_check_lean_v1",
+        "assess_support_list_unsupported_v1",
+        "refute_commissions_v1",
+        "extract_claims_v1",
+        "assess_support_judge_each_claim_v1",
     }
-    assert "{transcript}" in clinical.texts["extract_coarse_v1"]
-    assert "{note}" in clinical.texts["check_batch_v1"]
+    assert "{transcript}" in clinical.texts["extract_facts_coarse_v1"]
+    assert "{note}" in clinical.texts["assess_coverage_v1"]
     assert clinical.disclaimer_sentence == (
         "They aren't medical advice or a clinical decision."
     )

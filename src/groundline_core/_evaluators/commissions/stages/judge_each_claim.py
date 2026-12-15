@@ -1,5 +1,5 @@
-"""Assess support, lean: one model call judges every claim from the
-claims step against the source.
+"""Assess support, judge each claim: one model call judges every claim from the
+extract_claims step against the source.
 
 For each claim the model gives a label (supported, unsupported or contradicted), a
 0-100 confidence that the source does NOT support it, and how much it would
@@ -22,7 +22,7 @@ from groundline_core._core import (
     Effort,
     InputName,
     ParseError,
-    PromptImplementation,
+    PromptTechnique,
     StageContext,
     choice,
     evidence_in,
@@ -34,31 +34,33 @@ from groundline_core._evaluators.commissions.models import (
     AssessSupportOutput,
     Claim,
     Commission,
-    CommissionsClaimsOutput,
+    ExtractClaimsOutput,
 )
-from groundline_core._evaluators.commissions.stages.refute import entries_by_id
+from groundline_core._evaluators.commissions.stages.refute_commissions import (
+    entries_by_id,
+)
 from groundline_core._evaluators.models import SEVERITIES
 
 VERDICTS = {"supported": "supported", **SUPPORT_VERDICTS}
 """The verdicts the model may give: the reply calls them labels."""
 
 
-class AssessSupportLLMSupport(PromptImplementation):
-    name: ClassVar[str] = "assess_support.llm_support"
+class AssessSupportJudgeEachClaim(PromptTechnique):
+    name: ClassVar[str] = "assess_support.judge_each_claim"
     step: ClassVar[str] = "assess_support"
-    reads: ClassVar[tuple[str, ...]] = ("commissions_claims",)
+    reads: ClassVar[tuple[str, ...]] = ("extract_claims",)
     uses: ClassVar[tuple[InputName, ...]] = ("source",)
 
     effort: Effort = "low"
     """How much effort the model spends: low, medium, high, xhigh or max."""
-    prompt: str = "support_check_lean_v1"
+    prompt: str = "assess_support_judge_each_claim_v1"
     """The profile prompt to use."""
 
     def profile_texts(self) -> tuple[str, ...]:
         return (self.prompt,)
 
     async def run(self, ctx: StageContext) -> AssessSupportOutput:
-        claims = ctx.output("commissions_claims", CommissionsClaimsOutput).claims
+        claims = ctx.output("extract_claims", ExtractClaimsOutput).claims
         if not claims:
             return AssessSupportOutput(commissions=[])
         block = "\n".join(f'{c.id}: {c.text}  (note: "{c.quote}")' for c in claims)

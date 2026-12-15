@@ -25,17 +25,17 @@ description: >-
 
 stages:
   - step: assess_support
-    implementation: assess_support.llm_quick
+    technique: assess_support.list_unsupported
     settings:
-      {model: claude-haiku-5-5, effort: medium, max_tokens: 16000, prompt: quick_check_v1}
+      {model: claude-haiku-5-5, effort: medium, max_tokens: 16000, prompt: assess_support_list_unsupported_v1}
 
-  - step: commissions_refute
-    implementation: commissions_refute.llm
+  - step: refute_commissions
+    technique: refute_commissions.critical_only
     enabled: false
     settings:
-      {model: claude-haiku-5-5, effort: medium, max_tokens: 16000, prompt: support_refute_v1}
+      {model: claude-haiku-5-5, effort: medium, max_tokens: 16000, prompt: refute_commissions_v1}
 
-  - step: flagging
-    implementation: flagging.critical_unsupported_max
+  - step: decide_flag
+    technique: decide_flag.commissions
     settings:
       threshold_for_flagging: 0.85

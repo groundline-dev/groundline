@@ -96,6 +96,10 @@ _Avoid_: probability, score
 A second look at facts judged partial or absent, or at claims judged unsupported or contradicted, which can only clear them, and only with a quote verified in the text that would back them up: the summary for a fact, the source for a claim.
 _Avoid_: verify, re-check, appeal
 
+**Aggregate coverage**:
+The step that combines an omission run's final verdicts into the counts and ratios of what the summary leaves out.
+_Avoid_: coverage aggregation, score step, scoring
+
 **Highest critical confidence**:
 The highest confidence among a summary's critical findings, with each partial omission's confidence cut in half; 0 if there are none.
 _Avoid_: alarm score, risk score
@@ -112,9 +116,9 @@ _Avoid_: failed, rejected, unsafe
 The highest critical confidence and the threshold for flagging used, which together explain whether a summary is flagged.
 _Avoid_: alarm
 
-**Flagging step**:
+**Decide flag**:
 The step that calculates the highest critical confidence and applies the threshold for flagging.
-_Avoid_: alarm step
+_Avoid_: flagging step, alarm step
 
 **Disclaimer**:
 What every result says about relying on it: a domain-neutral core, plus the disclaimer sentence a domain profile can add.
@@ -139,19 +143,19 @@ The ordered stages an evaluator runs.
 _Avoid_: workflow, chain
 
 **Step**:
-A named job with a fixed output type across implementations, such as extract, rank, assess_coverage or refute.
+A named job with a fixed output type across techniques, such as extract_facts, rank_facts, assess_coverage or refute_omissions.
 _Avoid_: phase, role (and stage, which is a step's place in one pipeline)
 
-**Implementation**:
-One interchangeable way of doing a step, such as assessing coverage with one model rather than another.
-_Avoid_: variant, strategy, backend
+**Technique**:
+One way of doing a step, with the settings it accepts. Techniques for the same step are interchangeable. A change of setting, such as the model or the prompt version, keeps the same technique; a change to the step's code needs a new one.
+_Avoid_: implementation, variant, strategy, backend
 
 **Stage**:
-One step in a particular pipeline, with its chosen implementation and settings, switched on or off.
+One step in a particular pipeline, with its chosen technique and settings, switched on or off.
 _Avoid_: step (a step is the job; a stage is its use in one pipeline)
 
 **Evaluator configuration**:
-The saved description of an evaluator: its stages with their implementations and settings, and the domain profile it is meant for. It also holds the threshold for flagging.
+The saved description of an evaluator: its stages with their techniques and settings, and the domain profile it is meant for. It also holds the threshold for flagging.
 _Avoid_: spec, pipeline spec, recipe
 
 **Built-in evaluator**:

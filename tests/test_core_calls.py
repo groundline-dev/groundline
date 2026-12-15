@@ -5,7 +5,7 @@ from groundline_core._core import CallRecord, summarize_usage
 
 def call(model: str, input_tokens: int, output_tokens: int, cached: bool = False):
     return CallRecord(
-        step="extract",
+        step="extract_facts",
         model=model,
         input_tokens=input_tokens,
         output_tokens=output_tokens,

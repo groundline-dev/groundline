@@ -180,12 +180,12 @@ def evaluation_responses(config: EvaluatorConfig) -> dict[int | str, dict[str, A
     """
     profile = load_builtin_profile(config.profile) if config.profile else None
     pipeline = build_pipeline(config, default_registry(), profile)
-    stage = next(s for s in pipeline.stages if s.enabled and s.implementation.models())
+    stage = next(s for s in pipeline.stages if s.enabled and s.technique.models())
     # Illustrative token counts: a first prompt and its retry, each answered
     # with "not json".
     call = CallRecord(
         step=stage.step,
-        model=stage.implementation.models()[0],
+        model=stage.technique.models()[0],
         input_tokens=800,
         output_tokens=2,
         seconds=1.0,
@@ -322,7 +322,7 @@ class EvaluationResponse[E: str, M: ApiModel](ApiModel):
     score: float
     """From 0 to 1. Higher is better. A score below 0.5 means the summary is
     flagged, and a summary passes at 0.5 or above; the flag is exactly
-    the flagging step's."""
+    the decide_flag step's."""
     findings: list[Finding]
     """What the evaluator found, most important first."""
     counts: Counts | None

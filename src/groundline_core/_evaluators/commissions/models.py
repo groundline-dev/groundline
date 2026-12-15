@@ -53,7 +53,7 @@ class ClearedCommission(Frozen):
 # --- step outputs -----------------------------------------------------------
 
 
-class CommissionsClaimsOutput(Frozen):
+class ExtractClaimsOutput(Frozen):
     claims: list[Claim]
     """Every claim the summary makes, in the order the model listed them."""
 
@@ -64,7 +64,7 @@ class AssessSupportOutput(Frozen):
     them."""
 
 
-class CommissionsRefuteOutput(Frozen):
+class RefuteCommissionsOutput(Frozen):
     commissions: list[Commission]
     """The assessment's commissions still flagged after refute; refute can only clear
     one."""

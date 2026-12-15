@@ -1,4 +1,4 @@
-"""Flagging: decide whether to flag the summary. No model calls.
+"""Decide flag: decide whether to flag the summary. No model calls.
 
 The highest critical confidence is the highest missing confidence among critical
 facts still flagged after refute, with partials at half weight; 0 if there are
@@ -12,20 +12,20 @@ advance on calibration data.
 from typing import ClassVar
 
 from groundline_core._core import StageContext
-from groundline_core._evaluators.flagging import FlaggingStep
+from groundline_core._evaluators.decide_flag import DecideFlagStep
 from groundline_core._evaluators.omissions.models import (
     RankedFact,
-    RankOutput,
-    RefuteOutput,
+    RankFactsOutput,
+    RefuteOmissionsOutput,
     Verdict,
 )
 
 PARTIAL_WEIGHT = 0.5
 
 
-class FlaggingCriticalMax(FlaggingStep):
-    name: ClassVar[str] = "flagging.critical_max"
-    reads: ClassVar[tuple[str, ...]] = ("rank", "refute")
+class DecideFlagOmissions(DecideFlagStep):
+    name: ClassVar[str] = "decide_flag.omissions"
+    reads: ClassVar[tuple[str, ...]] = ("rank_facts", "refute_omissions")
 
     threshold_for_flagging: float = 0.90
     """The highest critical confidence at or above which the summary is flagged.
@@ -33,8 +33,8 @@ class FlaggingCriticalMax(FlaggingStep):
 
     def highest_critical_confidence(self, ctx: StageContext) -> float:
         return highest_critical_confidence(
-            ctx.output("rank", RankOutput).facts,
-            ctx.output("refute", RefuteOutput).verdicts,
+            ctx.output("rank_facts", RankFactsOutput).facts,
+            ctx.output("refute_omissions", RefuteOmissionsOutput).verdicts,
         )
 
 

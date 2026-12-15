@@ -33,9 +33,9 @@ def run(p: Pipeline) -> RunResult:
     return asyncio.run(run_pipeline(p, INPUTS))
 
 
-UPPER = {"step": "upper", "implementation": "upper.basic"}
-JOIN = {"step": "join", "implementation": "join.basic"}
-POLISH = {"step": "polish", "implementation": "polish.basic"}
+UPPER = {"step": "upper", "technique": "upper.basic"}
+JOIN = {"step": "join", "technique": "join.basic"}
+POLISH = {"step": "polish", "technique": "polish.basic"}
 
 
 def test_runs_stages_and_passes_outputs_along():
@@ -67,9 +67,9 @@ def test_independent_stages_run_in_parallel():
     started = time.perf_counter()
     result = run(
         pipeline(
-            {"step": "left", "implementation": "left.slow"},
-            {"step": "right", "implementation": "right.slow"},
-            {"step": "both", "implementation": "both.basic"},
+            {"step": "left", "technique": "left.slow"},
+            {"step": "right", "technique": "right.slow"},
+            {"step": "both", "technique": "both.basic"},
         )
     )
     elapsed = time.perf_counter() - started
@@ -80,8 +80,8 @@ def test_independent_stages_run_in_parallel():
 
 def test_a_failing_stage_stops_the_run_and_names_the_step():
     p = pipeline(
-        {"step": "left", "implementation": "left.boom"},
-        {"step": "right", "implementation": "right.slow", "settings": {"delay": 5}},
+        {"step": "left", "technique": "left.boom"},
+        {"step": "right", "technique": "right.slow", "settings": {"delay": 5}},
     )
 
     started = time.perf_counter()
@@ -94,7 +94,7 @@ def test_a_failing_stage_stops_the_run_and_names_the_step():
 
 
 def test_a_failed_run_still_reports_the_calls_it_paid_for():
-    p = pipeline(UPPER, {"step": "left", "implementation": "left.paid_boom"})
+    p = pipeline(UPPER, {"step": "left", "technique": "left.paid_boom"})
 
     with pytest.raises(ModelFailureError) as error:
         run(p)
@@ -107,17 +107,17 @@ def test_a_failed_run_still_reports_the_calls_it_paid_for():
 
 def test_setup_errors_are_not_reported_as_a_stage_failure():
     with pytest.raises(SetupError, match="key was rejected"):
-        run(pipeline({"step": "left", "implementation": "left.setup"}))
+        run(pipeline({"step": "left", "technique": "left.setup"}))
 
 
 def test_a_stage_cannot_read_an_output_it_did_not_declare():
     with pytest.raises(LookupError, match="didn't declare it in `reads`"):
-        run(pipeline(UPPER, {"step": "join", "implementation": "join.sneaky"}))
+        run(pipeline(UPPER, {"step": "join", "technique": "join.sneaky"}))
 
 
 def test_a_stage_must_return_its_step_output_type():
     with pytest.raises(TypeError, match="returned WrongOutput, expected Text"):
-        run(pipeline({"step": "upper", "implementation": "upper.wrong"}))
+        run(pipeline({"step": "upper", "technique": "upper.wrong"}))
 
 
 def test_reading_an_output_as_the_wrong_type_is_an_error():

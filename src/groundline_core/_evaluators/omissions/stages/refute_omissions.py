@@ -1,4 +1,4 @@
-"""Refute: a second look at every flagged fact, which can only clear a flag.
+"""Refute omissions: a second look at every flagged fact, which can only clear a flag.
 
 Facts the assessment marked partial or absent go, in one call, to a model asked to
 find them in the summary. A verdict changes to present only when the model
@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from groundline_core._core import (
     InputName,
     ParseError,
-    PromptImplementation,
+    PromptTechnique,
     StageContext,
     as_object,
     choice,
@@ -25,9 +25,9 @@ from groundline_core._core import (
 )
 from groundline_core._evaluators.omissions.models import (
     AssessCoverageOutput,
-    RankOutput,
+    RankFactsOutput,
     RefuteEntry,
-    RefuteOutput,
+    RefuteOmissionsOutput,
     Verdict,
 )
 
@@ -41,25 +41,25 @@ class RefuteAnswer(BaseModel):
     quote: str | None
 
 
-class RefuteLLM(PromptImplementation):
-    name: ClassVar[str] = "refute.llm"
-    step: ClassVar[str] = "refute"
-    reads: ClassVar[tuple[str, ...]] = ("rank", "assess_coverage")
+class RefuteOmissionsStandard(PromptTechnique):
+    name: ClassVar[str] = "refute_omissions.standard"
+    step: ClassVar[str] = "refute_omissions"
+    reads: ClassVar[tuple[str, ...]] = ("rank_facts", "assess_coverage")
     uses: ClassVar[tuple[InputName, ...]] = ("summary",)
     can_disable: ClassVar[bool] = True
 
-    prompt: str = "refute_v1"
+    prompt: str = "refute_omissions_v1"
     """The profile prompt to use."""
 
     def profile_texts(self) -> tuple[str, ...]:
         return (self.prompt,)
 
-    async def run(self, ctx: StageContext) -> RefuteOutput:
+    async def run(self, ctx: StageContext) -> RefuteOmissionsOutput:
         verdicts = ctx.output("assess_coverage", AssessCoverageOutput).verdicts
-        facts = {f.id: f for f in ctx.output("rank", RankOutput).facts}
+        facts = {f.id: f for f in ctx.output("rank_facts", RankFactsOutput).facts}
         flagged = [v for v in verdicts if v.label != "present"]
         if not flagged:
-            return RefuteOutput(verdicts=verdicts, log=[])
+            return RefuteOmissionsOutput(verdicts=verdicts, log=[])
 
         block = "\n".join(f"{v.fact_id}: {facts[v.fact_id].fact}" for v in flagged)
         prompt = ctx.fill(ctx.text(self.prompt), flagged_facts=block)
@@ -67,8 +67,8 @@ class RefuteLLM(PromptImplementation):
         answers = await self.ask(ctx, prompt, lambda reply: parse_refute(reply, ids))
         return apply_refute(verdicts, answers, ctx.summary)
 
-    def passthrough(self, ctx: StageContext) -> RefuteOutput:
-        return RefuteOutput(
+    def passthrough(self, ctx: StageContext) -> RefuteOmissionsOutput:
+        return RefuteOmissionsOutput(
             verdicts=ctx.output("assess_coverage", AssessCoverageOutput).verdicts,
             log=[],
         )
@@ -95,7 +95,7 @@ def parse_refute(reply: str, ids: list[str]) -> dict[str, RefuteAnswer]:
 
 def apply_refute(
     verdicts: list[Verdict], answers: dict[str, RefuteAnswer], summary: str
-) -> RefuteOutput:
+) -> RefuteOmissionsOutput:
     """Clear a flag only when refute found the whole fact and its quote checks out."""
     final: list[Verdict] = []
     log: list[RefuteEntry] = []
@@ -127,4 +127,4 @@ def apply_refute(
                 flipped=new.label != v.label,
             )
         )
-    return RefuteOutput(verdicts=final, log=log)
+    return RefuteOmissionsOutput(verdicts=final, log=log)

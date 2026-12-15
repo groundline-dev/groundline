@@ -4,7 +4,7 @@ import pytest
 
 from groundline_core._evaluators.omissions.models import (
     AssessCoverageOutput,
-    RefuteOutput,
+    RefuteOmissionsOutput,
 )
 from tests.omission_helpers import (
     CHECK,
@@ -28,25 +28,25 @@ CLEAR_F1 = refute_reply(
 )
 
 
-def refute(reply: str, enabled: bool = True) -> tuple[RefuteOutput, Script]:
+def refute(reply: str, enabled: bool = True) -> tuple[RefuteOmissionsOutput, Script]:
     script = Script(
-        extract=EXTRACTED,
-        rank=RANKED,
+        extract_facts=EXTRACTED,
+        rank_facts=RANKED,
         assess_coverage=assess_coverage_reply(),
-        refute=reply,
+        refute_omissions=reply,
     )
     result, _ = run([EXTRACT, RANK, CHECK, {**REFUTE, "enabled": enabled}], script)
-    return result.output("refute", RefuteOutput), script
+    return result.output("refute_omissions", RefuteOmissionsOutput), script
 
 
-def labels(out: RefuteOutput) -> dict[str, str]:
+def labels(out: RefuteOmissionsOutput) -> dict[str, str]:
     return {v.fact_id: v.label for v in out.verdicts}
 
 
 def test_refute_sees_only_flagged_facts():
     _, script = refute(CLEAR_F1)
 
-    (prompt,) = script.prompts["refute"]
+    (prompt,) = script.prompts["refute_omissions"]
     assert SUMMARY in prompt
     assert "f1: Injured the finger skiing." in prompt
     assert "f2: Pain is worse with movement." in prompt
@@ -89,22 +89,26 @@ def test_with_nothing_flagged_there_is_no_call():
     for item in all_present["facts"]:
         item.update(verdict="present", quote="Motrin 600 mg every 6 hours")
     script = Script(
-        extract=EXTRACTED, rank=RANKED, assess_coverage=json.dumps(all_present)
+        extract_facts=EXTRACTED,
+        rank_facts=RANKED,
+        assess_coverage=json.dumps(all_present),
     )
     result, _ = run(STAGES, script)
 
-    assert "refute" not in script.prompts
-    assert result.output("refute", RefuteOutput).log == []
+    assert "refute_omissions" not in script.prompts
+    assert result.output("refute_omissions", RefuteOmissionsOutput).log == []
 
 
 def test_switched_off_passes_the_assessment_verdicts_through():
     script = Script(
-        extract=EXTRACTED, rank=RANKED, assess_coverage=assess_coverage_reply()
+        extract_facts=EXTRACTED,
+        rank_facts=RANKED,
+        assess_coverage=assess_coverage_reply(),
     )
     result, _ = run([EXTRACT, RANK, CHECK, {**REFUTE, "enabled": False}], script)
 
-    assert "refute" not in script.prompts
+    assert "refute_omissions" not in script.prompts
     assert (
-        result.output("refute", RefuteOutput).verdicts
+        result.output("refute_omissions", RefuteOmissionsOutput).verdicts
         == result.output("assess_coverage", AssessCoverageOutput).verdicts
     )

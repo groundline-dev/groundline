@@ -2,7 +2,7 @@ import json
 
 from groundline_core._evaluators.commissions.models import (
     AssessSupportOutput,
-    CommissionsRefuteOutput,
+    RefuteCommissionsOutput,
 )
 from tests.commissions_helpers import (
     CHECK,
@@ -39,16 +39,16 @@ CLEAR_FLAG = support_reply(("q1", True, "take motrin 600 mg every 6 hours"))
 
 def refute(
     reply: str, check: str = ISSUES, enabled: bool = True
-) -> tuple[CommissionsRefuteOutput, Script]:
-    script = Script(assess_support=check, commissions_refute=reply)
+) -> tuple[RefuteCommissionsOutput, Script]:
+    script = Script(assess_support=check, refute_commissions=reply)
     result, _ = run([CHECK, {**REFUTE, "enabled": enabled}], script)
-    return result.output("commissions_refute", CommissionsRefuteOutput), script
+    return result.output("refute_commissions", RefuteCommissionsOutput), script
 
 
 def test_refute_sees_only_the_critical_commissions():
     _, script = refute(KEEP_FLAG)
 
-    (prompt,) = script.prompts["commissions_refute"]
+    (prompt,) = script.prompts["refute_commissions"]
     assert SOURCE in prompt
     assert DOSE in prompt
     assert EXAM not in prompt  # supporting: not challenged
@@ -60,7 +60,7 @@ def test_refute_numbers_the_critical_commissions_from_q1():
     check = issues_reply(EXAM_ISSUE, DOSE_ISSUE)
     out, script = refute(KEEP_FLAG, check)
 
-    (prompt,) = script.prompts["commissions_refute"]
+    (prompt,) = script.prompts["refute_commissions"]
     assert '"id": "q1", "claim": "' + DOSE in prompt
     assert [i.id for i in out.commissions] == ["q1", "q2"]  # the check's own ids
 
@@ -93,14 +93,14 @@ def test_with_no_critical_commission_there_is_no_call():
     skiing = issue("She was skiing", "unsupported", 60, "peripheral")
     out, script = refute(KEEP_FLAG, issues_reply(EXAM_ISSUE, skiing))
 
-    assert "commissions_refute" not in script.prompts
+    assert "refute_commissions" not in script.prompts
     assert out.cleared == []
 
 
 def test_with_no_commission_at_all_there_is_no_call():
     out, script = refute(KEEP_FLAG, issues_reply())
 
-    assert "commissions_refute" not in script.prompts
+    assert "refute_commissions" not in script.prompts
     assert out.commissions == [] and out.cleared == []
 
 
@@ -110,14 +110,14 @@ def test_switched_off_passes_the_assessed_commissions_through():
 
     assert len(client.requests) == 1  # just the check
     assert (
-        result.output("commissions_refute", CommissionsRefuteOutput).commissions
+        result.output("refute_commissions", RefuteCommissionsOutput).commissions
         == result.output("assess_support", AssessSupportOutput).commissions
     )
-    assert result.stages["commissions_refute"].status == "disabled"
+    assert result.stages["refute_commissions"].status == "disabled"
 
 
 def test_refute_calls_haiku_at_medium_effort():
-    script = Script(assess_support=ISSUES, commissions_refute=KEEP_FLAG)
+    script = Script(assess_support=ISSUES, refute_commissions=KEEP_FLAG)
     _, client = run([CHECK, REFUTE], script)
 
     assert [(r.model, r.effort) for r in client.requests] == [
@@ -129,7 +129,7 @@ def test_refute_calls_haiku_at_medium_effort():
 def test_the_prompt_block_is_json_the_model_can_read():
     _, script = refute(KEEP_FLAG)
 
-    (prompt,) = script.prompts["commissions_refute"]
+    (prompt,) = script.prompts["refute_commissions"]
     block = prompt.split("<flagged_claims>\n")[1].split("\n</flagged_claims>")[0]
     assert json.loads(block) == [
         {"id": "q1", "claim": DOSE, "note_quote": DOSE, "label": "contradicted"}
@@ -144,16 +144,16 @@ LEAN_CLEAR_DOSE = support_reply(("c2", False, None), ("c3", True, DOSE_SOURCE))
 
 def refute_flagged(
     reply: str | list[str], verdicts: str = VERDICTS_REPLY
-) -> tuple[CommissionsRefuteOutput, Script, FakeClient]:
+) -> tuple[RefuteCommissionsOutput, Script, FakeClient]:
     script = lean_script(verdicts, reply)
     result, client = run([CLAIMS, SUPPORT, REFUTE_FLAGGED], script)
-    return result.output("commissions_refute", CommissionsRefuteOutput), script, client
+    return result.output("refute_commissions", RefuteCommissionsOutput), script, client
 
 
 def test_flagged_refute_sends_every_flagged_claim_by_its_own_id_and_statement():
     _, script, _ = refute_flagged(KEEP_LEAN_FLAGS)
 
-    (prompt,) = script.prompts["commissions_refute"]
+    (prompt,) = script.prompts["refute_commissions"]
     assert SOURCE in prompt
     block = prompt.split("<flagged_claims>\n")[1].split("\n</flagged_claims>")[0]
     # The supporting exam claim is sent too, and the json is omission-pipeline's.
@@ -203,7 +203,7 @@ def test_flagged_refute_asks_again_when_a_clearing_quote_is_not_in_the_source():
     bad = support_reply(("c2", False, None), ("c3", True, "words not in the source"))
     out, script, _ = refute_flagged([bad, KEEP_LEAN_FLAGS])
 
-    assert len(script.prompts["commissions_refute"]) == 2
+    assert len(script.prompts["refute_commissions"]) == 2
     assert out.cleared == []
 
 
@@ -215,5 +215,5 @@ def test_flagged_refute_makes_no_call_with_nothing_flagged():
     )
     out, script, _ = refute_flagged(KEEP_LEAN_FLAGS, all_supported)
 
-    assert "commissions_refute" not in script.prompts
+    assert "refute_commissions" not in script.prompts
     assert out.commissions == [] and out.cleared == []

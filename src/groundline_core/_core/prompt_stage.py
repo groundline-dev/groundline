@@ -3,9 +3,9 @@
 from collections.abc import Callable
 
 from groundline_core._core.errors import ModelFailureError
-from groundline_core._core.implementation import Implementation, StageContext
 from groundline_core._core.model_client import Effort
 from groundline_core._core.parsing import ParseError
+from groundline_core._core.technique import StageContext, Technique
 
 RETRY_NOTE = (
     "\n\nYour previous reply could not be used: {error}. "
@@ -17,8 +17,8 @@ class ReplyError(ModelFailureError):
     """The model's reply remained unusable after a request for correction."""
 
 
-class PromptImplementation(Implementation):
-    """Base for implementations that call a model. Its settings choose the model."""
+class PromptTechnique(Technique):
+    """Base for techniques that call a model. Its settings choose the model."""
 
     model: str = "claude-opus-5-5"
     """The model to call."""
