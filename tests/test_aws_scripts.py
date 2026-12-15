@@ -43,6 +43,8 @@ INSTANCE = "i-0123456789abcdef0"
 GROUP = "sg-0123456789abcdef0"
 KEY_ID = "5b0b8f9e-6f4e-4d8a-9c55-0b7f0e3c1a2d"
 KEY = "gl_smoketestsecret"
+OTHER_ACCOUNT = "111111111111"
+"""An AWS project other than the stand-in's own (123456789012)."""
 PARAMETER = "/groundline/alice/anthropic-api-key"
 
 KEYS_CREATE_OUTPUT = (
@@ -132,6 +134,13 @@ def run(
     (checkout / "infra").mkdir(exist_ok=True)
     if world.get("saved_settings"):
         (checkout / "infra/terraform.tfvars").write_text(world["saved_settings"])
+    # A server of yours that Terraform recorded in each of these other projects.
+    for account in world.get("other_deployments", []):
+        workspace = checkout / "infra/terraform.tfstate.d" / account
+        workspace.mkdir(parents=True, exist_ok=True)
+        (workspace / "terraform.tfstate").write_text(
+            json.dumps({"outputs": {"instance_id": {"value": "i-0other"}}})
+        )
     world_path = tmp_path / "world.json"
     world_path.write_text(json.dumps(world))
     env = {
@@ -767,6 +776,43 @@ def test_every_run_ends_with_a_blank_line(
     result = run(script, tmp_path, world, *args, answer=answer)
 
     assert result.output.endswith("\n\n"), result.output[-300:]
+
+
+OTHER_NOTICE = f"You also have a test deployment in account {OTHER_ACCOUNT}."
+
+
+@pytest.mark.parametrize(
+    "world",
+    [
+        pytest.param(
+            deadline_world("terminated", "0", other_deployments=[OTHER_ACCOUNT]),
+            id="server-terminated",
+        ),
+        pytest.param(
+            aws_fakes.new_world(other_deployments=[OTHER_ACCOUNT]),
+            id="nothing-deployed",
+        ),
+    ],
+)
+def test_a_failing_status_names_the_other_deployment_and_ends_with_a_blank_line(
+    world: dict[str, Any], tmp_path: Path
+):
+    result = run(STATUS, tmp_path, world)
+
+    assert result.returncode != 0, result.output
+    assert aws_fakes.flat(result.output).count(OTHER_NOTICE) == 1, result.output[-300:]
+    assert result.output.endswith("\n\n"), result.output[-300:]
+
+
+def test_a_terminated_server_names_the_other_deployment_before_the_verdict(
+    tmp_path: Path,
+):
+    world = deadline_world("terminated", "0", other_deployments=[OTHER_ACCOUNT])
+
+    output = aws_fakes.flat(run(STATUS, tmp_path, world).output)
+
+    assert OTHER_NOTICE in output and "Needs attention: see above." in output, output
+    assert output.index(OTHER_NOTICE) < output.index("Needs attention"), output
 
 
 @pytest.mark.parametrize(
