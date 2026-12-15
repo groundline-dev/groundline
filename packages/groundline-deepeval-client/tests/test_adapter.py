@@ -1,4 +1,5 @@
 """The adapter: runs omission detection through the SDK and checks the answer.
+`test_commission_adapter.py` covers commission detection.
 
 The adapter is the only module that reads the API's response fields, and it
 imports nothing from DeepEval.
@@ -155,9 +156,17 @@ def parse_module(name: str) -> ast.Module:
 
 
 def test_only_the_adapter_calls_the_api_so_no_other_module_holds_a_response():
-    # The adapter hands back its own OmissionResult (see the first test), so a
-    # field the API renames needs changing in this one module only.
-    api_names = {"evaluate_omissions", "evaluate_omissions_async", "OmissionsResponse"}
+    # The adapter hands back its own OmissionResult and CommissionEvaluationResult (see
+    # the first test in each adapter test file), so a field the API renames
+    # needs changing in this one module only.
+    api_names = {
+        "evaluate_omissions",
+        "evaluate_omissions_async",
+        "OmissionsResponse",
+        "evaluate_commissions",
+        "evaluate_commissions_async",
+        "CommissionsResponse",
+    }
     users = {
         path.name
         for path in sorted(PACKAGE_FOLDER.glob("*.py"))

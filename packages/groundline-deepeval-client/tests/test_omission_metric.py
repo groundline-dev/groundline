@@ -272,7 +272,12 @@ def test_evaluate_reports_the_metric_the_way_it_reports_a_built_in_one(
     # or filled in one it leaves out, our row would look different.
     empty = {name for name, value in vars(ours).items() if value is None}
     built_in_empty = {name for name, value in vars(built_in).items() if value is None}
-    assert empty == built_in_empty
+    # Ours also names where it ran in `evaluation_model`, as DeepEval's metrics
+    # that call a model do. ExactMatchMetric calls none, so it leaves it empty.
+    assert empty == built_in_empty - {"evaluation_model"}
+    assert ours.evaluation_model == (
+        f"groundline at {fake_groundline.url.removeprefix('http://')}, source: auto"
+    )
     assert "Groundline Omission" in capsys.readouterr().out
 
 

@@ -1,7 +1,7 @@
 [project]
 name = "groundline-deepeval-client"
 version = "0.1.0"
-description = "A DeepEval metric that checks summaries for omissions with the groundline API."
+description = "DeepEval metrics that check summaries for omissions and commissions with the groundline API."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
