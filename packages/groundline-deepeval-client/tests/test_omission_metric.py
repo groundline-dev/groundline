@@ -24,6 +24,7 @@ from fake_groundline import (
     DISCLAIMER,
     URL_VARIABLE,
     FakeGroundline,
+    finding,
     omission_reply,
 )
 from groundline_deepeval_client import GroundlineOmissionMetric
@@ -106,7 +107,7 @@ def test_measuring_sends_the_test_case_and_sets_the_result_quietly(
     fake_groundline: FakeGroundline, capsys: pytest.CaptureFixture[str]
 ):
     fake_groundline.reply(
-        omission_reply(flagged=True, score=0.25, omitted_facts=["Fact A."])
+        omission_reply(flagged=True, score=0.25, findings=[finding("Fact A.")])
     )
     metric = make_metric(fake_groundline)
 
@@ -247,7 +248,15 @@ def test_evaluate_reports_the_metric_the_way_it_reports_a_built_in_one(
     fake_groundline: FakeGroundline, capsys: pytest.CaptureFixture[str]
 ):
     fake_groundline.reply(
-        omission_reply(flagged=True, score=0.25, omitted_facts=["Fact A."])
+        omission_reply(
+            flagged=True,
+            score=0.25,
+            evaluator="omission_all_opus",
+            findings=[
+                finding("Fact A.", severity="critical", verdict="absent"),
+                finding("Fact B.", severity="supporting", verdict="partial"),
+            ],
+        )
     )
     case = make_test_case(summary="Same.", expected_output="Same.")
 
@@ -265,14 +274,24 @@ def test_evaluate_reports_the_metric_the_way_it_reports_a_built_in_one(
         False,
         None,
     )
-    assert ours.reason is not None and "Fact A." in ours.reason, ours.reason
+    # DeepEval keeps the reason's line breaks in the result it saves.
+    assert ours.reason == (
+        "The omission_all_opus evaluator found 2 omissions, most important first:\n"
+        "1. (critical, absent) Fact A.\n"
+        "2. (supporting, partial) Fact B."
+    ), ours.reason
+    # DeepEval shows a metric's evaluation_model in its report, and prints
+    # "using None" when it's empty. ExactMatchMetric leaves it empty because it
+    # calls no model.
+    assert (ours.evaluation_model, built_in.evaluation_model) == ("groundline", None)
     # DeepEval builds each row of its report from these result fields. This
     # check passes when our metric leaves empty the same fields as the
-    # built-in metric. If ours left out a field the built-in metric fills in,
-    # or filled in one it leaves out, our row would look different.
+    # built-in metric, apart from evaluation_model. If ours left out another
+    # field the built-in metric fills in, or filled in one it leaves out, our
+    # row would look different.
     empty = {name for name, value in vars(ours).items() if value is None}
     built_in_empty = {name for name, value in vars(built_in).items() if value is None}
-    assert empty == built_in_empty
+    assert empty == built_in_empty - {"evaluation_model"}
     assert "Groundline Omission" in capsys.readouterr().out
 
 
@@ -385,7 +404,7 @@ def test_a_malformed_answer_is_recorded_as_an_error_after_one_paid_call(
     # show as an error on its test case. When the metric raised a TypeError
     # instead, DeepEval called it a second time (a second paid evaluation),
     # and the second TypeError stopped the run.
-    reply = omission_reply(flagged=True, score=0.25, omitted_facts=["Fact A."])
+    reply = omission_reply(flagged=True, score=0.25, findings=[finding("Fact A.")])
     reply["findings"][0]["statement"] = None
     fake_groundline.reply(reply)
 
