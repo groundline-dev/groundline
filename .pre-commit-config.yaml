@@ -7,7 +7,7 @@ repos:
         exclude: ^uv\.lock$
 
   - repo: https://github.com/betterleaks/betterleaks
-    rev: 39d5bdcf34db54e944facac5cf6e8b03db5e2b99 # v1.10.1; CI uses these hooks too
+    rev: bc75d2b1c15aa90276023ec7fd4c61ef5853af76 # v2.0.3; CI uses these hooks too
     hooks:
       - id: betterleaks
         name: Check staged files for secrets
